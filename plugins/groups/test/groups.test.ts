@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentRunOptions, AgentRunResult } from "@bambao/plugin-sdk";
 import { createRooms, type RoomDeps } from "../src/room.ts";
 import { cleanBot, createGroupsStore, hops, InputError, validId } from "../src/store.ts";
-import { cleanReply, extendQueue, groupSection, handoffs, isPass, parseMentions, planRound, transcript, turnPrompt } from "../src/turns.ts";
-import type { Bot, GroupMessage } from "../src/types.ts";
+import { cleanReply, extendQueue, groupSection, handoffs, isPass, parseMentions, parseRelevance, planRound, transcript, turnPrompt } from "../src/turns.ts";
+import { MAX_MESSAGES, type Bot, type GroupMessage } from "../src/types.ts";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -58,6 +58,17 @@ describe("planRound", () => {
 	});
 	it("returns nobody for an empty group", () => {
 		expect(planRound({ members: [], mode: "host" }, "hi", bots)).toEqual([]);
+	});
+});
+
+describe("mentions in code and quotes", () => {
+	const fence = String.fromCharCode(96).repeat(3);
+	it("ignores @ inside fenced code, inline code and quote lines", () => {
+		expect(parseMentions(`${fence}\n@写手\n${fence}\n没点名`, bots)).toEqual([]);
+		expect(parseMentions("用 `@写手` 点名", bots)).toEqual([]);
+		expect(parseMentions("> @写手 说过\n正文", bots)).toEqual([]);
+		expect(parseMentions("> @写手 说过\n@评审 看看", bots)).toEqual(["c"]);
+		expect(parseMentions(`${fence}\n@所有人`, bots)).toEqual([]);
 	});
 });
 
@@ -130,6 +141,35 @@ describe("store", () => {
 		expect(await s.messages(g.id)).toEqual([]);
 		expect((await s.append(g.id, { from: { kind: "user" }, text: "c" })).seq).toBe(3);
 	});
+	it("keeps old messages in an archive instead of dropping them, and migrates the legacy file", async () => {
+		const dir = tmp();
+		const s = createGroupsStore(dir);
+		const g = await s.createGroup({ name: "x" });
+		await s.messages(g.id);
+		const seeded = Array.from({ length: MAX_MESSAGES }, (_, i) => ({ id: `s${i}`, seq: i + 1, at: i, from: { kind: "user" }, text: `m${i}` }));
+		writeFileSync(join(dir, "messages", `${g.id}.jsonl`), seeded.map((m) => JSON.stringify(m)).join("\n") + "\n");
+		const reopened = createGroupsStore(dir);
+		for (let i = 0; i < 5; i++) await reopened.append(g.id, { from: { kind: "user" }, text: `n${i}` });
+		const recent = await reopened.messages(g.id);
+		expect(recent.length).toBeLessThanOrEqual(MAX_MESSAGES);
+		const all = await reopened.allMessages(g.id);
+		expect(all.length).toBe(MAX_MESSAGES + 5);
+		expect(all.map((m) => m.seq)).toEqual(all.map((_, i) => i + 1));
+		// A fresh store over the same folder reads the same thing back.
+		const again = createGroupsStore(dir);
+		expect((await again.messages(g.id)).at(-1)?.seq).toBe(MAX_MESSAGES + 5);
+		expect((await again.append(g.id, { from: { kind: "user" }, text: "next" })).seq).toBe(MAX_MESSAGES + 6);
+		await again.clearMessages(g.id);
+		expect(await again.allMessages(g.id)).toEqual([]);
+	}, 60_000);
+	it("migrates a legacy messages/<id>.json", async () => {
+		const dir = tmp();
+		mkdirSync(join(dir, "messages"), { recursive: true });
+		writeFileSync(join(dir, "messages", "old.json"), JSON.stringify({ list: [{ id: "a", seq: 7, at: 1, from: { kind: "user" }, text: "hi" }], last: 9 }));
+		const s = createGroupsStore(dir);
+		expect((await s.messages("old")).map((m) => m.text)).toEqual(["hi"]);
+		expect((await s.append("old", { from: { kind: "user" }, text: "x" })).seq).toBe(10);
+	});
 	it("removing a bot takes it out of every group", async () => {
 		const s = createGroupsStore(tmp());
 		const g = await s.createGroup({ template: "writing" });
@@ -174,8 +214,25 @@ function harness(replies: Record<string, (o: AgentRunOptions, n: number) => Part
 			return { sessionId: sid, status: "success", access: o.access, text: "", ...r };
 		},
 	};
-	return { store, runs, registered, rooms: createRooms(deps) };
+	const rated: AgentRunOptions[] = [];
+	return { store, runs, registered, rated, rooms: createRooms(deps), withRater: (text: (n: number) => string) => createRooms({ ...deps, rate: async (o) => { rated.push(o); return { sessionId: "r", status: "success", access: o.access, text: text(rated.length) }; } }) };
 }
+
+describe("topic relevance", () => {
+	it("parses scores by member name, clamps them and keeps old ones for members left out", () => {
+		expect(parseRelevance('好的 {"写手": 12, "@评审": "3", "路人": 9}', [writer, critic], {})).toEqual({ w: 10, c: 3 });
+		expect(parseRelevance('{"写手": 8}', [writer, critic], { c: 1 })).toEqual({ w: 8, c: 1 });
+		expect(parseRelevance("没有 JSON", [writer], {})).toBeUndefined();
+		expect(parseRelevance('{"路人": 3}', [writer], {})).toBeUndefined();
+	});
+	it("tells the bot how eager to be", () => {
+		const base = { group: { name: "g", mode: "host" as const, members: ["h", "w"] }, bot: writer, fresh: [msg(1, { kind: "user" }, "hi")], bots };
+		expect(turnPrompt({ ...base, relevance: 9 })).toContain("高度相关");
+		expect(turnPrompt({ ...base, relevance: 1 })).toContain("相关度很低");
+		expect(turnPrompt({ ...base, relevance: 1, calledBy: "用户" })).toContain("被点名了");
+		expect(turnPrompt(base)).not.toContain("相关度");
+	});
+});
 
 describe("rooms", () => {
 	it("runs the host, then whoever it hands on to, and records sessions", async () => {
@@ -219,13 +276,108 @@ describe("rooms", () => {
 		await h.rooms.idle(g.id);
 		expect(h.runs.map((r) => r.name?.split(" · ")[1])).toEqual(["主持人", "写手", "主持人"]);
 	});
-	it("round table goes round again until fewer than two have something to say", async () => {
-		let n = 0;
-		const h = harness({ 主持人: () => (++n <= 2 ? { text: `观点${n}` } : { text: "[PASS]" }), 写手: () => (n <= 2 ? { text: "回应" } : { text: "[PASS]" }), 评审: () => ({ text: "[PASS]" }) });
+	it("round table is event-driven: hot members react to what others said, lukewarm ones do not, and nobody loops on passes", async () => {
+		const calls: Record<string, number> = {};
+		const say = (name: string, first: string) => () => ((calls[name] = (calls[name] ?? 0) + 1) === 1 ? { text: first } : { text: "[PASS]" });
+		const h = harness({ 主持人: say("主持人", "观点A"), 写手: say("写手", "观点B"), 评审: say("评审", "观点C") });
 		const g = await h.store.createGroup({ template: "writing", mode: "all" });
+		const ids = (await h.store.groups())[0]!.members;
+		await h.store.updateGroup(g.id, (x) => ({ ...x, relevance: { [ids[0]!]: 9, [ids[1]!]: 9, [ids[2]!]: 5 } }));
 		await h.rooms.send(g.id, "讨论一下");
 		await h.rooms.idle(g.id);
-		expect(h.runs.length).toBeGreaterThan((await h.store.groups())[0]!.members.length);
+		const names = h.runs.map((r) => r.name?.split(" · ")[1]);
+		expect(names.slice(0, 3).sort()).toEqual(["主持人", "写手", "评审"].sort());
+		expect(names.filter((n) => n === "评审").length).toBe(1);
+		expect(names.length).toBe(5);
+		const again = h.runs.slice(3).find((r) => r.name?.includes("主持人"));
+		expect(again?.prompt).toContain("观点B");
+	});
+	it("round table: a bot can speak again when something new arrives while it was talking", async () => {
+		let n = 0;
+		const h = harness({
+			主持人: async () => {
+				await new Promise((r) => setTimeout(r, 60));
+				return ++n === 1 ? { text: "慢的想法" } : { text: "[PASS]" };
+			},
+			写手: async () => {
+				await new Promise((r) => setTimeout(r, 10));
+				return { text: "快的想法" };
+			},
+		});
+		const g = await h.store.createGroup({ name: "两人", members: (await h.store.bots()).slice(0, 2).map((b) => b.id), mode: "all" });
+		const ids = (await h.store.groups())[0]!.members;
+		await h.store.updateGroup(g.id, (x) => ({ ...x, relevance: { [ids[0]!]: 9, [ids[1]!]: 9 }, maxHops: 6 }));
+		await h.rooms.send(g.id, "开始");
+		await h.rooms.idle(g.id);
+		const hostRuns = h.runs.filter((r) => r.name?.includes("主持人"));
+		expect(hostRuns.length).toBeGreaterThanOrEqual(2);
+		expect(hostRuns[1]?.prompt).toContain("快的想法");
+	});
+	it("a pass does not use up the round's hops", async () => {
+		const h = harness({ 主持人: () => ({ text: "我先说" }), 写手: () => ({ text: "[PASS]" }), 评审: () => ({ text: "[PASS]" }) });
+		const g = await h.store.createGroup({ template: "writing", mode: "all" });
+		await h.store.updateGroup(g.id, (x) => ({ ...x, maxHops: 2, concurrency: 1 }));
+		await h.rooms.send(g.id, "讨论");
+		await h.rooms.idle(g.id);
+		expect(h.runs.slice(0, 3).map((r) => r.name?.split(" · ")[1])).toEqual(["主持人", "写手", "评审"]);
+		expect((await h.store.messages(g.id)).some((m) => m.from.kind === "system")).toBe(false);
+	});
+	it("passes a bot's thinking effort to its run, and cleanBot keeps only known levels", async () => {
+		const h = harness({ 主持人: () => ({ text: "好" }) });
+		const g = await h.store.createGroup({ template: "writing" });
+		const first = (await h.store.bots()).find((b) => b.id === g.members[0]);
+		await h.store.saveBot({ ...first, thinking: "high" });
+		await h.rooms.send(g.id, "来");
+		await h.rooms.idle(g.id);
+		expect(h.runs[0]?.thinking).toBe("high");
+		expect(cleanBot({ name: "x", thinking: "bogus" }, undefined, 0).thinking).toBeUndefined();
+		expect(cleanBot({ name: "x", thinking: "low" }, undefined, 0).thinking).toBe("low");
+	});
+	it("host mode: very relevant members chime in once after the host; the user's own pick suppresses it", async () => {
+		const h = harness({ 主持人: () => ({ text: "我来开个头" }), 写手: () => ({ text: "补充一句" }), 评审: () => ({ text: "不该来" }) });
+		const g = await h.store.createGroup({ template: "writing" });
+		const ids = (await h.store.groups())[0]!.members;
+		await h.store.updateGroup(g.id, (x) => ({ ...x, relevance: { [ids[0]!]: 9, [ids[1]!]: 10, [ids[2]!]: 4 } }));
+		await h.rooms.send(g.id, "聊聊开头");
+		await h.rooms.idle(g.id);
+		const names = h.runs.map((r) => r.name?.split(" · ")[1]);
+		expect(names.filter((n) => n === "写手").length).toBe(1);
+		expect(names).not.toContain("评审");
+		const before = h.runs.length;
+		await h.rooms.send(g.id, "@主持人 你定");
+		await h.rooms.idle(g.id);
+		expect(h.runs.slice(before).map((r) => r.name?.split(" · ")[1])).not.toContain("写手");
+	});
+	it("host mode: the host is asked to wrap up for every member who answered", async () => {
+		let hostN = 0;
+		const h = harness({
+			主持人: () => (++hostN === 1 ? { text: "@写手 @评审 各来一段" } : { text: "汇总完毕" }),
+			写手: () => ({ text: "稿子" }),
+			评审: () => ({ text: "意见" }),
+		});
+		const g = await h.store.createGroup({ template: "writing" });
+		await h.rooms.send(g.id, "来个故事");
+		await h.rooms.idle(g.id);
+		const last = h.runs.at(-1);
+		expect(last?.name).toContain("主持人");
+		expect(last?.prompt).toContain("写手、评审 已经回答完了，请你收尾");
+	});
+	it("the host rates everyone before the first round and again after it; quiet members sit out the round table", async () => {
+		const h = harness({ 主持人: () => ({ text: "我说" }), 写手: () => ({ text: "我也说" }), 评审: () => ({ text: "不该说" }) });
+		const g = await h.store.createGroup({ template: "writing", mode: "all" });
+		const rooms = h.withRater((n) => (n === 1 ? '{"主持人": 9, "写手": 8, "评审": 1}' : '{"主持人": 9, "写手": 8, "评审": 2}'));
+		await rooms.send(g.id, "写首诗");
+		await rooms.idle(g.id);
+		expect(h.rated.length).toBe(2);
+		expect(h.rated[0]?.prompt).toContain("0-10");
+		expect(h.runs.map((r) => r.name?.split(" · ")[1])).not.toContain("评审");
+		expect(h.runs[0]?.prompt).toContain("高度相关");
+		const saved = (await h.store.groups())[0]!;
+		expect(Object.values(saved.relevance ?? {}).sort()).toEqual([2, 8, 9]);
+		await rooms.send(g.id, "@评审 你呢");
+		await rooms.idle(g.id);
+		expect(h.rated.length).toBe(3);
+		expect(h.runs.map((r) => r.name?.split(" · ")[1])).toContain("评审");
 	});
 	it("opens network tools for a read-only group and MCP only when asked", async () => {
 		const h = harness({ 主持人: () => ({ text: "好" }) });
@@ -253,6 +405,7 @@ describe("rooms", () => {
 			评审: () => ({ text: "看过了", blocked: [{ tool: "write", reason: "readonly" }] }),
 		});
 		const g = await h.store.createGroup({ template: "roundtable" });
+		await h.store.updateGroup(g.id, (x) => ({ ...x, concurrency: 1 }));
 		await h.rooms.send(g.id, "大家说说");
 		await h.rooms.idle(g.id);
 		const msgs = await h.store.messages(g.id);
@@ -283,7 +436,7 @@ describe("rooms", () => {
 		expect((await h.store.messages(g.id)).filter((m) => m.from.kind === "bot").map((m) => m.text).sort()).toEqual(["意见", "稿子"]);
 	});
 
-	it("stays one at a time by default", async () => {
+	it("stays one at a time when concurrency is 1", async () => {
 		let active = 0;
 		let peak = 0;
 		const slow = (text: string) => async () => {
@@ -295,6 +448,7 @@ describe("rooms", () => {
 		};
 		const h = harness({ 主持人: slow("[PASS]"), 写手: slow("稿子"), 评审: slow("意见") });
 		const g = await h.store.createGroup({ template: "writing" });
+		await h.store.updateGroup(g.id, (x) => ({ ...x, concurrency: 1 }));
 		await h.rooms.send(g.id, "@所有人 都说说");
 		await h.rooms.idle(g.id);
 		expect(peak).toBe(1);

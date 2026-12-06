@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ModelRef } from "@bambao/protocol";
+import type { ModelRef, ThinkingLevel } from "@bambao/protocol";
 import { onPluginChange, pluginCall } from "../../lib/store.ts";
 
 /** Mirrors plugins/groups/src/types.ts; the plugin is the source of truth. */
@@ -11,6 +11,7 @@ export interface Bot {
 	persona: string;
 	modeId?: string;
 	model?: ModelRef;
+	thinking?: ThinkingLevel;
 	runtime?: BotRuntime;
 	preset?: string;
 	createdAt: number;

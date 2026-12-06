@@ -1,4 +1,4 @@
-import type { Bot, Group, GroupMessage } from "./types.ts";
+import { DEFAULT_RELEVANCE, QUIET_RELEVANCE, type Bot, type Group, type GroupMessage } from "./types.ts";
 
 /** Words that address every member at once. */
 const EVERYONE = ["所有人", "全体成员", "全体", "everyone", "all"];
@@ -8,18 +8,31 @@ export const PASS = "[PASS]";
 type Named = Pick<Bot, "id" | "name">;
 
 /**
+ * The text with code and quotes blanked out (same length, newlines kept), so an @ inside a code block, inline code
+ * or a "> quote" line does not count as addressing anyone.
+ */
+export function maskInert(text: string): string {
+	const blank = (s: string) => s.replace(/[^\n]/g, " ");
+	return text
+		.replace(/(```|~~~)[\s\S]*?(\1|$)/g, blank)
+		.replace(/`[^`\n]*`/g, blank)
+		.replace(/^[ \t]*>.*$/gm, blank);
+}
+
+/**
  * Bot ids addressed with @name, in the order they appear. Longer names win over names that are their prefix
  * ("@写手长" is not "@写手"). Returns "all" when the text addresses everyone. Only `bots` count.
  */
 export function parseMentions(text: string, bots: readonly Named[]): string[] | "all" {
-	const lower = text.toLowerCase();
+	const masked = maskInert(text);
+	const lower = masked.toLowerCase();
 	for (const word of EVERYONE) {
 		const re = new RegExp(`@${word}(?![\\p{L}\\p{N}_])`, "iu");
 		if (re.test(lower)) return "all";
 	}
 	const byLength = [...bots].filter((b) => b.name.trim()).sort((a, b) => b.name.length - a.name.length);
 	const hits: { at: number; id: string }[] = [];
-	const taken: boolean[] = new Array(text.length).fill(false);
+	const taken: boolean[] = new Array(masked.length).fill(false);
 	for (const bot of byLength) {
 		const needle = `@${bot.name.toLowerCase()}`;
 		let from = 0;
@@ -136,6 +149,10 @@ export interface TurnPromptInput {
 	bots: readonly Named[];
 	/** Who called on this bot, when it was @-mentioned. */
 	calledBy?: string;
+	/** Host mode: members who answered without handing on; the host is asked to wrap up. */
+	wrapUp?: string[];
+	/** This bot's topic relevance (0-10), when the host has rated it. */
+	relevance?: number;
 	/** The bot's session is new or was lost: give an index instead of replaying. */
 	rebuilt?: boolean;
 	/** Messages in the group in total. */
@@ -160,7 +177,7 @@ function mustRead(list: readonly GroupMessage[], i: number, { group, bot }: Turn
 
 /** The message a bot's session receives for one turn: what concerns it in full, the rest as one-line index entries. */
 export function turnPrompt(input: TurnPromptInput): string {
-	const { group, bot, fresh, bots, calledBy, rebuilt } = input;
+	const { group, bot, fresh, bots, calledBy, rebuilt, wrapUp, relevance } = input;
 	// Own messages stay in `visible` only so hand-offs can be traced; they are never shown back.
 	const visible = fresh.filter((m) => !(m.from.kind === "system" && m.status === "error") && !isPass(m.text));
 	let lastOther = -1;
@@ -190,8 +207,9 @@ export function turnPrompt(input: TurnPromptInput): string {
 	if (shownIndex.length) parts.push(`## 其他消息（摘要，要看全文用 group_history）\n${shownIndex.map((m) => oneLine(m, bots, bot.id)).join("\n")}`);
 	if (fulls.length) parts.push(`## 需要你回应的消息\n${transcript(fulls, bots, bot.id)}`);
 	if (!shownIndex.length && !fulls.length) parts.push("没有新消息。");
-	const called = calledBy ? `${calledBy} 点名让你回答。` : "";
-	return `${parts.join("\n\n")}\n\n---\n${called}现在轮到你（${bot.name}）发言。直接说你要说的话，开头不要写自己的名字。没有可补充的就只回复 ${PASS}。`;
+	const called = wrapUp?.length ? `${wrapUp.join("、")} 已经回答完了，请你收尾：任务还没完成就 @ 下一位安排下一步，完成了就给用户汇总结论。` : calledBy ? `${calledBy} 点名让你回答。` : "";
+	const eager = relevance === undefined ? "" : relevance >= 7 ? `你和当前话题高度相关（${relevance}/10），请积极、具体地发言。` : relevance > QUIET_RELEVANCE + 1 ? `你和当前话题相关度一般（${relevance}/10），有独到的补充再说，没有就回复 ${PASS}。` : calledBy || wrapUp?.length ? `你和当前话题相关度较低（${relevance}/10），但这次被点名了，简短回应即可。` : `你和当前话题相关度很低（${relevance}/10），除非有关键补充，否则回复 ${PASS}。`;
+	return `${parts.join("\n\n")}\n\n---\n${called}${eager}现在轮到你（${bot.name}）发言。直接说你要说的话，开头不要写自己的名字。没有可补充的就只回复 ${PASS}。`;
 }
 
 export interface GroupSectionInput {
@@ -205,7 +223,7 @@ export interface GroupSectionInput {
 
 /** How several rounds of talk work for this bot, depending on the group's mode and its seat. */
 function turnRule(group: GroupSectionInput["group"], bot: Bot): string {
-	if (group.mode === "all") return `- 这是圆桌讨论，会进行多轮：看到其他成员的发言后，可以回应、追问、反驳或补充，不要只重复自己说过的。想不出新的内容就回复 ${PASS}；大家都 PASS 时讨论结束。`;
+	if (group.mode === "all") return `- 这是圆桌讨论，会分多轮进行，同一轮里你可能还看不到其他成员本轮的发言，下一轮才能看到：看到其他成员的发言后，可以回应、追问、反驳或补充，不要只重复自己说过的。想不出新的内容就回复 ${PASS}；大家都 PASS 时讨论结束。`;
 	if (group.members[0] === bot.id) return `- 你是主持人。成员回答后发言权会回到你：任务还没完成就继续 @ 下一位成员安排下一步，完成了就给用户汇总结论；没有要补充的就回复 ${PASS} 结束这一轮。`;
 	return `- 你回答后发言权会回到主持人，由他决定是继续讨论还是汇总。需要其他成员配合时可以直接 @ 他。`;
 }
@@ -234,10 +252,95 @@ ${others || "（没有其他成员）"}
 - 只以「${bot.name}」的身份说话，不要替其他成员发言，不要模拟对话。
 - 需要别的成员接手时，用 @名字 点名（例如 @${bots.find((b) => b.id !== bot.id && group.members.includes(b.id))?.name ?? "成员"}），并说清楚要他做什么。@ 会立刻让对方发言，所以只在需要对方现在接手时才用；只是提到某人（比如"以后可以再找写手"）就直接写名字，不加 @。
 - 没有新的、有用的内容可补充时，只回复 ${PASS}。
+- 代码块、行内代码和 ">" 引用里的 @ 不算点名；要点名请在正文里直接写。
 ${turnRule(group, bot)}
 - 你会收到「需要你回应的消息」原文，和其他消息的一行摘要（#编号）。要看某条全文或更早的讨论，调用 group_history 工具，不要凭摘要猜。
 - 回复超过 ${SUMMARY_MIN} 字时，在末尾另起一行写 "[摘要] 一句话"（不超过 ${SUMMARY_MAX} 字，写结论和要别人做的事），其他成员会看到它而不是全文。短回复不用写。
 - 回复要简洁，除非用户要的是长篇成稿。
 - 群共享文件夹是 ${roomDir}，所有成员都能看到；要交付的文件写在这里，并在回复里说出文件名。
 - 你在无人值守地运行，不能向用户提问；拿不准时按最合理的理解去做，并说明假设。`;
+}
+
+/** Prompt asking the host to rate how relevant the current topic is to each member. */
+export function relevancePrompt(group: Pick<Group, "name" | "topic">, members: readonly Bot[], recent: readonly GroupMessage[], bots: readonly Named[]): string {
+	const list = members.map((b) => `- ${b.name}：${b.intro || b.persona.slice(0, 60) || "（无简介）"}`).join("\n");
+	const talk = recent.length ? recent.slice(-12).map((m) => oneLine(m, bots, "")).join("\n") : "（还没有消息）";
+	return `你是群「${group.name}」的主持人。${group.topic ? `群话题：${group.topic}。` : ""}请根据最近的讨论，给每个成员打一个“和当前话题的相关度”，0-10 的整数（10 = 正是他的专长、应该积极发言，0 = 基本无关、应该少说话），像真实群聊里谁该多说、谁该潜水。
+
+## 成员
+${list}
+
+## 最近的消息
+${talk}
+
+只输出一个 JSON 对象，键是成员名，值是整数，不要任何其他文字。例如：{"写手": 8, "评审": 3}`;
+}
+
+/** Relevance scores out of a host reply: names matched to ids, clamped to 0-10; members it left out keep their old (or the default) score. Undefined when nothing usable. */
+export function parseRelevance(text: string, members: readonly Named[], previous: Record<string, number> = {}): Record<string, number> | undefined {
+	const m = /\{[\s\S]*\}/.exec(text);
+	if (!m) return undefined;
+	let raw: unknown;
+	try {
+		raw = JSON.parse(m[0]);
+	} catch {
+		return undefined;
+	}
+	if (!raw || typeof raw !== "object") return undefined;
+	const byName = new Map(Object.entries(raw as Record<string, unknown>).map(([k, v]) => [k.replace(/^@/, "").trim().toLowerCase(), Number(v)]));
+	const out: Record<string, number> = {};
+	let hit = 0;
+	for (const b of members) {
+		const v = byName.get(b.name.toLowerCase());
+		if (v !== undefined && Number.isFinite(v)) {
+			out[b.id] = Math.min(10, Math.max(0, Math.round(v)));
+			hit++;
+		} else out[b.id] = previous[b.id] ?? DEFAULT_RELEVANCE;
+	}
+	return hit ? out : undefined;
+}
+
+/** Relevance from which a member chimes in on other bots' messages without being called. */
+export const HOT_RELEVANCE = 7;
+/** Most times a member may speak in one round without being called on. */
+export const UNCALLED_LIMIT = 3;
+
+export interface EagerInput {
+	group: Pick<Group, "members" | "relevance" | "cursor">;
+	messages: readonly GroupMessage[];
+	bots: readonly Named[];
+	/** The user message that started the round; nothing older concerns anyone. */
+	roundSeq: number;
+	/** botId -> highest seq already shown to it in this round. */
+	seen: Readonly<Record<string, number>>;
+	/** botId -> times it has spoken in this round. */
+	spoken: Readonly<Record<string, number>>;
+	/** Bots talking right now. */
+	busy: readonly string[];
+}
+
+/**
+ * Round table, event-driven: who wants to speak now, given what each member has not seen yet. Called on (@) always;
+ * a user message nobody was singled out in draws everyone who is not quiet; other bots' messages draw only the
+ * "hot" members (and only a few times each). Most relevant first, then seat order.
+ */
+export function eagerMembers({ group, messages, bots, roundSeq, seen, spoken, busy }: EagerInput): { id: string; calledBy?: string }[] {
+	const out: { id: string; calledBy?: string; score: number; at: number }[] = [];
+	group.members.forEach((id, at) => {
+		if (busy.includes(id) || !bots.some((b) => b.id === id)) return;
+		const floor = Math.max(seen[id] ?? 0, group.cursor[id] ?? 0, roundSeq - 1);
+		const unseen = messages.filter((m) => m.seq > floor && m.from.kind !== "system" && !(m.from.kind === "bot" && m.from.botId === id) && !isPass(m.text));
+		if (!unseen.length) return;
+		const score = group.relevance?.[id] ?? DEFAULT_RELEVANCE;
+		const call = unseen.find((m) => m.mentions?.includes(id));
+		if (call) {
+			out.push({ id, calledBy: speakerName(call, bots, id), score, at });
+			return;
+		}
+		if ((spoken[id] ?? 0) >= UNCALLED_LIMIT) return;
+		const open = unseen.some((m) => m.from.kind === "user" && !(m.mentions ?? []).length);
+		const chat = unseen.some((m) => m.from.kind === "bot");
+		if ((open && score > QUIET_RELEVANCE) || (chat && score >= HOT_RELEVANCE)) out.push({ id, score, at });
+	});
+	return out.sort((a, b) => b.score - a.score || a.at - b.at).map(({ id, calledBy }) => ({ id, ...(calledBy ? { calledBy } : {}) }));
 }

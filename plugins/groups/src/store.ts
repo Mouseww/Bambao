@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { existsSync, mkdirSync } from "node:fs";
+import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createJsonStore, type JsonStore } from "@bambao/plugin-sdk";
-import type { ModelRef } from "@bambao/protocol";
+import { createJsonStore } from "@bambao/plugin-sdk";
+import { THINKING_LEVELS, type ModelRef, type ThinkingLevel } from "@bambao/protocol";
 import { PRESETS, presetBot, TEMPLATES } from "./presets.ts";
 import {
 	type Bot,
@@ -17,11 +17,39 @@ import {
 	MAX_TEXT,
 } from "./types.ts";
 
-interface MessageFile {
+/** Legacy single-file format (messages/<id>.json), migrated to JSONL on first use. */
+interface LegacyMessageFile {
 	list: GroupMessage[];
-	/** Highest seq ever given out, kept across a clear. */
 	last?: number;
 }
+
+/**
+ * Messages of one group, kept as append-only JSONL: `<id>.jsonl` holds the recent ones (what bots and the UI read),
+ * `<id>.archive.jsonl` the older ones moved out when the recent file grows past MAX_MESSAGES. Nothing is dropped.
+ * `<id>.meta.json` remembers the highest seq given out across a clear.
+ */
+interface MessageLog {
+	list: GroupMessage[];
+	last: number;
+	/** Serialises writes to this group's files. */
+	chain: Promise<unknown>;
+}
+
+const parseLines = (raw: string): GroupMessage[] => {
+	const out: GroupMessage[] = [];
+	for (const line of raw.split("\n")) {
+		if (!line.trim()) continue;
+		try {
+			out.push(JSON.parse(line) as GroupMessage);
+		} catch {
+			// A half-written last line after a crash: skip it.
+		}
+	}
+	return out;
+};
+const toLines = (list: readonly GroupMessage[]) => list.map((m) => JSON.stringify(m)).join("\n") + (list.length ? "\n" : "");
+const readIf = (file: string) => readFile(file, "utf8").catch(() => "");
+const TRUNCATED = "\n…（内容过长，已截断）";
 
 export class InputError extends Error {}
 
@@ -66,6 +94,7 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 		persona: text(b.persona, MAX_TEXT),
 		...(text(b.modeId, 100) ? { modeId: text(b.modeId, 100) } : {}),
 		...(m ? { model: m } : {}),
+		...(THINKING_LEVELS.includes(b.thinking as ThinkingLevel) ? { thinking: b.thinking as ThinkingLevel } : {}),
 		...(b.runtime === "claude-code" || b.runtime === "codex" ? { runtime: b.runtime } : {}),
 		...(existing?.preset ? { preset: existing.preset } : {}),
 		createdAt: existing?.createdAt ?? now,
@@ -83,7 +112,10 @@ export interface GroupsStore {
 	createGroup(input: { name?: unknown; topic?: unknown; members?: unknown; mode?: unknown; template?: unknown }): Promise<Group>;
 	updateGroup(id: string, fn: (g: Group) => Group): Promise<Group | undefined>;
 	removeGroup(id: string): Promise<boolean>;
+	/** The recent messages (at most MAX_MESSAGES). */
 	messages(id: string): Promise<GroupMessage[]>;
+	/** Every message, archived ones first. */
+	allMessages(id: string): Promise<GroupMessage[]>;
 	append(id: string, msg: Omit<GroupMessage, "id" | "seq" | "at">): Promise<GroupMessage>;
 	clearMessages(id: string): Promise<void>;
 }
@@ -96,15 +128,54 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 	// Presets are seeded once; a user who deletes them all keeps an empty list.
 	const botStore = createJsonStore<{ seeded?: boolean; list: Bot[] }>(join(dataDir, "bots.json"), () => ({ list: [] }));
 	const groupStore = createJsonStore<{ list: Group[] }>(join(dataDir, "groups.json"), () => ({ list: [] }));
-	const messageStores = new Map<string, JsonStore<MessageFile>>();
-	const messageStore = (id: string) => {
+	const msgDir = join(dataDir, "messages");
+	const logs = new Map<string, Promise<MessageLog>>();
+	const files = (id: string) => {
 		const key = validId(id);
-		let s = messageStores.get(key);
-		if (!s) {
-			s = createJsonStore(join(dataDir, "messages", `${key}.json`), () => ({ list: [], last: 0 }));
-			messageStores.set(key, s);
+		return { active: join(msgDir, `${key}.jsonl`), archive: join(msgDir, `${key}.archive.jsonl`), meta: join(msgDir, `${key}.meta.json`), legacy: join(msgDir, `${key}.json`) };
+	};
+	const loadLog = async (id: string): Promise<MessageLog> => {
+		const f = files(id);
+		await mkdir(msgDir, { recursive: true });
+		if (!existsSync(f.active) && existsSync(f.legacy)) {
+			try {
+				const old = JSON.parse(await readFile(f.legacy, "utf8")) as LegacyMessageFile;
+				const all = old.list ?? [];
+				const keep = all.slice(-MAX_MESSAGES);
+				const older = all.slice(0, all.length - keep.length);
+				if (older.length) await appendFile(f.archive, toLines(older));
+				await writeFile(f.active, toLines(keep));
+				await writeFile(f.meta, JSON.stringify({ last: Math.max(old.last ?? 0, all[all.length - 1]?.seq ?? 0) }));
+			} catch {
+				// An unreadable legacy file is left alone and treated as empty.
+			}
+			await rm(f.legacy, { force: true });
 		}
-		return s;
+		const list = parseLines(await readIf(f.active));
+		let metaLast = 0;
+		try {
+			metaLast = Number((JSON.parse(await readIf(f.meta)) as { last?: number }).last) || 0;
+		} catch {
+			// no meta yet
+		}
+		return { list, last: Math.max(metaLast, list[list.length - 1]?.seq ?? 0), chain: Promise.resolve() };
+	};
+	const log = (id: string): Promise<MessageLog> => {
+		const key = validId(id);
+		let p = logs.get(key);
+		if (!p) {
+			p = loadLog(key);
+			logs.set(key, p);
+			p.catch(() => logs.delete(key));
+		}
+		return p;
+	};
+	/** Runs `fn` after earlier writes to the same group have finished. */
+	const exclusive = async <T>(id: string, fn: (l: MessageLog) => Promise<T>): Promise<T> => {
+		const l = await log(id);
+		const run = l.chain.then(() => fn(l));
+		l.chain = run.catch(() => undefined);
+		return run;
 	};
 
 	const bots = async (): Promise<Bot[]> => {
@@ -177,26 +248,51 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 		async removeGroup(id) {
 			const before = (await groupStore.read()).list.length;
 			const after = await groupStore.update((c) => ({ list: c.list.filter((g) => g.id !== id) }));
-			await rm(join(dataDir, "messages", `${validId(id)}.json`), { force: true });
-			messageStores.delete(id);
+			const f = files(id);
+			await (logs.get(id) ?? Promise.resolve(undefined)).then((l) => l?.chain).catch(() => undefined);
+			logs.delete(id);
+			for (const file of Object.values(f)) await rm(file, { force: true });
 			return after.list.length < before;
 		},
 		async messages(id) {
-			return (await messageStore(id).read()).list;
+			return (await log(id)).list;
+		},
+		async allMessages(id) {
+			const l = await log(id);
+			await l.chain;
+			const archived = parseLines(await readIf(files(id).archive));
+			return [...archived, ...l.list];
 		},
 		async append(id, msg) {
-			let added: GroupMessage | undefined;
-			await messageStore(id).update((c) => {
-				const seq = Math.max(c.last ?? 0, c.list[c.list.length - 1]?.seq ?? 0) + 1;
-				added = { ...msg, text: msg.text.slice(0, MAX_TEXT * 4), id: newId(), seq, at: now() };
-				return { list: [...c.list, added].slice(-MAX_MESSAGES), last: seq };
+			const added = await exclusive(id, async (l) => {
+				const f = files(id);
+				const seq = l.last + 1;
+				const text = msg.text.length > MAX_TEXT * 4 ? msg.text.slice(0, MAX_TEXT * 4) + TRUNCATED : msg.text;
+				const m: GroupMessage = { ...msg, text, id: newId(), seq, at: now() };
+				await appendFile(f.active, toLines([m]));
+				l.last = seq;
+				l.list = [...l.list, m];
+				// Past the limit: the older half moves to the archive file; the recent file is rewritten once per ~half a limit of messages.
+				if (l.list.length > MAX_MESSAGES) {
+					const cut = l.list.length - Math.floor(MAX_MESSAGES / 2);
+					await appendFile(f.archive, toLines(l.list.slice(0, cut)));
+					l.list = l.list.slice(cut);
+					await writeFile(f.active, toLines(l.list));
+				}
+				return m;
 			});
 			await groupStore.update((c) => ({ list: c.list.map((g) => (g.id === id ? { ...g, updatedAt: now() } : g)) }));
-			return added as GroupMessage;
+			return added;
 		},
 		async clearMessages(id) {
 			// The sequence keeps counting so cursors stay meaningful; the bots also start new sessions (see clear in index.ts).
-			await messageStore(id).update((c) => ({ list: [], last: Math.max(c.last ?? 0, c.list[c.list.length - 1]?.seq ?? 0) }));
+			await exclusive(id, async (l) => {
+				const f = files(id);
+				await writeFile(f.meta, JSON.stringify({ last: l.last }));
+				await writeFile(f.active, "");
+				await rm(f.archive, { force: true });
+				l.list = [];
+			});
 		},
 	};
 }

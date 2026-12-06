@@ -1,4 +1,4 @@
-import type { ModelRef, RunAccess } from "@bambao/protocol";
+import type { ModelRef, RunAccess, ThinkingLevel } from "@bambao/protocol";
 
 /** A member that can be added to groups: a name, a face and a persona, optionally pinned to a model. */
 export interface Bot {
@@ -13,6 +13,8 @@ export interface Bot {
 	/** Id of a saved agent mode (modes plugin) whose prompt is stacked under the persona. */
 	modeId?: string;
 	model?: ModelRef;
+	/** Thinking effort (PI runtime only); unset means the session default. */
+	thinking?: ThinkingLevel;
 	/** Agent runtime behind this bot (default "pi"). Third-party agents get the persona in their prompt. */
 	runtime?: BotRuntime;
 	/** Came from a preset; the user may still edit or delete it. */
@@ -42,8 +44,10 @@ export interface Group {
 	mcp?: boolean;
 	/** Most bot turns one user message may set off. */
 	maxHops: number;
-	/** Bots allowed to answer at the same time (default 1: one after another). */
+	/** Bots allowed to answer at the same time (default 3; 1 means one after another). */
 	concurrency?: number;
+	/** botId -> how relevant the current topic is to that member (0-10), rated by the host; drives how eagerly it speaks. */
+	relevance?: Record<string, number>;
 	/** Hidden from the main list; messages and folder are kept. */
 	archived?: boolean;
 	/** botId -> the session that bot keeps for this group. */
@@ -98,7 +102,12 @@ export interface GroupTemplate {
 
 export const DEFAULT_MAX_HOPS = 12;
 export const MAX_HOPS_LIMIT = 20;
-export const DEFAULT_CONCURRENCY = 1;
+export const DEFAULT_CONCURRENCY = 3;
+/** Relevance 0-10: at or below this a member sits out round-table waves unless called on. */
+export const QUIET_RELEVANCE = 2;
+export const DEFAULT_RELEVANCE = 5;
+/** Host mode: members at or above this may add a word after the host speaks (once per round). */
+export const CHIME_RELEVANCE = 9;
 export const MAX_CONCURRENCY = 6;
 export const MAX_MESSAGES = 2000;
 export const MAX_TEXT = 8000;

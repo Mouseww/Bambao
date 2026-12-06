@@ -1159,6 +1159,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		options.signal?.addEventListener("abort", stop, { once: true });
 		try {
 			if (options.model) await session.setModel(options.model);
+			if (options.thinking && session.snapshotState().availableThinkingLevels.includes(options.thinking)) await session.setThinking(options.thinking);
 			const seen = session.messages().length;
 			await session.run({ text: options.prompt });
 			const messages = session.messages();

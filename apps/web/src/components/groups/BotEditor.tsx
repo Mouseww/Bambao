@@ -1,4 +1,4 @@
-import type { ModeSummary } from "@bambao/protocol";
+import { type ModeSummary, THINKING_LEVELS, type ThinkingLevel } from "@bambao/protocol";
 import { useEffect, useState } from "react";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { useT } from "../../lib/i18n.ts";
@@ -27,6 +27,9 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 		void pluginCall<{ modes: ModeSummary[] }>("modes", "list").then((r) => r && setModes(r.modes));
 	}, []);
 	const patch = (p: Partial<Bot>) => setDraft((d) => ({ ...d, ...p }));
+	// Levels the chosen model offers (all of them when the model is the default or does not say).
+	const chosen = draft.model ? models.find((m) => m.provider === draft.model?.provider && m.id === draft.model?.id) : undefined;
+	const levels = chosen?.thinkingLevels?.length ? chosen.thinkingLevels : THINKING_LEVELS;
 	const modelKey = draft.model ? `${draft.model.provider}\u0000${draft.model.id}` : "";
 
 	const save = async () => {
@@ -105,6 +108,18 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 					))}
 				</Select>
 			</Field>
+			{(draft.runtime ?? "pi") === "pi" && (
+				<Field label={t("thinking")} hint={t("thinkingHint")}>
+					<Select value={draft.thinking ?? ""} onChange={(e) => patch({ thinking: e.target.value ? (e.target.value as ThinkingLevel) : undefined })}>
+						<option value="">{t("defaultThinking")}</option>
+						{levels.map((l) => (
+							<option key={l} value={l}>
+								{l}
+							</option>
+						))}
+					</Select>
+				</Field>
+			)}
 			<div className="flex items-center gap-2 pt-1">
 				{bot && (
 					<Button variant="danger" onClick={() => void remove()}>

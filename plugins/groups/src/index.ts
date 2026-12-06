@@ -47,6 +47,7 @@ export default definePlugin({
 			messages: (id) => store.messages(id),
 			append: (id, m) => store.append(id, m),
 			run: (o) => ctx.runAgent(o),
+			rate: (o) => ctx.runAgent(o),
 			sessionExists: (id) => ctx.sessionExists(id),
 			roomDir: (id) => store.roomDir(id),
 			register: (sid, groupId, botId) => registry.set(sid, { groupId, botId }),
@@ -124,6 +125,7 @@ export default definePlugin({
 					...(p.access !== undefined ? { access: access(p.access) } : {}),
 					...(p.maxHops !== undefined ? { maxHops: hops(p.maxHops) } : {}),
 					...(p.concurrency !== undefined ? { concurrency: Math.min(MAX_CONCURRENCY, Math.max(1, Math.trunc(Number(p.concurrency)) || 1)) } : {}),
+					...(p.relevance && typeof p.relevance === "object" ? { relevance: Object.fromEntries(Object.entries(p.relevance as Record<string, unknown>).filter(([id]) => g.members.includes(id)).map(([id, v]) => [id, Math.min(10, Math.max(0, Math.round(Number(v)) || 0))])) } : {}),
 					...(typeof p.network === "boolean" ? { network: p.network } : {}),
 					...(typeof p.mcp === "boolean" ? { mcp: p.mcp } : {}),
 					...(typeof p.archived === "boolean" ? { archived: p.archived } : {}),
@@ -170,7 +172,7 @@ export default definePlugin({
 				await rooms.idle(group.id);
 				await store.clearMessages(group.id);
 				// The bots' sessions remember the old talk; starting new ones makes "clear" mean what it says.
-				await store.updateGroup(group.id, (g) => ({ ...g, sessions: {}, cursor: {} }));
+				await store.updateGroup(group.id, (g) => ({ ...g, sessions: {}, cursor: {}, relevance: undefined }));
 				ctx.notifyChanged();
 				return { ok: true };
 			}),
@@ -181,7 +183,7 @@ export default definePlugin({
 			handle(async (p) => {
 				const group = await requireGroup(p);
 				const bots = await store.bots();
-				if (p.format === "markdown") return { filename: `${group.name}.md`, content: exportMarkdown(group, bots, await store.messages(group.id)) };
+				if (p.format === "markdown") return { filename: `${group.name}.md`, content: exportMarkdown(group, bots, await store.allMessages(group.id)) };
 				return { filename: `${group.name}.group.json`, content: exportJson(group, bots) };
 			}),
 		);
@@ -212,7 +214,7 @@ export default definePlugin({
 				const from = await requireGroup({ id: p.from });
 				const to = await requireGroup({ id: p.to });
 				const seq = Number(p.seq);
-				const msg = (await store.messages(from.id)).find((m) => m.seq === seq);
+				const msg = (await store.allMessages(from.id)).find((m) => m.seq === seq);
 				if (!msg) throw new InputError("no such message");
 				const text = forwardText(from.name, msg, await store.bots());
 				if (p.respond === true && to.members.length) return { message: await rooms.send(to.id, text) };
@@ -260,7 +262,7 @@ export default definePlugin({
 				const at = tc.sessionId ? registry.get(tc.sessionId) : undefined;
 				const reply = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], ...(isError ? { isError } : {}) });
 				if (!at) return reply("这里不是群聊。", true);
-				const [bots, all] = await Promise.all([store.bots(), store.messages(at.groupId)]);
+				const [bots, all] = await Promise.all([store.bots(), store.allMessages(at.groupId)]);
 				return reply(readHistory(all, bots, p ?? {}));
 			},
 		});

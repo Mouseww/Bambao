@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { BlockedCall, GatewayConfig, ModelRef, PermissionMode, RunAccess } from "@bambao/protocol";
+import type { BlockedCall, GatewayConfig, ModelRef, PermissionMode, RunAccess, ThinkingLevel } from "@bambao/protocol";
 
 export type { ExtensionAPI, ExtensionFactory, ToolDefinition } from "@earendil-works/pi-coding-agent";
 export { createJsonStore, type JsonStore } from "./json-store.ts";
@@ -92,6 +92,8 @@ export interface AgentRunOptions {
 	/** What the run may do. Nobody is there to answer questions, so anything beyond this is refused. */
 	access: RunAccess;
 	model?: ModelRef;
+	/** Thinking effort for the run; ignored when the model does not offer that level. */
+	thinking?: ThinkingLevel;
 	/** Default 30 minutes. */
 	timeoutMs?: number;
 	signal?: AbortSignal;
