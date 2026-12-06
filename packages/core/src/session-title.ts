@@ -25,10 +25,18 @@ export interface TitleRequest {
 	messages: { role: "user"; content: string; timestamp: number }[];
 }
 
+const USER_MESSAGE_WRAPPER = /<user_message>([\s\S]*?)<\/user_message>/gi;
+const STRAY_WRAPPER_TAG = /<\/?user_message>/gi;
+
+/** Some clients wrap the literal prompt text in a `<user_message>` tag; the tag itself must never leak into a title. */
+function unwrapClientTag(text: string): string {
+	return text.replace(USER_MESSAGE_WRAPPER, (_, inner: string) => inner).replace(STRAY_WRAPPER_TAG, "").trim();
+}
+
 export function titleRequest(firstMessage: string): TitleRequest {
 	return {
 		systemPrompt: SYSTEM_PROMPT,
-		messages: [{ role: "user", content: firstMessage.trim().slice(0, TITLE_INPUT_LIMIT), timestamp: Date.now() }],
+		messages: [{ role: "user", content: unwrapClientTag(firstMessage).slice(0, TITLE_INPUT_LIMIT), timestamp: Date.now() }],
 	};
 }
 
@@ -41,6 +49,7 @@ const TRAILING_PUNCT = /[.。!！?？,，;；:：、\s]+$/;
 export function cleanTitle(reply: string): string | null {
 	const line = reply
 		.replace(THINK_BLOCK, "")
+		.replace(STRAY_WRAPPER_TAG, "")
 		.split(/\r?\n/)
 		.map((l) => l.trim())
 		.find((l) => l.length > 0);

@@ -375,6 +375,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return panelTicketValid(id);
 	}
 
+	/** frpc parameters for the signed-in account's fixed public address. */
+	tunnelConfig(): ReturnType<CenterService["tunnelConfig"]> {
+		return this.center.tunnelConfig();
+	}
+
 	async dispose(): Promise<void> {
 		this.center.dispose();
 		this.goals.dispose();

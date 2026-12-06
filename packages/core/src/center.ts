@@ -438,6 +438,18 @@ export class CenterService {
 		this.proxy?.stop();
 	}
 
+	/** What frpc needs for the account's fixed address; the token is the one saved at sign-in. */
+	async tunnelConfig(): Promise<{ serverAddr: string; serverPort: number; subdomain: string; host: string; token: string }> {
+		const r = asObj(await this.authed("GET", "/api/v1/tunnel/config"));
+		const token = (await this.load()).tunnelToken;
+		if (!token) throw new AppError("centerNoTunnelToken");
+		const serverAddr = str(r.serverAddr);
+		const subdomain = str(r.subdomain);
+		const host = str(r.host);
+		if (!serverAddr || !subdomain || !host) throw new AppError("centerUnreachable");
+		return { serverAddr, serverPort: num(r.serverPort) ?? 7000, subdomain, host, token };
+	}
+
 	async signedIn(): Promise<boolean> {
 		return Boolean((await this.load()).refreshToken);
 	}

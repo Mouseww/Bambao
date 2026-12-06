@@ -1517,7 +1517,12 @@ export interface RuntimeEnv {
 }
 
 /** Cloudflare quick tunnel: a public https address without a domain, reverse proxy or DDNS. */
+/** "cloudflare": random temporary address; "bambao": the fixed subdomain of the Bambao account. */
+export type TunnelMode = "cloudflare" | "bambao";
+
 export interface TunnelStatus {
+	/** Which tunnel this status is about. */
+	mode?: TunnelMode;
 	state: "off" | "downloading" | "starting" | "on" | "error";
 	url?: string;
 	error?: string;
@@ -1554,6 +1559,8 @@ export interface NetworkPatch {
 	revokeSessions?: boolean;
 	/** Opens or closes the Cloudflare quick tunnel (needs a login password). */
 	tunnel?: boolean;
+	/** Which tunnel `tunnel: true` opens; defaults to the Cloudflare one. */
+	tunnelMode?: TunnelMode;
 }
 
 export interface RpcMethods {

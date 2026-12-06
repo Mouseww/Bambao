@@ -1,5 +1,5 @@
 import type { AgentRunOptions, AgentRunResult } from "@bambao/plugin-sdk";
-import type { Bot, Group, GroupMessage, RunningState } from "./types.ts";
+import { DEFAULT_CONCURRENCY, MAX_CONCURRENCY, type ActiveTurn, type Bot, type Group, type GroupMessage, type RunningState } from "./types.ts";
 import { cleanReply, extendQueue, extractSummary, groupSection, handoffs, isPass, memberMentions, planRound, turnPrompt } from "./turns.ts";
 
 /** Draft updates reach clients at most this often. */
@@ -20,6 +20,8 @@ export interface RoomDeps {
 	group(id: string): Promise<Group | undefined>;
 	updateGroup(id: string, fn: (g: Group) => Group): Promise<Group | undefined>;
 	bots(): Promise<Bot[]>;
+	/** Prompt text of a saved agent mode; empty when it is gone. */
+	modeBody?(id: string): Promise<string>;
 	messages(id: string): Promise<GroupMessage[]>;
 	append(id: string, msg: Omit<GroupMessage, "id" | "seq" | "at">): Promise<GroupMessage>;
 	run(options: AgentRunOptions): Promise<AgentRunResult>;
@@ -45,7 +47,21 @@ export interface Rooms {
 
 interface Live {
 	ctrl: AbortController;
-	state: RunningState | null;
+	/** Turns in progress, in start order. */
+	active: ActiveTurn[];
+	queue: string[];
+}
+
+/** How many bots may answer at once in this group. */
+export function concurrencyOf(group: Pick<Group, "concurrency">): number {
+	const n = group.concurrency;
+	return Number.isInteger(n) ? Math.min(MAX_CONCURRENCY, Math.max(1, n as number)) : DEFAULT_CONCURRENCY;
+}
+
+function stateOf(l: Live): RunningState | null {
+	const first = l.active[0];
+	if (!first) return null;
+	return { botId: first.botId, startedAt: first.startedAt, ...(first.draft ? { draft: first.draft } : {}), queue: l.queue, active: l.active.map((a) => ({ ...a })) };
 }
 
 export function createRooms(deps: RoomDeps): Rooms {
@@ -53,12 +69,6 @@ export function createRooms(deps: RoomDeps): Rooms {
 	const live = new Map<string, Live>();
 	/** Bumped by stop(): rounds queued before it are dropped. */
 	const generation = new Map<string, number>();
-
-	const setState = (groupId: string, state: RunningState | null) => {
-		const l = live.get(groupId);
-		if (l) l.state = state;
-		deps.changed();
-	};
 
 	/** One bot's turn. Returns its reply text when it said something, else null. */
 	const turn = async (groupId: string, bot: Bot, calledBy: string | undefined, signal: AbortSignal): Promise<string | null> => {
@@ -74,7 +84,7 @@ export function createRooms(deps: RoomDeps): Rooms {
 		const base0 = turnPrompt({ group, bot, fresh, bots, calledBy, rebuilt: !alive, total: all.length });
 		const runtime = bot.runtime ?? "pi";
 		// PI sessions get the persona through the context provider; other agents get it in the first prompt.
-		const prompt = runtime !== "pi" && !alive ? `${groupSection({ group, bot, bots, roomDir: deps.roomDir(groupId) })}
+		const prompt = runtime !== "pi" && !alive ? `${groupSection({ group, bot, bots, roomDir: deps.roomDir(groupId), modeBody: bot.modeId ? await deps.modeBody?.(bot.modeId) : undefined })}
 
 ---
 
@@ -87,8 +97,8 @@ ${base0}` : base0;
 			const t = deps.now();
 			if (!force && t - lastPush < DRAFT_THROTTLE_MS) return;
 			lastPush = t;
-			const l = live.get(groupId);
-			if (l?.state) l.state = { ...l.state, draft: { text: draft, ...(tool ? { tool } : {}) } };
+			const a = live.get(groupId)?.active.find((x) => x.botId === bot.id);
+			if (a) a.draft = { text: draft, ...(tool ? { tool } : {}) };
 			deps.changed();
 		};
 
@@ -152,7 +162,8 @@ ${base0}` : base0;
 	const round = async (groupId: string, message: GroupMessage, gen: number): Promise<void> => {
 		if ((generation.get(groupId) ?? 0) !== gen) return;
 		const ctrl = new AbortController();
-		live.set(groupId, { ctrl, state: null });
+		const l: Live = { ctrl, active: [], queue: [] };
+		live.set(groupId, l);
 		try {
 			const group = await deps.group(groupId);
 			if (!group) return;
@@ -161,43 +172,81 @@ ${base0}` : base0;
 			const calledBy = new Map<string, string>((message.mentions ?? []).map((id) => [id, "用户"]));
 			const userPicked = (message.mentions ?? []).length > 0;
 			let hops = 0;
+			let capped = false;
 			/** Members who spoke since the queue last ran dry; they are who a round-table goes back to. */
 			let spoke: string[] = [];
-			while (!ctrl.signal.aborted) {
-				if (!queue.length) {
-					// Several rounds: the round table goes round again with those who still had something to say, and the host
-					// gets the floor back after a member's answer. A pass (nobody speaks) ends it.
-					const cur = (await deps.group(groupId)) ?? group;
-					const next = cur.mode === "all" && spoke.length > 1 ? spoke : [];
-					spoke = [];
-					if (!next.length) break;
-					queue = next;
-				}
-				const current = (await deps.group(groupId)) ?? group;
-				if (hops >= current.maxHops) {
-					await deps.append(groupId, { from: { kind: "system" }, text: `这一轮已经发言 ${hops} 次，先停在这里。想继续就再发一条消息。` });
-					break;
-				}
-				const [botId, ...rest] = queue;
-				queue = rest;
-				const bot = (await deps.bots()).find((b) => b.id === botId);
-				if (!bot || !current.members.includes(bot.id)) continue;
-				setState(groupId, { botId: bot.id, startedAt: deps.now(), queue });
-				const reply = await turn(groupId, bot, calledBy.get(bot.id), ctrl.signal);
+			/** Host mode: members who answered without calling on anyone; the host gets the floor back once everything has settled. */
+			let owedHost: string | undefined;
+			const running = new Set<Promise<void>>();
+
+			const launch = (bot: Bot, current: Group): void => {
+				const entry: ActiveTurn = { botId: bot.id, startedAt: deps.now() };
+				l.active.push(entry);
+				l.queue = queue;
+				deps.changed();
 				hops++;
-				if (reply && !ctrl.signal.aborted) {
+				const p: Promise<void> = (async () => {
+					let reply: string | null = null;
+					try {
+						reply = await turn(groupId, bot, calledBy.get(bot.id), ctrl.signal);
+					} catch (err) {
+						deps.log(`group ${groupId}: ${bot.name} failed: ${err instanceof Error ? err.message : String(err)}`);
+					}
+					l.active = l.active.filter((x) => x !== entry);
+					if (!reply || ctrl.signal.aborted) return;
 					spoke.push(bot.id);
 					const next = handoffs(reply, bot.id, current, await deps.bots());
 					for (const id of next) if (!queue.includes(id)) calledBy.set(id, bot.name);
 					queue = extendQueue(queue, next);
-					// Host mode: a member who answered without calling on anyone hands the floor back to the host (who may pass).
 					const host = current.members[0];
-					if (current.mode === "host" && !userPicked && host && host !== bot.id && !next.length && !queue.includes(host)) {
-						calledBy.set(host, bot.name);
-						queue = extendQueue(queue, [host]);
+					if (current.mode === "host" && !userPicked && host && host !== bot.id && !next.length) owedHost = bot.name;
+				})().finally(() => {
+					running.delete(p);
+				});
+				running.add(p);
+			};
+
+			while (!ctrl.signal.aborted) {
+				const current = (await deps.group(groupId)) ?? group;
+				const limit = concurrencyOf(current);
+				// Fill free slots. A bot already talking waits for its own turn to end (one session, one run at a time).
+				let started = false;
+				while (queue.length && running.size < limit && !ctrl.signal.aborted) {
+					if (hops >= current.maxHops) {
+						if (!capped) await deps.append(groupId, { from: { kind: "system" }, text: `这一轮已经发言 ${hops} 次，先停在这里。想继续就再发一条消息。` });
+						capped = true;
+						queue = [];
+						break;
 					}
+					const at = queue.findIndex((id) => !l.active.some((a) => a.botId === id));
+					if (at < 0) break;
+					const botId = queue[at] as string;
+					queue = queue.filter((_, i) => i !== at);
+					const bot = (await deps.bots()).find((b) => b.id === botId);
+					if (!bot || !current.members.includes(bot.id)) continue;
+					launch(bot, current);
+					started = true;
 				}
+				l.queue = queue;
+				if (running.size) {
+					await Promise.race(running);
+					continue;
+				}
+				if (started || queue.length) continue;
+				const host = current.members[0];
+				if (owedHost && host && !capped) {
+					calledBy.set(host, owedHost);
+					queue = [host];
+					owedHost = undefined;
+					continue;
+				}
+				// Several rounds: the round table goes round again with those who still had something to say. A pass (nobody speaks) ends it.
+				const again = current.mode === "all" && spoke.length > 1 && !capped ? spoke : [];
+				spoke = [];
+				if (!again.length) break;
+				queue = again;
 			}
+			await Promise.allSettled(running);
 		} catch (err) {
 			deps.log(`group ${groupId}: round failed: ${err instanceof Error ? err.message : String(err)}`);
 		} finally {
@@ -234,7 +283,8 @@ ${base0}` : base0;
 		},
 		stop,
 		running(groupId) {
-			return live.get(groupId)?.state ?? null;
+			const l = live.get(groupId);
+			return l ? stateOf(l) : null;
 		},
 		async idle(groupId) {
 			while (chains.get(groupId)) await chains.get(groupId);

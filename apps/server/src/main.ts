@@ -28,6 +28,7 @@ import {
 import { actors, type CredentialResult, mayReceive } from "./auth.ts";
 import { isLoopbackAddress, originAllowed, parseCookies, tokensEqual } from "./security.ts";
 import { defaultWebRoot, serveStatic } from "./static.ts";
+import { FixedTunnel } from "./fixed-tunnel.ts";
 import { QuickTunnel } from "./tunnel.ts";
 
 const HOST = process.env.BAMBAO_HOST ?? "127.0.0.1";
@@ -139,8 +140,14 @@ const host = await BambaoHost.create({
 });
 
 const config = host.runtime.config;
-const tunnel = new QuickTunnel(config.dataDir);
-process.on("exit", () => tunnel.stop());
+const quickTunnel = new QuickTunnel(config.dataDir);
+const fixedTunnel = new FixedTunnel(config.dataDir, () => host.tunnelConfig());
+/** The tunnel in use: whichever was started last. */
+let tunnel: QuickTunnel | FixedTunnel = quickTunnel;
+process.on("exit", () => {
+	quickTunnel.stop();
+	fixedTunnel.stop();
+});
 
 // ---------- who is asking ----------
 
@@ -465,8 +472,14 @@ async function updateNetwork(patch: NetworkPatch): Promise<NetworkStatus> {
 	// Signed-in devices on the old password lose access at once; the settings page itself is local and stays.
 	if (patch.password !== undefined || patch.revokeSessions) for (const c of clients) if (c.access.mode === "password") c.ws.close(4003, "unauthorized");
 	// The tunnel forwards to the main listener, where proxied requests must sign in with the password.
-	if (patch.tunnel === true) tunnel.start(mainPort);
-	else if (patch.tunnel === false) tunnel.stop();
+	if (patch.tunnel === true) {
+		tunnel.stop();
+		tunnel = patch.tunnelMode === "bambao" ? fixedTunnel : quickTunnel;
+		tunnel.start(mainPort);
+	} else if (patch.tunnel === false) {
+		quickTunnel.stop();
+		fixedTunnel.stop();
+	}
 	return networkStatus(true);
 }
 

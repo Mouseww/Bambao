@@ -9,6 +9,7 @@ export interface Bot {
 	avatar: string;
 	intro: string;
 	persona: string;
+	modeId?: string;
 	model?: ModelRef;
 	runtime?: BotRuntime;
 	preset?: string;
@@ -30,6 +31,7 @@ export interface Group {
 	network?: boolean;
 	mcp?: boolean;
 	maxHops: number;
+	concurrency?: number;
 	archived?: boolean;
 	sessions: Record<string, string>;
 	createdAt: number;
@@ -52,11 +54,16 @@ export interface GroupMessage {
 	status?: "error" | "aborted";
 }
 
-export interface RunningState {
+export interface ActiveTurn {
 	botId: string;
 	startedAt: number;
-	queue: string[];
 	draft?: { text: string; tool?: string };
+}
+
+export interface RunningState extends ActiveTurn {
+	queue: string[];
+	/** Everyone talking right now; several when the group runs in parallel. */
+	active: ActiveTurn[];
 }
 
 export interface GroupTemplate {
@@ -86,7 +93,7 @@ export const groupsApi = {
 	list: () => pluginCall<GroupsList>(PLUGIN, "list"),
 	get: (id: string) => pluginCall<GroupDetail>(PLUGIN, "get", { id }),
 	create: (input: { name?: string; topic?: string; members?: string[]; mode?: GroupMode; template?: string }) => pluginCall<{ group: Group }>(PLUGIN, "create", { ...input }),
-	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "archived">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
+	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "concurrency" | "archived">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
 	remove: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "remove", { id }),
 	send: (id: string, text: string) => pluginCall<{ message: GroupMessage }>(PLUGIN, "send", { id, text }),
 	stop: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "stop", { id }),

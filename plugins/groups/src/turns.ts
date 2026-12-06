@@ -199,6 +199,8 @@ export interface GroupSectionInput {
 	bot: Bot;
 	bots: readonly Bot[];
 	roomDir: string;
+	/** Prompt text of the bot's chosen agent mode, stacked under the persona. */
+	modeBody?: string;
 }
 
 /** How several rounds of talk work for this bot, depending on the group's mode and its seat. */
@@ -209,7 +211,7 @@ function turnRule(group: GroupSectionInput["group"], bot: Bot): string {
 }
 
 /** System prompt section for a bot's session in a group: who it is, who else is here, the rules of the room. */
-export function groupSection({ group, bot, bots, roomDir }: GroupSectionInput): string {
+export function groupSection({ group, bot, bots, roomDir, modeBody }: GroupSectionInput): string {
 	const others = group.members
 		.filter((id) => id !== bot.id)
 		.map((id) => bots.find((b) => b.id === id))
@@ -221,7 +223,10 @@ export function groupSection({ group, bot, bots, roomDir }: GroupSectionInput): 
 
 ## 你的人设
 ${bot.persona.trim() || "（未设置，做一个有帮助的成员）"}
-
+${modeBody?.trim() ? `
+## 工作模式
+${modeBody.trim()}
+` : ""}
 ## 其他成员
 ${others || "（没有其他成员）"}
 

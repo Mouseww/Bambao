@@ -26,6 +26,7 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 	const [mode, setMode] = useState<GroupMode>(group.mode);
 	const [access, setAccess] = useState<GroupAccess>(group.access);
 	const [maxHops, setMaxHops] = useState(group.maxHops);
+	const [concurrency, setConcurrency] = useState(group.concurrency ?? 1);
 	const [network, setNetwork] = useState(group.network !== false);
 	const [mcp, setMcp] = useState(group.mcp === true);
 	const [editing, setEditing] = useState<Bot | "new" | null>(null);
@@ -36,7 +37,7 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 
 	const save = async () => {
 		setBusy(true);
-		const r = await groupsApi.update(group.id, { name, topic, members, mode, access, network, mcp, maxHops });
+		const r = await groupsApi.update(group.id, { name, topic, members, mode, access, network, mcp, maxHops, concurrency });
 		setBusy(false);
 		if (!r) return toast(t("failedAction"), "error");
 		onClose();
@@ -132,6 +133,9 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 			</div>
 			<Field label={t("maxHops")} hint={t("maxHopsHint")}>
 				<Input type="number" min={1} max={20} value={maxHops} onChange={(e) => setMaxHops(Number(e.target.value) || 1)} className="w-24" />
+			</Field>
+			<Field label={t("concurrency")} hint={t("concurrencyHint")}>
+				<Input type="number" min={1} max={6} value={concurrency} onChange={(e) => setConcurrency(Math.min(6, Math.max(1, Number(e.target.value) || 1)))} className="w-24" />
 			</Field>
 			<Field label={t("folder")}>
 				<code className="block truncate rounded-lg bg-ink-950 px-3 py-2 font-mono text-xs text-ink-400" title={dir}>

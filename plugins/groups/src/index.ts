@@ -6,7 +6,7 @@ import { groupSection } from "./turns.ts";
 import { readHistory } from "./history.ts";
 import { exportJson, exportMarkdown, forwardText, parseImport } from "./transfer.ts";
 import type { Group, GroupMessage } from "./types.ts";
-import { MAX_TEXT } from "./types.ts";
+import { MAX_CONCURRENCY, MAX_TEXT } from "./types.ts";
 
 const NAME = "groups";
 /** Messages a client gets when it opens a group; older ones stay on disk. */
@@ -30,10 +30,20 @@ export default definePlugin({
 		const registry = new Map<string, { groupId: string; botId: string }>();
 		for (const g of await store.groups()) for (const [botId, sid] of Object.entries(g.sessions)) registry.set(sid, { groupId: g.id, botId });
 
+		/** A missing or switched-off modes plugin just means the bot runs on its persona alone. */
+		const modeBody = async (id: string): Promise<string> => {
+			try {
+				return ((await ctx.callPlugin("modes", "get", { id })) as { body?: string }).body ?? "";
+			} catch {
+				return "";
+			}
+		};
+
 		const rooms = createRooms({
 			group: (id) => store.group(id),
 			updateGroup: (id, fn) => store.updateGroup(id, fn),
 			bots: () => store.bots(),
+			modeBody,
 			messages: (id) => store.messages(id),
 			append: (id, m) => store.append(id, m),
 			run: (o) => ctx.runAgent(o),
@@ -113,6 +123,7 @@ export default definePlugin({
 					...(p.mode !== undefined ? { mode: mode(p.mode) } : {}),
 					...(p.access !== undefined ? { access: access(p.access) } : {}),
 					...(p.maxHops !== undefined ? { maxHops: hops(p.maxHops) } : {}),
+					...(p.concurrency !== undefined ? { concurrency: Math.min(MAX_CONCURRENCY, Math.max(1, Math.trunc(Number(p.concurrency)) || 1)) } : {}),
 					...(typeof p.network === "boolean" ? { network: p.network } : {}),
 					...(typeof p.mcp === "boolean" ? { mcp: p.mcp } : {}),
 					...(typeof p.archived === "boolean" ? { archived: p.archived } : {}),
@@ -260,7 +271,7 @@ export default definePlugin({
 			const [group, bots] = await Promise.all([store.group(at.groupId), store.bots()]);
 			const bot = bots.find((b) => b.id === at.botId);
 			if (!group || !bot) return undefined;
-			return { static: { sections: { group_chat: groupSection({ group, bot, bots, roomDir: store.roomDir(group.id) }) } } };
+			return { static: { sections: { group_chat: groupSection({ group, bot, bots, roomDir: store.roomDir(group.id), modeBody: bot.modeId ? await modeBody(bot.modeId) : undefined }) } } };
 		});
 	},
 });

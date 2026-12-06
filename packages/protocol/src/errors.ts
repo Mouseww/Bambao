@@ -88,6 +88,7 @@ export const ERROR_PARAMS = {
 	gatewayReadOnly: [],
 	centerUnreachable: [],
 	centerNotLoggedIn: [],
+	centerNoTunnelToken: [],
 	centerLoginExpired: [],
 	centerInsufficientPoints: [],
 	centerAlreadyCheckedIn: [],

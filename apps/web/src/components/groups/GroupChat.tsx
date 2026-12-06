@@ -35,7 +35,7 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 	useEffect(() => {
 		const el = scroller.current;
 		if (el && nearBottom.current) el.scrollTop = el.scrollHeight;
-	}, [messages.length, running?.botId, running?.draft?.text]);
+	}, [messages.length, running?.botId, running?.active.map((a) => a.draft?.text).join("")]);
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
@@ -82,7 +82,7 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 					{messages.map((m) => (
 						<MessageRow key={m.id} m={m} bots={bots} onForward={m.from.kind === "system" ? undefined : () => setForwarding(m)} />
 					))}
-					{running && <Typing bots={bots} botId={running.botId} queue={running.queue} draft={running.draft} />}
+					{running && running.active.map((a, i) => <Typing key={a.botId} bots={bots} botId={a.botId} queue={i === 0 ? running.queue : []} draft={a.draft} />)}
 				</div>
 			</div>
 

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import type { ModeSummary } from "@bambao/protocol";
+import { useEffect, useState } from "react";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { useT } from "../../lib/i18n.ts";
-import { toast, useStore } from "../../lib/store.ts";
+import { pluginCall, toast, useStore } from "../../lib/store.ts";
 import { Button, Dialog, Field, Input, Select, Textarea } from "../ui.tsx";
 import { type Bot, type BotRuntime, groupsApi } from "./api.ts";
 import { M } from "./messages.ts";
@@ -21,6 +22,10 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	const models = useStore((s) => s.models);
 	const [draft, setDraft] = useState<Partial<Bot>>(bot ?? { avatar: "🤖", name: "", intro: "", persona: "" });
 	const [busy, setBusy] = useState(false);
+	const [modes, setModes] = useState<ModeSummary[]>([]);
+	useEffect(() => {
+		void pluginCall<{ modes: ModeSummary[] }>("modes", "list").then((r) => r && setModes(r.modes));
+	}, []);
 	const patch = (p: Partial<Bot>) => setDraft((d) => ({ ...d, ...p }));
 	const modelKey = draft.model ? `${draft.model.provider}\u0000${draft.model.id}` : "";
 
@@ -64,6 +69,19 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 			<Field label={t("persona")} hint={t("personaHint")}>
 				<Textarea rows={6} value={draft.persona ?? ""} onChange={(e) => patch({ persona: e.target.value })} />
 			</Field>
+			{(modes.length > 0 || draft.modeId) && (
+				<Field label={t("agentMode")} hint={t("agentModeHint")}>
+					<Select value={draft.modeId ?? ""} onChange={(e) => patch({ modeId: e.target.value || undefined })}>
+						<option value="">{t("noMode")}</option>
+						{draft.modeId && !modes.some((m) => m.id === draft.modeId) && <option value={draft.modeId}>{draft.modeId}</option>}
+						{modes.map((m) => (
+							<option key={m.id} value={m.id}>
+								{m.title}
+							</option>
+						))}
+					</Select>
+				</Field>
+			)}
 			<Field label={t("runtime")} hint={t("runtimeHint")}>
 				<Select value={draft.runtime ?? "pi"} onChange={(e) => patch({ runtime: e.target.value === "pi" ? undefined : (e.target.value as BotRuntime) })}>
 					<option value="pi">PI</option>

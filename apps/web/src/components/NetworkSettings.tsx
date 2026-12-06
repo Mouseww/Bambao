@@ -2,7 +2,7 @@ import { copyToClipboard } from "../lib/clipboard.ts";
 import clsx from "clsx";
 import { Copy, LoaderCircle, Lock, ShieldAlert, Wifi } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { NetworkPatch, NetworkStatus } from "@bambao/protocol";
+import type { NetworkPatch, NetworkStatus, TunnelMode } from "@bambao/protocol";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { toast, useStore } from "../lib/store.ts";
@@ -60,6 +60,9 @@ const M = defineMessages({
 		tunnelOn: "公网地址已开启",
 		tunnelFailed: "开启失败：{e}",
 		tunnelNetworkHint: "这多半是网络问题：无法连接 GitHub 或 Cloudflare。请检查网络或代理（必要时开启代理的全局/TUN 模式），网络恢复后再点开关重试。",
+		tunnelModeQuick: "Cloudflare 临时地址",
+		tunnelModeFixed: "Bambao 固定地址",
+		tunnelFixedDesc: "使用你的 Bambao 账号分配的固定子域名，重启后地址不变。需要先登录 Bambao 账号；首次使用会下载 frpc。",
 		tunnelWarn: "公网上任何人拿到这个地址都能看到登录页，请使用强密码。这是 Cloudflare 的免费临时隧道，不保证稳定，不适合长期生产使用。",
 	},
 	en: {
@@ -112,6 +115,9 @@ const M = defineMessages({
 		tunnelOn: "Public address is on",
 		tunnelFailed: "Could not start: {e}",
 		tunnelNetworkHint: "This is most likely a network problem: GitHub or Cloudflare cannot be reached. Check your connection or proxy (use the proxy's global/TUN mode if needed), then flip the switch again once the network is back.",
+		tunnelModeQuick: "Cloudflare temporary",
+		tunnelModeFixed: "Bambao fixed address",
+		tunnelFixedDesc: "Uses the fixed subdomain of your Bambao account, so the address survives restarts. Requires signing in to your Bambao account; frpc is downloaded on first use.",
 		tunnelWarn: "Anyone on the internet who gets this address sees the sign-in page, so use a strong password. This is Cloudflare's free temporary tunnel: no stability guarantee, not meant for long-term production use.",
 	},
 });
@@ -175,6 +181,9 @@ export function NetworkSettings() {
 
 	// Downloading and starting the tunnel take a while; follow along until it settles.
 	const tunnelState = status?.tunnel.state;
+	const [tunnelMode, setTunnelMode] = useState<TunnelMode>("cloudflare");
+	const runningMode = status?.tunnel.state && status.tunnel.state !== "off" && status.tunnel.state !== "error" ? status.tunnel.mode : undefined;
+	const shownMode = runningMode ?? tunnelMode;
 	useEffect(() => {
 		if (tunnelState !== "downloading" && tunnelState !== "starting") return;
 		const id = setInterval(() => void load(), 1500);
@@ -313,14 +322,27 @@ export function NetworkSettings() {
 						)}
 					</Section>
 
-					<Section title={t("tunnel")} hint={t("tunnelDesc")}>
+					<Section title={t("tunnel")} hint={shownMode === "bambao" ? t("tunnelFixedDesc") : t("tunnelDesc")}>
+						<div className="flex gap-2">
+							{(["cloudflare", "bambao"] as const).map((m) => (
+								<button
+									key={m}
+									type="button"
+									disabled={!editable || busy || runningMode !== undefined}
+									onClick={() => setTunnelMode(m)}
+									className={clsx("rounded-lg px-3 py-1 text-sm disabled:opacity-60", shownMode === m ? "bg-ember-500 text-white" : "bg-ink-800 text-ink-300 hover:bg-ink-700")}
+								>
+									{m === "bambao" ? t("tunnelModeFixed") : t("tunnelModeQuick")}
+								</button>
+							))}
+						</div>
 						<div className="flex items-center gap-3">
 							<button
 								type="button"
 								role="switch"
 								aria-checked={status.tunnel.state !== "off" && status.tunnel.state !== "error"}
 								disabled={!editable || busy || (status.tunnel.state === "off" && !status.passwordSet)}
-								onClick={() => void apply({ tunnel: status.tunnel.state === "off" || status.tunnel.state === "error" })}
+								onClick={() => void apply({ tunnel: status.tunnel.state === "off" || status.tunnel.state === "error", tunnelMode: shownMode })}
 								className={clsx("relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50", status.tunnel.state === "on" ? "bg-ember-500" : status.tunnel.state === "off" || status.tunnel.state === "error" ? "bg-ink-700" : "bg-ember-500/50")}
 							>
 								<span className={clsx("absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform", status.tunnel.state !== "off" && status.tunnel.state !== "error" && "translate-x-5")} />

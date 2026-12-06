@@ -262,6 +262,44 @@ describe("rooms", () => {
 		expect(msgs.at(-1)?.text).toBe("看过了");
 	});
 
+	it("runs bots called together at the same time when concurrency allows", async () => {
+		let active = 0;
+		let peak = 0;
+		const slow = (text: string) => async () => {
+			active++;
+			peak = Math.max(peak, active);
+			await new Promise((r) => setTimeout(r, 150));
+			active--;
+			return { text };
+		};
+		const h = harness({ 主持人: slow("[PASS]"), 写手: slow("稿子"), 评审: slow("意见") });
+		const g = await h.store.createGroup({ template: "writing" });
+		await h.store.updateGroup(g.id, (x) => ({ ...x, concurrency: 3 }));
+		await h.rooms.send(g.id, "@所有人 都说说");
+		await new Promise((r) => setTimeout(r, 80));
+		expect(h.rooms.running(g.id)?.active.length).toBe(3);
+		await h.rooms.idle(g.id);
+		expect(peak).toBe(3);
+		expect((await h.store.messages(g.id)).filter((m) => m.from.kind === "bot").map((m) => m.text).sort()).toEqual(["意见", "稿子"]);
+	});
+
+	it("stays one at a time by default", async () => {
+		let active = 0;
+		let peak = 0;
+		const slow = (text: string) => async () => {
+			active++;
+			peak = Math.max(peak, active);
+			await new Promise((r) => setTimeout(r, 10));
+			active--;
+			return { text };
+		};
+		const h = harness({ 主持人: slow("[PASS]"), 写手: slow("稿子"), 评审: slow("意见") });
+		const g = await h.store.createGroup({ template: "writing" });
+		await h.rooms.send(g.id, "@所有人 都说说");
+		await h.rooms.idle(g.id);
+		expect(peak).toBe(1);
+	});
+
 	it("stop aborts the current turn and drops queued rounds", async () => {
 		let release: () => void = () => {};
 		const h = harness({

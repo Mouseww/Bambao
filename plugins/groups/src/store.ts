@@ -64,6 +64,7 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 		avatar: text(b.avatar, 8) || "🤖",
 		intro: text(b.intro, 120),
 		persona: text(b.persona, MAX_TEXT),
+		...(text(b.modeId, 100) ? { modeId: text(b.modeId, 100) } : {}),
 		...(m ? { model: m } : {}),
 		...(b.runtime === "claude-code" || b.runtime === "codex" ? { runtime: b.runtime } : {}),
 		...(existing?.preset ? { preset: existing.preset } : {}),

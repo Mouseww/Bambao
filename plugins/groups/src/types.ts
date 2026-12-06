@@ -10,6 +10,8 @@ export interface Bot {
 	intro: string;
 	/** The bot's own instructions (its system prompt section). */
 	persona: string;
+	/** Id of a saved agent mode (modes plugin) whose prompt is stacked under the persona. */
+	modeId?: string;
 	model?: ModelRef;
 	/** Agent runtime behind this bot (default "pi"). Third-party agents get the persona in their prompt. */
 	runtime?: BotRuntime;
@@ -40,6 +42,8 @@ export interface Group {
 	mcp?: boolean;
 	/** Most bot turns one user message may set off. */
 	maxHops: number;
+	/** Bots allowed to answer at the same time (default 1: one after another). */
+	concurrency?: number;
 	/** Hidden from the main list; messages and folder are kept. */
 	archived?: boolean;
 	/** botId -> the session that bot keeps for this group. */
@@ -69,13 +73,18 @@ export interface GroupMessage {
 }
 
 /** What the group is doing right now; null when idle. */
-export interface RunningState {
+export interface ActiveTurn {
 	botId: string;
 	startedAt: number;
-	/** Bots still waiting for their turn in this round. */
-	queue: string[];
 	/** The reply being written right now (not saved until the turn ends). */
 	draft?: { text: string; tool?: string };
+}
+
+export interface RunningState extends ActiveTurn {
+	/** Bots still waiting for their turn in this round. */
+	queue: string[];
+	/** Every bot talking right now (the first one is also botId/draft above); more than one when the group runs in parallel. */
+	active: ActiveTurn[];
 }
 
 export interface GroupTemplate {
@@ -89,5 +98,7 @@ export interface GroupTemplate {
 
 export const DEFAULT_MAX_HOPS = 12;
 export const MAX_HOPS_LIMIT = 20;
+export const DEFAULT_CONCURRENCY = 1;
+export const MAX_CONCURRENCY = 6;
 export const MAX_MESSAGES = 2000;
 export const MAX_TEXT = 8000;

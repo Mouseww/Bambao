@@ -8,10 +8,10 @@ const RELEASE = "https://github.com/cloudflare/cloudflared/releases/latest/downl
 const URL_RE = /https:\/\/([a-z0-9-]+\.trycloudflare\.com)/gi;
 
 /** A failure caused by reaching GitHub or Cloudflare; the UI tells the user to check the network and retry. */
-class NetworkError extends Error {}
+export class NetworkError extends Error {}
 
 /** Proxy for downloads: env vars first, then the Windows system proxy. Node's own fetch ignores both. */
-function proxyUrl(): string | undefined {
+export function proxyUrl(): string | undefined {
 	const e = process.env;
 	const env = e.HTTPS_PROXY ?? e.https_proxy ?? e.ALL_PROXY ?? e.all_proxy ?? e.HTTP_PROXY ?? e.http_proxy;
 	if (env) return env;
@@ -24,12 +24,12 @@ function proxyUrl(): string | undefined {
 }
 
 /** Downloads with curl (ships with Windows 10+, macOS and most Linux), which honours the proxy. */
-async function fetchFile(url: string, dest: string): Promise<void> {
+export async function fetchFile(url: string, dest: string, what = "cloudflared"): Promise<void> {
 	const proxy = proxyUrl();
 	const args = ["-fL", "--retry", "2", "--connect-timeout", "20", "-o", dest, ...(proxy ? ["-x", proxy] : []), url];
 	const r = spawnSync("curl", args, { encoding: "utf8", windowsHide: true });
-	if (r.error) throw new Error("下载 cloudflared 需要 curl，请安装 curl 或手动安装 cloudflared 并加入 PATH");
-	if (r.status !== 0) throw new NetworkError(`下载 cloudflared 失败${proxy ? `（代理 ${proxy}）` : "（未检测到代理）"}：${(r.stderr ?? "").trim().split("\n").pop() ?? ""}。可手动安装 cloudflared 并加入 PATH 后重试`);
+	if (r.error) throw new Error(`下载 ${what} 需要 curl，请安装 curl 或手动安装 ${what} 并加入 PATH`);
+	if (r.status !== 0) throw new NetworkError(`下载 ${what} 失败${proxy ? `（代理 ${proxy}）` : "（未检测到代理）"}：${(r.stderr ?? "").trim().split("\n").pop() ?? ""}。可手动安装 ${what} 并加入 PATH 后重试`);
 }
 
 /** Release asset for this OS/CPU, or null when Cloudflare publishes none. */
@@ -57,7 +57,7 @@ export class QuickTunnel {
 	}
 
 	status(): TunnelStatus {
-		return { ...this.state };
+		return { ...this.state, mode: "cloudflare" };
 	}
 
 	/** The public hostname while the tunnel is up; the network layer must let it through. */
