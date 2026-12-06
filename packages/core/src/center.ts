@@ -1,4 +1,4 @@
-import { AppError, BAMBAO_GATEWAY_ID, type CenterAnnouncement, type CenterLoginStart, type CenterStatus, type CenterVersionInfo, type GatewayConfig, type GatewayFormat, GATEWAY_FORMATS, type GatewayModel } from "@bambao/protocol";
+import { AppError, BAMBAO_GATEWAY_ID, type CenterAnnouncement, type CenterNotice, type CenterLoginStart, type CenterStatus, type CenterVersionInfo, type GatewayConfig, type GatewayFormat, GATEWAY_FORMATS, type GatewayModel } from "@bambao/protocol";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createHmac, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -358,6 +358,33 @@ export class CenterService {
 	async redeem(code: string): Promise<{ points: number; balance: number }> {
 		const r = asObj(await this.authed("POST", "/api/v1/redeem", { code: code.trim() }));
 		return { points: num(r.points) ?? 0, balance: num(r.balance) ?? 0 };
+	}
+
+	/** The bell's feed. Announcements need no login; the personal inbox is added when signed in and quietly left out when it cannot be read. */
+	async notices(): Promise<{ items: CenterNotice[]; unread: number }> {
+		const level = (v: unknown): CenterNotice["level"] => (v === "success" || v === "warning" || v === "critical" ? v : "info");
+		const parse = (raw: unknown, source: CenterNotice["source"]): CenterNotice[] => {
+			const a = asObj(raw);
+			const id = str(a.id);
+			const title = str(a.title);
+			if (!id || !title) return [];
+			const body = str(a.body);
+			const type = str(a.type);
+			return [{ id, source, level: level(a.level), title, ...(body ? { body } : {}), ...(type ? { type } : {}), createdAt: str(a.createdAt) ?? new Date(0).toISOString(), ...(source === "personal" ? { read: a.read === true } : {}) }];
+		};
+		const list = (r: unknown): unknown[] => (Array.isArray(asObj(r).items) ? (asObj(r).items as unknown[]) : []);
+		const [ann, mine] = await Promise.all([
+			this.http("GET", "/api/v1/announcements", { query: { platform: process.platform } }).catch(() => undefined),
+			(async () => ((await this.load()).refreshToken ? await this.authed("GET", "/api/v1/notifications", undefined) : undefined))().catch(() => undefined),
+		]);
+		const items = [...list(ann).flatMap((r) => parse(r, "announcement")), ...list(mine).flatMap((r) => parse(r, "personal"))];
+		items.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+		return { items, unread: num(asObj(mine).unread) ?? 0 };
+	}
+
+	async markNoticesRead(ids: string[] | undefined, all: boolean): Promise<{ unread: number }> {
+		const r = asObj(await this.authed("POST", "/api/v1/notifications/read", all ? { all: true } : { ids: ids ?? [] }));
+		return { unread: num(r.unread) ?? 0 };
 	}
 
 	private async announcements(): Promise<CenterAnnouncement[] | undefined> {

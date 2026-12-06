@@ -1,10 +1,11 @@
 import clsx from "clsx";
-import { Check, LogOut, Monitor, Server, Settings, Settings2 } from "lucide-react";
+import { Bell, Check, LogOut, Monitor, Server, Settings, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { clearSession, isTauri, localSupported, saveMode, saveRemote } from "../lib/backend.ts";
 import type { BackendTarget } from "../lib/client.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { loadPlatforms, PLATFORMS_CHANGED, platformName, samePlatform, switchLocal, switchPlatform } from "../lib/platforms.ts";
+import { isUnread, markNoticesRead, useNoticePolling, useNotices, useUnreadCount } from "../lib/notices.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { openSettings, useStore } from "../lib/store.ts";
 import { Avatar, openProfile } from "./Profile.tsx";
@@ -20,6 +21,9 @@ const M = defineMessages({
 		server: "切换服务器",
 		manage: "管理平台…",
 		disconnect: "断开连接",
+		notices: "通知",
+		noNotices: "暂无通知",
+		markAll: "全部已读",
 	},
 	en: {
 		local: "This device",
@@ -30,6 +34,9 @@ const M = defineMessages({
 		server: "Switch server",
 		manage: "Manage platforms…",
 		disconnect: "Disconnect",
+		notices: "Notifications",
+		noNotices: "Nothing yet",
+		markAll: "Mark all read",
 	},
 });
 
@@ -113,6 +120,49 @@ function ServerMenu({ target, onPick, onDisconnect }: { target: BackendTarget; o
 	);
 }
 
+const LEVEL_DOT = { info: "bg-ink-500", success: "bg-moss-400", warning: "bg-ember-400", critical: "bg-rose-500" } as const;
+
+/** The bell: announcements (also signed out) and personal messages in one small list. Opening it does not mark anything read. */
+function NoticeBell() {
+	const t = useT(M);
+	const { open, setOpen, ref } = usePopover();
+	const items = useNotices((s) => s.items);
+	const read = useNotices((s) => s.read);
+	const unread = useUnreadCount();
+	return (
+		<div ref={ref} className="relative shrink-0">
+			{open && (
+				<div role="dialog" aria-label={t("notices")} className="absolute right-0 bottom-full z-40 mb-2 w-72 animate-rise rounded-xl border border-ink-700 bg-pop p-1 shadow-[0_12px_32px_rgb(0_0_0/0.14)]">
+					<div className="flex items-center justify-between px-2.5 py-1.5 text-xs text-ink-500">
+						<span>{t("notices")}</span>
+						{unread > 0 && (
+							<button type="button" onClick={() => void markNoticesRead()} className="hover:text-ink-200">
+								{t("markAll")}
+							</button>
+						)}
+					</div>
+					<div className="max-h-80 overflow-y-auto">
+						{items.length === 0 && <div className="px-2.5 py-6 text-center text-sm text-ink-500">{t("noNotices")}</div>}
+						{items.map((n) => (
+							<button key={`${n.source}:${n.id}`} type="button" onClick={() => void markNoticesRead([n.id])} className={clsx(row, "items-start")}>
+								<span className={clsx("mt-1.5 size-2 shrink-0 rounded-full", isUnread(n, read) ? LEVEL_DOT[n.level] : "bg-transparent ring-1 ring-ink-700")} />
+								<span className="min-w-0 flex-1">
+									<span className={clsx("block truncate", isUnread(n, read) ? "font-medium text-ink-100" : "text-ink-400")}>{n.title}</span>
+									{n.body && <span className="line-clamp-2 text-xs text-ink-500">{n.body}</span>}
+								</span>
+							</button>
+						))}
+					</div>
+				</div>
+			)}
+			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} title={t("notices")} aria-label={t("notices")} className={clsx(tap, "relative grid size-11 place-items-center text-ink-400 hover:text-ink-100")}>
+				<Bell className="size-4" />
+				{unread > 0 && <span className="absolute top-2 right-2 grid min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[10px] leading-4 text-white">{unread > 9 ? "9+" : unread}</span>}
+			</button>
+		</div>
+	);
+}
+
 /**
  * The foot of the sidebar, three places to click: the avatar opens the profile, the name and machine open the server menu,
  * the gear opens settings. The version and "About" live in settings.
@@ -123,6 +173,7 @@ export function SidebarAccount({ target, onDisconnect }: { target: BackendTarget
 	const profileName = usePrefs((p) => p.profileName);
 	const { open, setOpen, ref } = usePopover();
 	usePlatformsVersion();
+	useNoticePolling();
 	const local = target.label === "local";
 	const place = local ? t("local") : platformName(target.httpBase, target.label);
 	const mod = /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -150,6 +201,7 @@ export function SidebarAccount({ target, onDisconnect }: { target: BackendTarget
 				</span>
 				{!profileName && <span className="truncate text-xs text-ink-500">{conn === "open" ? t("connected") : t("connecting")}</span>}
 			</button>
+			<NoticeBell />
 			<button type="button" onClick={() => openSettings()} title={`${t("settings")} (${mod} ,)`} aria-label={t("settings")} className={clsx(tap, "grid size-11 shrink-0 place-items-center text-ink-400 hover:text-ink-100")}>
 				<Settings className="size-4" />
 			</button>

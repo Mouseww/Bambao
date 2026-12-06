@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { sessionSpace } from "../lib/spaces.ts";
 import { ArrowUp, Brain, Check, ChevronDown, CornerDownRight, File as FileIcon, FileText, Folder as FolderIcon, ListEnd, Maximize2, Pencil, Plus, Search, Square, X } from "lucide-react";
@@ -411,6 +412,7 @@ function SendModePicker() {
 	// On a phone the panel spans the screen above the button. Its nearest positioned ancestor is the narrow button group, so
 	// anchoring left/right to it squeezed the text into a one-character column: position it against the viewport instead.
 	const [above, setAbove] = useState(0);
+	const [right, setRight] = useState(0);
 	const options: { value: SendMode; icon: typeof ListEnd }[] = [
 		{ value: "followUp", icon: ListEnd },
 		{ value: "steer", icon: CornerDownRight },
@@ -420,7 +422,9 @@ function SendModePicker() {
 			<button
 				type="button"
 				onClick={(e) => {
-					setAbove(window.innerHeight - e.currentTarget.getBoundingClientRect().top + 8);
+					const r = e.currentTarget.getBoundingClientRect();
+					setAbove(window.innerHeight - r.top + 8);
+					setRight(Math.max(8, window.innerWidth - r.right));
 					setOpen(!open);
 				}}
 				className="grid h-8 w-5 place-items-center rounded-r-full border-l border-ink-950/15 bg-ink-100 text-ink-950 transition hover:opacity-85 max-md:h-10"
@@ -430,10 +434,11 @@ function SendModePicker() {
 			>
 				<ChevronDown className="size-3" />
 			</button>
-			{open && (
+			{open && createPortal(
 				<div
-					style={{ "--above": `${above}px` } as React.CSSProperties}
-					className="fixed inset-x-3 bottom-[var(--above)] z-40 animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen md:absolute md:inset-x-auto md:right-0 md:bottom-full md:mb-2 md:w-72"
+					data-floating-menu
+					style={{ "--above": `${above}px`, "--right": `${right}px` } as React.CSSProperties}
+					className="fixed inset-x-3 bottom-[var(--above)] z-50 animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen md:inset-x-auto md:right-[var(--right)] md:w-72"
 				>
 					<div className="px-3.5 pt-3 pb-1.5 text-sm font-medium text-ink-100">{t("sendMode")}</div>
 					<div className="pb-1.5">
@@ -456,7 +461,8 @@ function SendModePicker() {
 							</button>
 						))}
 					</div>
-				</div>
+				</div>,
+				document.body,
 			)}
 		</div>
 	);

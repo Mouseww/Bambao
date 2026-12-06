@@ -1927,6 +1927,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			return { source, defaults: matchModelDefaults(catalog, models) };
 		},
 		"center.status": ({ refresh }) => this.center.status(refresh === true),
+		"center.notifications": () => this.center.notices(),
+		"center.notificationsRead": ({ ids, all }) => this.center.markNoticesRead(ids, all === true),
 		"center.loginStart": () => this.center.loginStart(),
 		"center.loginPoll": () => this.center.loginPoll(),
 		"center.setGatewayHidden": async ({ hidden }) => {

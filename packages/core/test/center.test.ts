@@ -54,6 +54,14 @@ describe("CenterService", () => {
 		expect(calls.some((c) => c.includes("/me"))).toBe(false);
 	});
 
+	it("notices: announcements arrive signed out and never touch the personal inbox", async () => {
+		const { center, calls } = await setup((url, init) => (url.pathname === "/api/v1/announcements" ? { body: { items: [{ id: "a", title: "Maintenance", level: "warning", createdAt: "2026-01-02T00:00:00.000Z" }] } } : base(url, init)));
+		const r = await center.notices();
+		expect(r.items).toEqual([{ id: "a", source: "announcement", level: "warning", title: "Maintenance", createdAt: "2026-01-02T00:00:00.000Z" }]);
+		expect(r.unread).toBe(0);
+		expect(calls.some((c) => c.includes("/notifications"))).toBe(false);
+	});
+
 	it("pulls context and price info from the server, so users set nothing locally", async () => {
 		const { center, config } = await setup(base);
 		await center.status();

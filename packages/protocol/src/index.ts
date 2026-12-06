@@ -881,6 +881,20 @@ export interface CenterAnnouncement {
 	body?: string;
 }
 
+/** One entry of the bell: a public announcement (readable signed out; read state is kept on the device) or a personal message. */
+export interface CenterNotice {
+	id: string;
+	source: "announcement" | "personal";
+	level: "info" | "success" | "warning" | "critical";
+	title: string;
+	body?: string;
+	/** Machine name of a personal message, e.g. `order.fulfilled`. */
+	type?: string;
+	createdAt: string;
+	/** Personal messages only; the server keeps it. */
+	read?: boolean;
+}
+
 export interface CenterVersionInfo {
 	latest?: string;
 	minimum?: string;
@@ -1732,6 +1746,10 @@ export interface RpcMethods {
 	/** Account state of BamBao.Center. Works without a login (announcements, version); `refresh` forces a reload from the server. */
 	"center.status": { params: { refresh?: boolean }; result: CenterStatus };
 	/** Begin the device-code login; open `verifyUrl`, then poll `center.loginPoll`. */
+	/** Announcements (signed out too) plus, when signed in, the personal inbox. `unread` counts the personal ones. */
+	"center.notifications": { params: Record<string, never>; result: { items: CenterNotice[]; unread: number } };
+	/** Mark personal messages read: the given ids, or all of them. */
+	"center.notificationsRead": { params: { ids?: string[]; all?: boolean }; result: { unread: number } };
 	"center.loginStart": { params: Record<string, never>; result: CenterLoginStart };
 	"center.loginPoll": { params: Record<string, never>; result: { state: "pending" | "done" | "expired" | "denied" } };
 	/** Show or hide the default Bambao gateway in the model list. Shown by default, also when signed out. */
