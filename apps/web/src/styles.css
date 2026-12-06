@@ -232,6 +232,8 @@ html { overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; overflow: hidden; overscroll-behavior: none; }
 @media (max-width: 767px) {
 	html, body { position: fixed; inset: 0; width: 100%; }
+	/* Pinned to the visible layout viewport, so toolbar collapse or a drag can't make the height (dvh/innerHeight) disagree with what is on screen. */
+	#root { position: fixed; inset: 0; height: auto; }
 }
 /* Set by installKeyboardInset while a phone keyboard is open: the app shrinks to the visible part of the page. */
 :root[style*="--app-h"] #root { height: var(--app-h); transform: translateY(var(--app-top, 0px)); }
