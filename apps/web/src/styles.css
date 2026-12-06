@@ -228,7 +228,11 @@ html, body, #root { height: 100%; }
 @supports (height: 100dvh) {
 	html, body, #root { height: 100dvh; }
 }
+html { overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; overflow: hidden; overscroll-behavior: none; }
+@media (max-width: 767px) {
+	html, body { position: fixed; inset: 0; width: 100%; }
+}
 /* Set by installKeyboardInset while a phone keyboard is open: the app shrinks to the visible part of the page. */
 :root[style*="--app-h"] #root { height: var(--app-h); transform: translateY(var(--app-top, 0px)); }
 

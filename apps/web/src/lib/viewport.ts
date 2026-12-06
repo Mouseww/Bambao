@@ -66,11 +66,14 @@ export function installKeyboardInset(): void {
 	let frame = 0;
 	const apply = () => {
 		frame = 0;
-		const covered = window.innerHeight - vv.height - vv.offsetTop;
-		if (window.matchMedia(MOBILE).matches && window.innerHeight - vv.height > 100) {
+		if (window.matchMedia(MOBILE).matches) {
+			// Always track the visual viewport on phones: dvh can disagree with it (WebView toolbars), and a
+			// drag that scrolls the page would otherwise leave the bottom composer pushed off-screen.
+			const keyboard = window.innerHeight - vv.height > 100;
 			root.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
-			root.style.setProperty("--app-top", `${Math.round(vv.offsetTop)}px`);
-			if (covered > -1) window.scrollTo(0, 0);
+			root.style.setProperty("--app-top", keyboard ? `${Math.round(vv.offsetTop)}px` : "0px");
+			if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+			if (!keyboard && document.scrollingElement && document.scrollingElement.scrollTop !== 0) document.scrollingElement.scrollTop = 0;
 		} else {
 			root.style.removeProperty("--app-h");
 			root.style.removeProperty("--app-top");
@@ -81,6 +84,8 @@ export function installKeyboardInset(): void {
 	};
 	vv.addEventListener("resize", schedule);
 	vv.addEventListener("scroll", schedule);
+	window.addEventListener("scroll", schedule, { passive: true });
+	window.addEventListener("orientationchange", schedule);
 	apply();
 }
 
