@@ -122,7 +122,7 @@ export function GroupsView() {
 
 	return (
 		<div className="relative flex h-full min-h-0">
-			{isMobile ? (current ? chatPane : listPane) : (
+			{isMobile ? (current ? <section className="flex min-w-0 flex-1 flex-col">{chatPane}</section> : listPane) : (
 				<>
 					{listPane}
 					<section className="flex min-w-0 flex-1 flex-col">{chatPane}</section>

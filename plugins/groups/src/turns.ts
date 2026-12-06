@@ -340,7 +340,8 @@ export function eagerMembers({ group, messages, bots, roundSeq, seen, spoken, bu
 		if ((spoken[id] ?? 0) >= UNCALLED_LIMIT) return;
 		const open = unseen.some((m) => m.from.kind === "user" && !(m.mentions ?? []).length);
 		const chat = unseen.some((m) => m.from.kind === "bot");
-		if ((open && score > QUIET_RELEVANCE) || (chat && score >= HOT_RELEVANCE)) out.push({ id, score, at });
+		// A message to the whole room reaches everyone (relevance only sets how eagerly they answer); bots' talk draws everyone who is not quiet; they end it by passing.
+		if (open || (chat && score > QUIET_RELEVANCE)) out.push({ id, score, at });
 	});
 	return out.sort((a, b) => b.score - a.score || a.at - b.at).map(({ id, calledBy }) => ({ id, ...(calledBy ? { calledBy } : {}) }));
 }

@@ -11,6 +11,20 @@ export interface JsonStore<T> {
  * A small JSON file with atomic, serialised writes, written owner-only. Reads always hit the disk
  * so the TUI and the server can share one file.
  */
+/** On Windows a virus scanner or sync tool can hold the target for a moment: renaming over it fails with EPERM/EBUSY/EACCES. */
+async function renameWithRetry(from: string, to: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await rename(from, to);
+			return;
+		} catch (err) {
+			const code = (err as NodeJS.ErrnoException).code;
+			if (attempt >= 6 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw err;
+			await new Promise((r) => setTimeout(r, 30 * 2 ** attempt));
+		}
+	}
+}
+
 export function createJsonStore<T>(path: string, fallback: () => T): JsonStore<T> {
 	let lock: Promise<unknown> = Promise.resolve();
 
@@ -29,7 +43,7 @@ export function createJsonStore<T>(path: string, fallback: () => T): JsonStore<T
 			await mkdir(dirname(path), { recursive: true });
 			const tmp = `${path}.${process.pid}.tmp`;
 			await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-			await rename(tmp, path);
+			await renameWithRetry(tmp, path);
 			return next;
 		};
 		const result = lock.then(run, run);

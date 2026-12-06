@@ -170,11 +170,14 @@ ${base0}` : base0;
 
 		// The group may have been deleted while the bot was talking: drop the reply instead of recreating its files.
 		if (!(await deps.group(groupId))) return null;
-		await deps.updateGroup(groupId, (g) => ({
-			...g,
-			sessions: { ...g.sessions, [bot.id]: result.sessionId },
-			cursor: { ...g.cursor, [bot.id]: lastSeq },
-		}));
+		// Bookkeeping must not cost the reply: if the group file cannot be written right now, the turn still goes on.
+		await deps
+			.updateGroup(groupId, (g) => ({
+				...g,
+				sessions: { ...g.sessions, [bot.id]: result.sessionId },
+				cursor: { ...g.cursor, [bot.id]: lastSeq },
+			}))
+			.catch((err) => deps.log(`group ${groupId}: could not save ${bot.name}'s session: ${err instanceof Error ? err.message : String(err)}`));
 
 		const text = cleanReply(result.text || draft, bot.name);
 		const base = { from: { kind: "bot" as const, botId: bot.id }, sessionId: result.sessionId };

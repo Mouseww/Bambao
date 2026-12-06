@@ -281,7 +281,8 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 				}
 				return m;
 			});
-			await groupStore.update((c) => ({ list: c.list.map((g) => (g.id === id ? { ...g, updatedAt: now() } : g)) }));
+			// The message is already saved; failing to bump the group's timestamp must not lose the reply.
+			await groupStore.update((c) => ({ list: c.list.map((g) => (g.id === id ? { ...g, updatedAt: now() } : g)) })).catch(() => undefined);
 			return added;
 		},
 		async clearMessages(id) {

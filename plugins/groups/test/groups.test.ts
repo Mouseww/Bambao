@@ -276,7 +276,7 @@ describe("rooms", () => {
 		await h.rooms.idle(g.id);
 		expect(h.runs.map((r) => r.name?.split(" · ")[1])).toEqual(["主持人", "写手", "主持人"]);
 	});
-	it("round table is event-driven: hot members react to what others said, lukewarm ones do not, and nobody loops on passes", async () => {
+	it("round table is event-driven: members react to what others said, and the quiet ones do not, and nobody loops on passes", async () => {
 		const calls: Record<string, number> = {};
 		const say = (name: string, first: string) => () => ((calls[name] = (calls[name] ?? 0) + 1) === 1 ? { text: first } : { text: "[PASS]" });
 		const h = harness({ 主持人: say("主持人", "观点A"), 写手: say("写手", "观点B"), 评审: say("评审", "观点C") });
@@ -287,8 +287,8 @@ describe("rooms", () => {
 		await h.rooms.idle(g.id);
 		const names = h.runs.map((r) => r.name?.split(" · ")[1]);
 		expect(names.slice(0, 3).sort()).toEqual(["主持人", "写手", "评审"].sort());
-		expect(names.filter((n) => n === "评审").length).toBe(1);
-		expect(names.length).toBe(5);
+		expect(names.filter((n) => n === "评审").length).toBe(2);
+		expect(names.length).toBe(6);
 		const again = h.runs.slice(3).find((r) => r.name?.includes("主持人"));
 		expect(again?.prompt).toContain("观点B");
 	});
@@ -333,6 +333,19 @@ describe("rooms", () => {
 		expect(cleanBot({ name: "x", thinking: "bogus" }, undefined, 0).thinking).toBeUndefined();
 		expect(cleanBot({ name: "x", thinking: "low" }, undefined, 0).thinking).toBe("low");
 	});
+	it("a failed bookkeeping write does not lose the reply or its hand-off", async () => {
+		const h = harness({ 主持人: () => ({ text: "@写手 你来" }), 写手: () => ({ text: "来了" }) });
+		const g = await h.store.createGroup({ template: "writing" });
+		const real = h.store.updateGroup.bind(h.store);
+		let failed = 0;
+		h.store.updateGroup = async (id, fn) => {
+			if (failed++ === 0) throw new Error("EPERM");
+			return real(id, fn);
+		};
+		await h.rooms.send(g.id, "开始");
+		await h.rooms.idle(g.id);
+		expect(h.runs.map((r) => r.name?.split(" · ")[1])).toContain("写手");
+	});
 	it("host mode: very relevant members chime in once after the host; the user's own pick suppresses it", async () => {
 		const h = harness({ 主持人: () => ({ text: "我来开个头" }), 写手: () => ({ text: "补充一句" }), 评审: () => ({ text: "不该来" }) });
 		const g = await h.store.createGroup({ template: "writing" });
@@ -362,7 +375,7 @@ describe("rooms", () => {
 		expect(last?.name).toContain("主持人");
 		expect(last?.prompt).toContain("写手、评审 已经回答完了，请你收尾");
 	});
-	it("the host rates everyone before the first round and again after it; quiet members sit out the round table", async () => {
+	it("the host rates everyone before the first round and again after it; a low-relevance member is still asked, but told to stay quiet unless it has something", async () => {
 		const h = harness({ 主持人: () => ({ text: "我说" }), 写手: () => ({ text: "我也说" }), 评审: () => ({ text: "不该说" }) });
 		const g = await h.store.createGroup({ template: "writing", mode: "all" });
 		const rooms = h.withRater((n) => (n === 1 ? '{"主持人": 9, "写手": 8, "评审": 1}' : '{"主持人": 9, "写手": 8, "评审": 2}'));
@@ -370,7 +383,9 @@ describe("rooms", () => {
 		await rooms.idle(g.id);
 		expect(h.rated.length).toBe(2);
 		expect(h.rated[0]?.prompt).toContain("0-10");
-		expect(h.runs.map((r) => r.name?.split(" · ")[1])).not.toContain("评审");
+		const critic = h.runs.find((r) => r.name?.includes("评审"));
+		expect(critic).toBeDefined();
+		expect(critic?.prompt).toContain("相关度很低");
 		expect(h.runs[0]?.prompt).toContain("高度相关");
 		const saved = (await h.store.groups())[0]!;
 		expect(Object.values(saved.relevance ?? {}).sort()).toEqual([2, 8, 9]);
@@ -412,7 +427,7 @@ describe("rooms", () => {
 		expect(msgs.some((m) => m.text === "[PASS]")).toBe(false);
 		expect(msgs.find((m) => m.status === "error")?.text).toContain("no key");
 		expect(msgs.some((m) => m.from.kind === "system" && m.text.includes("write"))).toBe(true);
-		expect(msgs.at(-1)?.text).toBe("看过了");
+		expect(msgs.some((m) => m.text === "看过了")).toBe(true);
 	});
 
 	it("runs bots called together at the same time when concurrency allows", async () => {
