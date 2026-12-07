@@ -132,6 +132,7 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 									<MessageRow
 										key={m.id}
 										groupId={group.id}
+										dir={detail.dir}
 										m={m}
 										prev={stream[i - 1]}
 										bots={bots}
@@ -166,6 +167,7 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 			{openRoot !== null && tab === "messages" && (
 				<ThreadPane
 					groupId={group.id}
+					dir={detail.dir}
 					root={openRoot}
 					loaded={messages}
 					bots={bots}

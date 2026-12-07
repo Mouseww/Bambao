@@ -546,10 +546,10 @@ export function App() {
 					</Modal>
 				)}
 			</main>
-			{/* The groups page is not a workspace conversation: leave the chat's side panels behind. */}
+			{/* The groups page is not a workspace conversation: keep the file viewer, leave the chat's other side panels behind. */}
+			<WorkbenchPanel />
 			{view !== "groups" && (
 				<>
-					<WorkbenchPanel />
 					<SubagentPanel />
 					<SessionPanel />
 				</>

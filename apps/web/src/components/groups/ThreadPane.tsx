@@ -9,6 +9,7 @@ import { lastSpeaker, threadMessages } from "./thread-utils.ts";
 
 interface ThreadPaneProps {
 	groupId: string;
+	dir: string;
 	root: number;
 	/** Messages the page already holds (a window of the recent ones). */
 	loaded: GroupMessage[];
@@ -22,7 +23,7 @@ interface ThreadPaneProps {
 }
 
 /** One thread beside the stream: the message it hangs on, the replies, and a box that carries on with whoever spoke last. */
-export function ThreadPane({ groupId, root, loaded, bots, members, tasks, proposals, running, onClose, onForward }: ThreadPaneProps) {
+export function ThreadPane({ groupId, dir, root, loaded, bots, members, tasks, proposals, running, onClose, onForward }: ThreadPaneProps) {
 	const c = useT(C);
 	const fromLoaded = threadMessages(loaded, root);
 	const haveRoot = fromLoaded.some((m) => m.seq === root);
@@ -57,13 +58,13 @@ export function ThreadPane({ groupId, root, loaded, bots, members, tasks, propos
 				</button>
 			</header>
 			<div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-				{head && <MessageRow groupId={groupId} m={head} bots={bots} tasks={tasks} proposals={proposals} onForward={() => onForward(head)} />}
+				{head && <MessageRow groupId={groupId} dir={dir} m={head} bots={bots} tasks={tasks} proposals={proposals} onForward={() => onForward(head)} />}
 				<div className="my-3 flex items-center gap-3 text-xs text-ink-500">
 					<span>{c("threadRepliesN", { n: replies.length })}</span>
 					<span className="h-px flex-1 bg-ink-800" />
 				</div>
 				{replies.map((m, i) => (
-					<MessageRow key={m.id} groupId={groupId} m={m} prev={replies[i - 1]} bots={bots} tasks={tasks} proposals={proposals} onForward={m.from.kind === "system" ? undefined : () => onForward(m)} />
+					<MessageRow key={m.id} groupId={groupId} dir={dir} m={m} prev={replies[i - 1]} bots={bots} tasks={tasks} proposals={proposals} onForward={m.from.kind === "system" ? undefined : () => onForward(m)} />
 				))}
 				{turns.map((a) => (
 					<Working key={a.botId} turn={a} queue={[]} bots={bots} />

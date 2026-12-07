@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { ChevronRight, FileText, Forward, LoaderCircle, MessageSquareReply } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../../lib/i18n.ts";
-import { openSession } from "../../lib/store.ts";
+import { openFile, openSession } from "../../lib/store.ts";
 import { Markdown } from "../Markdown.tsx";
 import { Badge } from "../ui.tsx";
 import { type ActiveTurn, type Bot, botById, type GroupMessage, type Proposal, type Task } from "./api.ts";
@@ -52,6 +52,8 @@ export interface ThreadInfo {
 
 export interface MessageRowProps {
 	groupId: string;
+	/** The group folder, so changed files can be opened in the viewer. */
+	dir?: string;
 	m: GroupMessage;
 	prev?: GroupMessage;
 	bots: Bot[];
@@ -67,7 +69,7 @@ export interface MessageRowProps {
 }
 
 /** One message: the user's bubble, a member's words under its face, or a quiet line from the system. */
-export function MessageRow({ groupId, m, prev, bots, tasks, proposals, thread, openRoot, onForward, onReply, onOpenThread }: MessageRowProps) {
+export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, onForward, onReply, onOpenThread }: MessageRowProps) {
 	const t = useT(M);
 	const c = useT(C);
 	const [full, setFull] = useState(false);
@@ -169,10 +171,10 @@ export function MessageRow({ groupId, m, prev, bots, tasks, proposals, thread, o
 						<div className="mb-1 text-xs text-ink-500">{c("filesChanged", { n: m.files.length })}</div>
 						<div className="flex flex-wrap gap-2">
 							{m.files.map((f) => (
-								<div key={f} title={f} className="flex max-w-60 items-center gap-2 rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-xs text-ink-200">
+								<button key={f} type="button" title={f} disabled={!dir} onClick={() => dir && openFile(`${dir.replace(/[\/]+$/, "")}/${f}`, dir)} className="flex max-w-60 items-center gap-2 rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-xs text-ink-200 hover:border-ink-500 enabled:cursor-pointer">
 									<FileText className="size-4 shrink-0 text-ember-300" />
 									<span className="truncate">{f}</span>
-								</div>
+								</button>
 							))}
 						</div>
 					</div>
