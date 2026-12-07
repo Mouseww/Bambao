@@ -56,6 +56,21 @@ type Sandbox = { type: "dangerFullAccess" } | { type: "readOnly"; networkAccess:
 
 const tomlString = (s: string) => JSON.stringify(s);
 
+/**
+ * The text of the user's own Codex config, made safe to embed: a UTF-8/UTF-16 byte order mark is dropped (Windows editors
+ * and PowerShell add one, and Codex' TOML parser rejects it mid-file) and lone CR line breaks become LF.
+ */
+export function decodeUserConfig(raw: Buffer): string {
+	let text: string;
+	if (raw[0] === 0xff && raw[1] === 0xfe) text = raw.subarray(2).toString("utf16le");
+	else if (raw[0] === 0xfe && raw[1] === 0xff) text = Buffer.from(raw.subarray(2)).swap16().toString("utf16le");
+	else text = raw.toString("utf8");
+	return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+
+/** Codex reports a config it cannot parse with this wording on the first request. */
+export const isConfigLoadError = (err: unknown): boolean => /failed to load configuration/i.test(err instanceof Error ? err.message : String(err));
+
 export class CodexSession implements RuntimeSession {
 	readonly capabilities = CODEX_CAPABILITIES;
 	readonly id: string;
@@ -188,8 +203,27 @@ export class CodexSession implements RuntimeSession {
 		// With its own login Codex keeps the account's auth and config; they are copied into the per-session home.
 		const native = choice?.mode !== "bambao";
 		const userHome = process.env.CODEX_HOME || join(homedir(), ".codex");
-		const userConfig = native ? await readFile(join(userHome, "config.toml"), "utf8").catch(() => "") : "";
+		const userConfig = native ? decodeUserConfig(await readFile(join(userHome, "config.toml")).catch(() => Buffer.alloc(0))) : "";
 		if (native) await copyFile(join(userHome, "auth.json"), join(home, "auth.json")).catch(() => undefined);
+		await this.launch(home, native, userConfig);
+
+		try {
+			await this.openThread();
+		} catch (err) {
+			// The account's own config.toml can be malformed (Codex itself would refuse it too). Run without it rather than not at all.
+			if (!native || !userConfig.trim() || !isConfigLoadError(err)) throw err;
+			services.log.warn(`[codex ${this.id}] ~/.codex/config.toml 无法解析，本次会话忽略它：${err instanceof Error ? err.message : err}`);
+			await this.server?.close();
+			await this.launch(home, native, "");
+			await this.openThread();
+		}
+	}
+
+	/** Writes the per-session config.toml and starts the app-server on it. */
+	private async launch(home: string, native: boolean, userConfig: string): Promise<void> {
+		const { services } = this;
+		const busSession = this.busSession;
+		if (!busSession) throw new Error("tool bus is not open");
 		const toml = [
 			...(native ? [userConfig.trimEnd()] : [
 				`model = ${tomlString(this.model.id)}`,
@@ -204,7 +238,7 @@ export class CodexSession implements RuntimeSession {
 			]),
 			``,
 			`[mcp_servers.bambao]`,
-			`url = ${tomlString(this.busSession.url)}`,
+			`url = ${tomlString(busSession.url)}`,
 			`bearer_token_env_var = "BAMBAO_MCP_TOKEN"`,
 			`default_tools_approval_mode = "approve"`,
 			``,
@@ -219,7 +253,7 @@ export class CodexSession implements RuntimeSession {
 		await writeFile(join(home, "config.toml"), toml, "utf8");
 
 		this.server = new AppServer({
-			env: withLoopbackNoProxy({ ...process.env, ...(this.opts.env ?? {}), CODEX_HOME: home, ...(this.grant ? { BAMBAO_GW_TOKEN: this.grant.token } : {}), BAMBAO_MCP_TOKEN: this.busSession.token }),
+			env: withLoopbackNoProxy({ ...process.env, ...(this.opts.env ?? {}), CODEX_HOME: home, ...(this.grant ? { BAMBAO_GW_TOKEN: this.grant.token } : {}), BAMBAO_MCP_TOKEN: busSession.token }),
 			cwd: this.cwd,
 			executable: this.opts.executable,
 			onNotification: (method, params) => this.onNotification(method, params),
@@ -228,18 +262,22 @@ export class CodexSession implements RuntimeSession {
 			onLog: (line) => services.log.warn(`[codex ${this.id}] ${line}`),
 		});
 		await this.server.start();
+	}
 
+	private async openThread(): Promise<void> {
+		const server = this.server;
+		if (!server) throw new Error("codex app-server is not running");
 		const policy = this.policy();
 		const developerInstructions = (await this.staticContext()) || null;
 		if (this.threadId) {
-			await this.server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, developerInstructions });
+			await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, developerInstructions });
 			if (!this.mapper.messages.length) {
-				const read = await this.server.request("thread/read", { threadId: this.threadId, includeTurns: true }).catch(() => undefined);
+				const read = await server.request("thread/read", { threadId: this.threadId, includeTurns: true }).catch(() => undefined);
 				const turns = read?.thread?.turns;
 				if (Array.isArray(turns)) this.mapper.setMessages(replayThread(turns, this.model.provider, this.model.id));
 			}
 		} else {
-			const res = await this.server.request("thread/start", { cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, sandbox: sandboxMode(policy.sandbox), developerInstructions });
+			const res = await server.request("thread/start", { cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, sandbox: sandboxMode(policy.sandbox), developerInstructions });
 			this.threadId = String(res?.thread?.id ?? "");
 			if (!this.threadId) throw new Error("codex did not return a thread id");
 		}

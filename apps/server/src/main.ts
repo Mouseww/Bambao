@@ -1,4 +1,5 @@
 import "./legacy-env.ts";
+import "./proxy-env.ts";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";

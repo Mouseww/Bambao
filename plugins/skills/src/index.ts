@@ -3,10 +3,15 @@ import { cp, mkdir, readFile, readlink, rm, symlink, writeFile } from "node:fs/p
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
-import type { SkillDocument, SkillInfo } from "@bambao/protocol";
+import type { SkillDocument, SkillImportResult, SkillInfo, SkillMarketPage } from "@bambao/protocol";
 import { loadSkillsFromDir, type Skill } from "./loader.ts";
 import { checkSkillDocument, renderSkill, requireSkillName } from "./skill-file.ts";
 import { BUILTIN_SKILLS, installBuiltinSkills } from "./builtin-skills.ts";
+import { installSkillFiles } from "./install.ts";
+import { downloadSkill, listSource, parseSources } from "./market.ts";
+import { readZip } from "./zip.ts";
+
+const MAX_ZIP_BYTES = 20 * 1024 * 1024;
 
 interface State {
 	disabled: string[];
@@ -180,6 +185,44 @@ export default definePlugin({
 				}
 			}
 			return { target, linked, skipped, count: linked.length };
+		});
+
+		const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+		// Import skills from a .zip the user picked (sent as base64). One archive may hold several skills.
+		ctx.rpc("importZip", async (params): Promise<SkillImportResult> => {
+			if (typeof params.data !== "string" || !params.data) throw new Error("缺少压缩包内容");
+			const buf = Buffer.from(params.data, "base64");
+			if (buf.length > MAX_ZIP_BYTES) throw new Error("压缩包过大（上限 20MB）");
+			const fileName = typeof params.fileName === "string" ? params.fileName : "";
+			const fallbackName = fileName.replace(/\.zip$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "imported-skill";
+			const result = await installSkillFiles(readZip(buf), { library, reserved: builtinNames, overwrite: params.overwrite === true, fallbackName });
+			if (result.installed.length) await ctx.reloadSessions();
+			return result;
+		});
+
+		ctx.rpc("marketList", async (params): Promise<SkillMarketPage> => {
+			const all = parseSources(ctx.settings.sources);
+			// The client asks per source so slow repositories do not hold back the quick ones.
+			const sources = typeof params.source === "string" ? all.filter((x) => x.id === params.source) : all;
+			if (typeof params.source === "string" && sources.length === 0) throw new Error("该来源未在市场配置中");
+			const fresh = params.refresh === true;
+			const have = new Set(ownSkills().map((x) => x.name));
+			const errors: SkillMarketPage["errors"] = [];
+			const lists = await Promise.all(sources.map((src) => listSource(src, fresh).catch((err: unknown) => (errors.push({ source: src.id, message: errText(err) }), []))));
+			return { items: lists.flat().map((i) => ({ ...i, installed: have.has(i.name) })), sources: all.map((x) => x.id), errors };
+		});
+
+		ctx.rpc("marketSources", (): string[] => parseSources(ctx.settings.sources).map((x) => x.id));
+
+		ctx.rpc("marketInstall", async (params): Promise<SkillImportResult> => {
+			const src = parseSources(ctx.settings.sources).find((x) => x.id === params.source);
+			if (!src) throw new Error("该来源未在市场配置中");
+			if (typeof params.path !== "string" || !params.path) throw new Error("缺少技能路径");
+			const files = await downloadSkill(src, params.path);
+			const result = await installSkillFiles(files, { library, reserved: builtinNames, overwrite: params.overwrite === true, fallbackName: "skill" });
+			if (result.installed.length) await ctx.reloadSessions();
+			return result;
 		});
 
 		ctx.rpc("delete", async (params) => {

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { TunnelStatus } from "@bambao/protocol";
+import { detectProxy } from "./proxy.ts";
 
 const RELEASE = "https://github.com/cloudflare/cloudflared/releases/latest/download";
 const URL_RE = /https:\/\/([a-z0-9-]+\.trycloudflare\.com)/gi;
@@ -12,15 +13,7 @@ export class NetworkError extends Error {}
 
 /** Proxy for downloads: env vars first, then the Windows system proxy. Node's own fetch ignores both. */
 export function proxyUrl(): string | undefined {
-	const e = process.env;
-	const env = e.HTTPS_PROXY ?? e.https_proxy ?? e.ALL_PROXY ?? e.all_proxy ?? e.HTTP_PROXY ?? e.http_proxy;
-	if (env) return env;
-	if (process.platform !== "win32") return undefined;
-	const r = spawnSync("reg", ["query", String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`, "/v", "ProxyServer"], { encoding: "utf8", windowsHide: true });
-	const m = /ProxyServer\s+REG_SZ\s+(\S+)/.exec(r.stdout ?? "");
-	if (!m?.[1]) return undefined;
-	const v = m[1].includes("=") ? (/https=([^;]+)/.exec(m[1])?.[1] ?? /http=([^;]+)/.exec(m[1])?.[1]) : m[1];
-	return v ? (v.includes("://") ? v : `http://${v}`) : undefined;
+	return detectProxy()?.url;
 }
 
 /** Downloads with curl (ships with Windows 10+, macOS and most Linux), which honours the proxy. */

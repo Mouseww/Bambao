@@ -1,7 +1,8 @@
 import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { Cable, Plus, Trash2, Zap } from "lucide-react";
+import { Cable, Plus, Store, Trash2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
+import { McpMarket } from "./McpMarket.tsx";
 import type { McpExposure, McpProbeResult, McpServerInfo, McpServerSpec } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
@@ -19,6 +20,7 @@ const M = defineMessages({
 		title: "MCP 服务器",
 		subtitle: "接入 Model Context Protocol 工具服务器：stdio 本地进程或 Streamable HTTP 远程服务",
 		addServer: "添加服务器",
+		market: "MCP 市场",
 		emptyTitle: "还没有 MCP 服务器",
 		emptyBody: "添加服务器后，其工具会在新会话及已打开的会话中可用。",
 		valuePlaceholder: "value 或 ${ENV_VAR}",
@@ -63,6 +65,7 @@ const M = defineMessages({
 		title: "MCP Servers",
 		subtitle: "Connect Model Context Protocol tool servers: local stdio processes or remote Streamable HTTP services",
 		addServer: "Add server",
+		market: "MCP market",
 		emptyTitle: "No MCP servers yet",
 		emptyBody: "Once added, a server's tools become available in new and open sessions.",
 		valuePlaceholder: "value or ${ENV_VAR}",
@@ -118,6 +121,7 @@ export function McpView() {
 	const t = useT(M);
 	const [list, setList] = useState<McpServerInfo[]>([]);
 	const [editing, setEditing] = useState<{ info: McpServerInfo; isNew: boolean } | null>(null);
+	const [market, setMarket] = useState(false);
 
 	const load = async () => {
 		const servers = await pluginCall<McpServerInfo[]>("mcp", "list");
@@ -133,57 +137,84 @@ export function McpView() {
 				title={t("title")}
 				subtitle={t("subtitle")}
 				actions={
-					<Button variant="primary" onClick={() => setEditing({ info: { name: "", source: "bambao", spec: { type: "stdio", args: [], exposure: "codemode", enabled: true } }, isNew: true })}>
-						<Plus className="size-4" /> {t("addServer")}
-					</Button>
+					<>
+						<Button
+							variant="outline"
+							onClick={() => {
+								setMarket(true);
+								setEditing(null);
+							}}
+						>
+							<Store className="size-4" /> {t("market")}
+						</Button>
+						<Button
+							variant="primary"
+							onClick={() => {
+								setMarket(false);
+								setEditing({ info: { name: "", source: "bambao", spec: { type: "stdio", args: [], exposure: "codemode", enabled: true } }, isNew: true });
+							}}
+						>
+							<Plus className="size-4" /> {t("addServer")}
+						</Button>
+					</>
 				}
 			/>
-			<div className="flex min-h-0 flex-1">
-				<div className={clsx("min-h-0 overflow-y-auto p-4 @3xl:p-6", editing ? "hidden w-96 shrink-0 border-r hairline @4xl:block" : "flex-1")}>
-					{list.length === 0 ? (
-						<Empty icon={<Cable className="size-5" />} title={t("emptyTitle")}>
-							{t("emptyBody")}
-						</Empty>
-					) : (
-						<div className={clsx("grid gap-3", !editing && "@3xl:grid-cols-2 @5xl:grid-cols-3")}>
-							{list.map((s) => (
-								<button
-									key={`${s.source}:${s.name}`}
-									type="button"
-									onClick={() => setEditing({ info: structuredClone(s), isNew: false })}
-									className={clsx(
-										"group animate-rise rounded-xl border bg-ink-900/60 p-4 text-left transition-colors hover:border-ink-600",
-										editing && !editing.isNew && editing.info.name === s.name && editing.info.source === s.source ? "border-ember-500/50" : "hairline",
-									)}
-								>
-									<div className="flex items-center gap-2">
-										<span className={clsx("size-2 rounded-full", s.spec.enabled === false ? "bg-ink-600" : "bg-moss-400")} />
-										<span className="truncate font-display font-semibold">{s.name}</span>
-										{s.source === "pi" && <Badge tone="sky">PI</Badge>}
-									</div>
-									<div className="mt-1 truncate font-mono text-xs text-ink-500">
-										{s.spec.type === "http" ? s.spec.url : [s.spec.command, ...(s.spec.args ?? [])].join(" ")}
-									</div>
-									{s.spec.description && <div className="mt-2 line-clamp-2 text-xs text-ink-400">{s.spec.description}</div>}
-									<div className="mt-3 flex flex-wrap gap-1.5">
-										<Badge tone="ember">{s.spec.type === "http" ? "HTTP" : "STDIO"}</Badge>
-										<Badge>{t(EXPOSURE.find((e) => e.value === (s.spec.exposure ?? "codemode"))?.short ?? "expCodemodeShort")}</Badge>
-									</div>
-								</button>
-							))}
-						</div>
+			{market ? (
+				<McpMarket
+					onClose={() => setMarket(false)}
+					onPick={(listing, option) => {
+						setMarket(false);
+						setEditing({ info: { name: listing.suggestedName, source: "bambao", spec: { ...structuredClone(option.spec), args: option.spec.args ?? [], exposure: "codemode", enabled: true } }, isNew: true });
+					}}
+				/>
+			) : (
+				<div className="flex min-h-0 flex-1">
+					<div className={clsx("min-h-0 overflow-y-auto p-4 @3xl:p-6", editing ? "hidden w-96 shrink-0 border-r hairline @4xl:block" : "flex-1")}>
+						{list.length === 0 ? (
+							<Empty icon={<Cable className="size-5" />} title={t("emptyTitle")}>
+								{t("emptyBody")}
+							</Empty>
+						) : (
+							<div className={clsx("grid gap-3", !editing && "@3xl:grid-cols-2 @5xl:grid-cols-3")}>
+								{list.map((s) => (
+									<button
+										key={`${s.source}:${s.name}`}
+										type="button"
+										onClick={() => setEditing({ info: structuredClone(s), isNew: false })}
+										className={clsx(
+											"group animate-rise rounded-xl border bg-ink-900/60 p-4 text-left transition-colors hover:border-ink-600",
+											editing && !editing.isNew && editing.info.name === s.name && editing.info.source === s.source ? "border-ember-500/50" : "hairline",
+										)}
+									>
+										<div className="flex items-center gap-2">
+											<span className={clsx("size-2 rounded-full", s.spec.enabled === false ? "bg-ink-600" : "bg-moss-400")} />
+											<span className="truncate font-display font-semibold">{s.name}</span>
+											{s.source === "pi" && <Badge tone="sky">PI</Badge>}
+										</div>
+										<div className="mt-1 truncate font-mono text-xs text-ink-500">
+											{s.spec.type === "http" ? s.spec.url : [s.spec.command, ...(s.spec.args ?? [])].join(" ")}
+										</div>
+										{s.spec.description && <div className="mt-2 line-clamp-2 text-xs text-ink-400">{s.spec.description}</div>}
+										<div className="mt-3 flex flex-wrap gap-1.5">
+											<Badge tone="ember">{s.spec.type === "http" ? "HTTP" : "STDIO"}</Badge>
+											<Badge>{t(EXPOSURE.find((e) => e.value === (s.spec.exposure ?? "codemode"))?.short ?? "expCodemodeShort")}</Badge>
+										</div>
+									</button>
+								))}
+							</div>
+						)}
+					</div>
+					{editing && (
+						<McpEditor
+							key={editing.isNew ? "new" : `${editing.info.source}:${editing.info.name}`}
+							initial={editing.info}
+							isNew={editing.isNew}
+							onClose={() => setEditing(null)}
+							onSaved={load}
+						/>
 					)}
 				</div>
-				{editing && (
-					<McpEditor
-						key={editing.isNew ? "new" : `${editing.info.source}:${editing.info.name}`}
-						initial={editing.info}
-						isNew={editing.isNew}
-						onClose={() => setEditing(null)}
-						onSaved={load}
-					/>
-				)}
-			</div>
+			)}
 		</div>
 	);
 }

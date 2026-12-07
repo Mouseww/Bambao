@@ -1043,6 +1043,33 @@ export interface McpProbeResult {
 	error?: string;
 }
 
+/** One way to run a market server: a remote URL, or a package started through npx / uvx / docker. */
+export interface McpMarketOption {
+	label: string;
+	/** Ready to open in the editor; values the user must supply are left blank. */
+	spec: McpServerSpec;
+	inputs?: { kind: "env" | "header"; key: string; description?: string; required?: boolean; secret?: boolean; placeholder?: string }[];
+}
+
+export interface McpMarketListing {
+	/** Registry name, e.g. `io.github.owner/server`. */
+	name: string;
+	title?: string;
+	description: string;
+	version?: string;
+	/** A valid local server name derived from the registry name. */
+	suggestedName: string;
+	websiteUrl?: string;
+	options: McpMarketOption[];
+	/** Set by the server: a local server already uses the suggested name. */
+	installed?: boolean;
+}
+
+export interface McpMarketPage {
+	items: McpMarketListing[];
+	nextCursor?: string;
+}
+
 export interface SkillInfo {
 	name: string;
 	description: string;
@@ -1058,6 +1085,31 @@ export interface SkillInfo {
 export interface SkillDocument {
 	name: string;
 	content: string;
+}
+
+/** A skill offered by the market: a folder with SKILL.md inside a GitHub repository. */
+export interface SkillListing {
+	/** The configured source, `owner/repo[@ref]`. */
+	source: string;
+	/** Folder inside the repository. */
+	path: string;
+	name: string;
+	description: string;
+	url: string;
+	/** Set by the server: a skill with this name is already in the library. */
+	installed?: boolean;
+}
+
+export interface SkillMarketPage {
+	items: SkillListing[];
+	sources: string[];
+	/** Sources that could not be read, with the reason. */
+	errors: { source: string; message: string }[];
+}
+
+export interface SkillImportResult {
+	installed: string[];
+	skipped: { name: string; reason: string }[];
 }
 
 /** A saved agent mode, owned by the `modes` plugin: a system prompt plus the tools it may use. */

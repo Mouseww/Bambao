@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HttpTransport, McpClient, StdioTransport, type Transport } from "./client.ts";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
-import type { McpProbeResult, McpServerInfo, McpServerSpec } from "@bambao/protocol";
+import type { McpMarketPage, McpProbeResult, McpServerInfo, McpServerSpec } from "@bambao/protocol";
+import { resolveRegistry, searchRegistry } from "./market.ts";
 import { fromPiConfig, mergeSpec, NAME_PATTERN, parseSpec, redactSpec, toPiConfig } from "./spec.ts";
 
 interface State {
@@ -104,6 +105,16 @@ export default definePlugin({
 			});
 			await ctx.reloadSessions();
 			return null;
+		});
+
+		// Browse the MCP registry. Installing is the editor's normal save, so secrets are typed in by the user, never fetched.
+		ctx.rpc("marketSearch", async (params): Promise<McpMarketPage> => {
+			const registry = resolveRegistry(ctx.settings.registry);
+			const query = typeof params.query === "string" ? params.query : "";
+			const cursor = typeof params.cursor === "string" && params.cursor ? params.cursor : undefined;
+			const page = await searchRegistry(registry, query, cursor);
+			const have = new Set(Object.keys((await store.read()).servers));
+			return { ...page, items: page.items.map((i) => ({ ...i, installed: have.has(i.suggestedName) })) };
 		});
 
 		ctx.rpc("toggle", async (params) => {

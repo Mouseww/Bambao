@@ -87,7 +87,12 @@ function rank(id: string): number {
 }
 
 function errorText(err: unknown): string {
-	return err instanceof Error ? err.message : String(err);
+	const text = err instanceof Error ? err.message : String(err);
+	// OpenAI refuses requests by the network's apparent location; say what Bambao can and cannot change about that.
+	if (/unsupported_country_region_territory/.test(text)) {
+		return `${text}\n\nOpenAI 根据网络出口所在地区拒绝了这次请求。Bambao 的对外请求会使用 HTTPS_PROXY 环境变量或 Windows 系统代理；请确认代理已开启、出口地区受支持，并重启 Bambao 后重试。`;
+	}
+	return text;
 }
 
 export class SubscriptionLogins {

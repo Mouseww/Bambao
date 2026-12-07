@@ -1,11 +1,12 @@
 import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { Plus, Power, Save, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { SkillDocument, SkillInfo } from "@bambao/protocol";
+import { FileArchive, Plus, Power, Save, Sparkles, Store, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { SkillDocument, SkillImportResult, SkillInfo } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Textarea } from "./ui.tsx";
+import { SkillMarket } from "./SkillMarket.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -50,6 +51,13 @@ const M = defineMessages({
 		allowModel: "允许模型自动调用",
 		cancel: "取消",
 		create: "创建",
+		market: "技能市场",
+		importZip: "导入压缩包",
+		importBusy: "导入中…",
+		zipTooBig: "压缩包过大（上限 20MB）",
+		zipOnly: "请选择 .zip 压缩包",
+		imported: "已导入技能 {name}",
+		skippedOne: "未导入 {name}：{reason}",
 	},
 	en: {
 		scopeBuiltin: "Built in",
@@ -93,8 +101,26 @@ const M = defineMessages({
 		allowModel: "Allow the model to invoke automatically",
 		cancel: "Cancel",
 		create: "Create",
+		market: "Skill market",
+		importZip: "Import .zip",
+		importBusy: "Importing…",
+		zipTooBig: "Archive is too large (20MB max)",
+		zipOnly: "Choose a .zip archive",
+		imported: "Imported skill {name}",
+		skippedOne: "Not imported {name}: {reason}",
 	},
 });
+
+const MAX_ZIP_BYTES = 20 * 1024 * 1024;
+
+function fileToBase64(file: File): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+		reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+		reader.readAsDataURL(file);
+	});
+}
 
 const NAME_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,63}$/;
 const SCOPES: { scope: SkillInfo["scope"]; title: keyof typeof M.zh }[] = [
@@ -110,6 +136,9 @@ export function SkillsView() {
 	const [skills, setSkills] = useState<SkillInfo[]>([]);
 	const [selected, setSelected] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
+	const [market, setMarket] = useState(false);
+	const [importing, setImporting] = useState(false);
+	const zipInput = useRef<HTMLInputElement>(null);
 
 	const load = async () => {
 		const list = await pluginCall<SkillInfo[]>("skills", "list");
@@ -123,15 +152,67 @@ export function SkillsView() {
 
 	const current = skills.find((s) => keyOf(s) === selected);
 
+	const importZip = async (file: File) => {
+		if (!/\.zip$/i.test(file.name)) return toast(t("zipOnly"), "error");
+		if (file.size > MAX_ZIP_BYTES) return toast(t("zipTooBig"), "error");
+		setImporting(true);
+		try {
+			const data = await fileToBase64(file);
+			const res = await pluginCall<SkillImportResult>("skills", "importZip", { fileName: file.name, data });
+			if (!res) return;
+			for (const s of res.skipped) toast(t("skippedOne", { name: s.name, reason: s.reason }), "error");
+			if (res.installed.length) {
+				toast(t("imported", { name: res.installed.join(", ") }));
+				await load();
+				setSelected(`bambao:${res.installed[0]}`);
+				setMarket(false);
+				setCreating(false);
+			}
+		} finally {
+			setImporting(false);
+		}
+	};
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<PageHeader
 				title={t("title")}
 				subtitle={t("subtitle")}
 				actions={
-					<Button variant="primary" onClick={() => setCreating(true)}>
-						<Plus className="size-4" /> {t("newSkill")}
-					</Button>
+					<>
+						<input
+							ref={zipInput}
+							type="file"
+							accept=".zip,application/zip"
+							hidden
+							onChange={(e) => {
+								const file = e.target.files?.[0];
+								e.target.value = "";
+								if (file) void importZip(file);
+							}}
+						/>
+						<Button variant="outline" disabled={importing} onClick={() => zipInput.current?.click()}>
+							<FileArchive className="size-4" /> {importing ? t("importBusy") : t("importZip")}
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() => {
+								setMarket(true);
+								setCreating(false);
+							}}
+						>
+							<Store className="size-4" /> {t("market")}
+						</Button>
+						<Button
+							variant="primary"
+							onClick={() => {
+								setCreating(true);
+								setMarket(false);
+							}}
+						>
+							<Plus className="size-4" /> {t("newSkill")}
+						</Button>
+					</>
 				}
 			/>
 			<div className="flex min-h-0 flex-1 flex-col @3xl:flex-row">
@@ -149,8 +230,9 @@ export function SkillsView() {
 										onClick={() => {
 											setSelected(keyOf(s));
 											setCreating(false);
+											setMarket(false);
 										}}
-										className={clsx("w-full rounded-lg px-3 py-2.5 text-left transition-colors", keyOf(s) === selected && !creating ? "bg-ink-850" : "hover:bg-ink-900")}
+										className={clsx("w-full rounded-lg px-3 py-2.5 text-left transition-colors", keyOf(s) === selected && !creating && !market ? "bg-ink-850" : "hover:bg-ink-900")}
 									>
 										<div className={clsx("truncate font-mono text-sm", s.enabled ? "text-ink-100" : "text-ink-500")}>{s.name}</div>
 									{s.title && <div className={clsx("truncate text-sm", s.enabled ? "text-ink-200" : "text-ink-500")}>{s.title}</div>}
@@ -169,7 +251,9 @@ export function SkillsView() {
 					{skills.length === 0 && <p className="px-3 py-4 text-sm text-ink-500">{t("noSkills")}</p>}
 				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto">
-					{creating ? (
+					{market ? (
+						<SkillMarket onClose={() => setMarket(false)} onInstalled={load} />
+					) : creating ? (
 						<CreateSkill
 							onDone={async (name) => {
 								setCreating(false);
