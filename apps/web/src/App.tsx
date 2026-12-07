@@ -546,9 +546,14 @@ export function App() {
 					</Modal>
 				)}
 			</main>
-			<WorkbenchPanel />
-			<SubagentPanel />
-			<SessionPanel />
+			{/* The groups page is not a workspace conversation: leave the chat's side panels behind. */}
+			{view !== "groups" && (
+				<>
+					<WorkbenchPanel />
+					<SubagentPanel />
+					<SessionPanel />
+				</>
+			)}
 		</>
 	);
 	return (

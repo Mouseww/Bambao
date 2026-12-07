@@ -5,7 +5,7 @@ import { useT } from "../../lib/i18n.ts";
 import { toast } from "../../lib/store.ts";
 import { Button, Dialog } from "../ui.tsx";
 import { type Bot, botById, type GroupDetail, type GroupMessage, groupsApi, type GroupSummary } from "./api.ts";
-import { BotFaces, BotTile } from "./BotTile.tsx";
+import { BotTile } from "./BotTile.tsx";
 import { Composer } from "./Composer.tsx";
 import { C } from "./copy.ts";
 import { GroupSettings } from "./GroupSettings.tsx";
@@ -98,7 +98,13 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 							))}
 					</nav>
 					<span className="flex-1" />
-					{!direct && <BotFaces bots={members} max={6} size="md" />}
+					{!direct && (
+						<span className="flex items-center gap-1.5" title={members.map((m) => m.name).join("、")}>
+							{members.slice(0, 6).map((m) => (
+								<BotTile key={m.id} bot={m} size="md" badge={false} />
+							))}
+						</span>
+					)}
 					<button type="button" onClick={() => setSettings(true)} aria-label={t("settings")} title={t("settings")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
 						<Settings2 className="size-4" />
 					</button>
