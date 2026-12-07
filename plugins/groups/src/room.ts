@@ -9,8 +9,10 @@ const DRAFT_THROTTLE_MS = 150;
 export const NETWORK_TOOLS = ["web_search", "web_fetch", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_wait", "browser_tabs"];
 
 /** Tools a group lets its bots use beyond its access level. */
-export function allowedTools(group: Pick<Group, "network" | "mcp">): string[] {
-	return [...(group.network === false ? [] : NETWORK_TOOLS), ...(group.mcp ? ["mcp__*"] : [])];
+export const PROJECT_TOOLS = ["project_list", "project_read", "project_task"];
+
+export function allowedTools(group: Pick<Group, "network" | "mcp" | "projects">): string[] {
+	return [...(group.network === false ? [] : NETWORK_TOOLS), ...(group.mcp ? ["mcp__*"] : []), ...(group.projects?.length ? PROJECT_TOOLS : [])];
 }
 
 /** One bot turn may take this long before it is stopped. */

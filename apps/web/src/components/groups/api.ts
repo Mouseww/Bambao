@@ -33,6 +33,7 @@ export interface Group {
 	mcp?: boolean;
 	maxHops: number;
 	concurrency?: number;
+	projects?: string[];
 	archived?: boolean;
 	sessions: Record<string, string>;
 	createdAt: number;
@@ -94,7 +95,7 @@ export const groupsApi = {
 	list: () => pluginCall<GroupsList>(PLUGIN, "list"),
 	get: (id: string) => pluginCall<GroupDetail>(PLUGIN, "get", { id }),
 	create: (input: { name?: string; topic?: string; members?: string[]; mode?: GroupMode; template?: string }) => pluginCall<{ group: Group }>(PLUGIN, "create", { ...input }),
-	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "concurrency" | "archived">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
+	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "concurrency" | "projects" | "archived">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
 	remove: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "remove", { id }),
 	send: (id: string, text: string) => pluginCall<{ message: GroupMessage }>(PLUGIN, "send", { id, text }),
 	stop: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "stop", { id }),

@@ -219,6 +219,8 @@ export interface GroupSectionInput {
 	roomDir: string;
 	/** Prompt text of the bot's chosen agent mode, stacked under the persona. */
 	modeBody?: string;
+	/** Workspace projects the group may use (names). */
+	projects?: readonly string[];
 }
 
 /** How several rounds of talk work for this bot, depending on the group's mode and its seat. */
@@ -229,7 +231,7 @@ function turnRule(group: GroupSectionInput["group"], bot: Bot): string {
 }
 
 /** System prompt section for a bot's session in a group: who it is, who else is here, the rules of the room. */
-export function groupSection({ group, bot, bots, roomDir, modeBody }: GroupSectionInput): string {
+export function groupSection({ group, bot, bots, roomDir, modeBody, projects }: GroupSectionInput): string {
 	const others = group.members
 		.filter((id) => id !== bot.id)
 		.map((id) => bots.find((b) => b.id === id))
@@ -248,6 +250,14 @@ ${modeBody.trim()}
 ## 其他成员
 ${others || "（没有其他成员）"}
 
+${projects?.length ? `
+## 工作区项目
+这个群被授权使用下面这些真实项目，不用只在群里空谈：
+${projects.map((n) => `- ${n}`).join("\n")}
+- 要看项目里的内容：用 project_read（看目录或文件，project 填项目名）；不确定有哪些就先 project_list。
+- 要让项目动手做事或回答需要在项目里查才知道的问题：用 project_task，把任务写成完整的一段话（项目那边看不到群聊）。默认只读；群权限允许时才能 access=edits 改文件。同一项目的后续任务会接着上一次的会话。
+- 先自己读、再派活；拿到结果后在群里用自己的话汇报，说明依据的文件或结论，别整段照搬。
+` : ""}
 ## 群聊规矩
 - 只以「${bot.name}」的身份说话，不要替其他成员发言，不要模拟对话。
 - 需要别的成员接手时，用 @名字 点名（例如 @${bots.find((b) => b.id !== bot.id && group.members.includes(b.id))?.name ?? "成员"}），并说清楚要他做什么。@ 会立刻让对方发言，所以只在需要对方现在接手时才用；只是提到某人（比如"以后可以再找写手"）就直接写名字，不加 @。

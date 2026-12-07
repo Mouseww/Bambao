@@ -3,7 +3,7 @@ import { Crown, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { useT } from "../../lib/i18n.ts";
-import { toast } from "../../lib/store.ts";
+import { toast, useStore } from "../../lib/store.ts";
 import { Button, Dialog, Field, Input } from "../ui.tsx";
 import { BotEditor } from "./BotEditor.tsx";
 import { type Bot, botById, downloadText, type Group, type GroupAccess, type GroupMode, groupsApi } from "./api.ts";
@@ -26,9 +26,11 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 	const [mode, setMode] = useState<GroupMode>(group.mode);
 	const [access, setAccess] = useState<GroupAccess>(group.access);
 	const [maxHops, setMaxHops] = useState(group.maxHops);
-	const [concurrency, setConcurrency] = useState(group.concurrency ?? 1);
+	const [concurrency, setConcurrency] = useState(group.concurrency ?? 3);
 	const [network, setNetwork] = useState(group.network !== false);
 	const [mcp, setMcp] = useState(group.mcp === true);
+	const [projects, setProjects] = useState(group.projects ?? []);
+	const workspaces = useStore((s) => s.workspaces);
 	const [editing, setEditing] = useState<Bot | "new" | null>(null);
 	const [busy, setBusy] = useState(false);
 
@@ -37,7 +39,7 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 
 	const save = async () => {
 		setBusy(true);
-		const r = await groupsApi.update(group.id, { name, topic, members, mode, access, network, mcp, maxHops, concurrency });
+		const r = await groupsApi.update(group.id, { name, topic, members, mode, access, network, mcp, maxHops, concurrency, projects });
 		setBusy(false);
 		if (!r) return toast(t("failedAction"), "error");
 		onClose();
@@ -131,6 +133,20 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 				<Toggle label={t("network")} hint={t("networkHint")} value={network} onChange={setNetwork} />
 				<Toggle label={t("mcp")} hint={t("mcpHint")} value={mcp} onChange={setMcp} />
 			</div>
+			<Field label={t("projects")} hint={t("projectsHint")}>
+				{workspaces.length ? (
+					<div className="max-h-40 space-y-1 overflow-y-auto rounded-lg bg-ink-950 p-2">
+						{workspaces.map((w) => (
+							<label key={w.id} className="flex cursor-pointer items-center gap-2 text-sm text-ink-200" title={w.path}>
+								<input type="checkbox" checked={projects.includes(w.id)} onChange={(e) => setProjects((p) => (e.target.checked ? [...p, w.id] : p.filter((x) => x !== w.id)))} />
+								<span className="truncate">{w.name}</span>
+							</label>
+						))}
+					</div>
+				) : (
+					<p className="text-xs text-ink-500">{t("projectsNone")}</p>
+				)}
+			</Field>
 			<Field label={t("maxHops")} hint={t("maxHopsHint")}>
 				<Input type="number" min={1} max={20} value={maxHops} onChange={(e) => setMaxHops(Number(e.target.value) || 1)} className="w-24" />
 			</Field>

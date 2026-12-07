@@ -42,6 +42,10 @@ export interface Group {
 	network?: boolean;
 	/** Tools from connected MCP servers (default off). */
 	mcp?: boolean;
+	/** Workspace ids the members may read and send tasks to (default none). */
+	projects?: string[];
+	/** Workspace id -> the session the group keeps for tasks sent to that project, so follow-ups carry on in it. */
+	projectSessions?: Record<string, string>;
 	/** Most bot turns one user message may set off. */
 	maxHops: number;
 	/** Bots allowed to answer at the same time (default 3; 1 means one after another). */
