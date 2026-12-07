@@ -10,7 +10,7 @@ import { Composer } from "./Composer.tsx";
 import { C } from "./copy.ts";
 import { GroupSettings } from "./GroupSettings.tsx";
 import { M } from "./messages.ts";
-import { MessageRow, Working } from "./MessageRow.tsx";
+import { MessageRow, Preparing, Working } from "./MessageRow.tsx";
 import { FilesPage, TasksPage, ThreadsPage } from "./Pages.tsx";
 import { mainStream, threadInfos } from "./thread-utils.ts";
 import { ThreadPane } from "./ThreadPane.tsx";
@@ -37,6 +37,9 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 	const [forwarding, setForwarding] = useState<GroupMessage | null>(null);
 	const [openRoot, setOpenRoot] = useState<number | null>(null);
 	const scroller = useRef<HTMLDivElement>(null);
+	// Messages that arrive after the page opened rise into place; the history that was already there does not animate.
+	const seenSeq = useRef({ group: group.id, seq: Math.max(0, ...messages.map((m) => m.seq)) });
+	if (seenSeq.current.group !== group.id) seenSeq.current = { group: group.id, seq: Math.max(0, ...messages.map((m) => m.seq)) };
 
 	// A different conversation starts at the messages again, with no thread open.
 	useEffect(() => {
@@ -54,7 +57,7 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 	useEffect(() => {
 		const el = scroller.current;
 		if (el && nearBottom.current && tab === "messages") el.scrollTop = el.scrollHeight;
-	}, [stream.length, turns.length, draftKey, tab]);
+	}, [stream.length, turns.length, running?.pending, draftKey, tab]);
 
 	const tabs: { key: Tab; label: string; count?: number }[] = [
 		{ key: "messages", label: c("tabMessages") },
@@ -140,11 +143,13 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 										proposals={detail.proposals}
 										thread={infos.get(m.seq)}
 										openRoot={openRoot ?? undefined}
+										fresh={m.seq > seenSeq.current.seq}
 										onForward={m.from.kind === "system" ? undefined : () => setForwarding(m)}
 										onReply={direct || m.from.kind === "system" ? undefined : () => open(m.seq)}
 										onOpenThread={() => open(m.seq)}
 									/>
 								))}
+								{running?.pending && running.threadRoot === undefined && turns.length === 0 && <Preparing queue={running.queue} bots={bots} />}
 								{turns.map((a, i) => (
 									<Working key={a.botId} turn={a} queue={i === 0 ? (running?.queue ?? []) : []} bots={bots} />
 								))}

@@ -72,6 +72,7 @@ export interface Rooms {
 
 interface Live {
 	ctrl: AbortController;
+	startedAt: number;
 	/** The thread this round runs in; undefined for the main stream. */
 	threadRoot?: number;
 	/** Turns in progress, in start order. */
@@ -87,7 +88,8 @@ export function concurrencyOf(group: Pick<Group, "concurrency">): number {
 
 function stateOf(l: Live): RunningState | null {
 	const first = l.active[0];
-	if (!first) return null;
+	// Nobody is writing yet (the round is starting up or waiting for the next member): still running, so the page can say so at once.
+	if (!first) return { botId: "", startedAt: l.startedAt, ...(l.threadRoot !== undefined ? { threadRoot: l.threadRoot } : {}), queue: l.queue, active: [], pending: true };
 	return { botId: first.botId, startedAt: first.startedAt, ...(l.threadRoot !== undefined ? { threadRoot: l.threadRoot } : {}), ...(first.draft ? { draft: first.draft } : {}), queue: l.queue, active: l.active.map((a) => ({ ...a })) };
 }
 
@@ -232,15 +234,21 @@ ${base0}` : base0;
 		if ((generation.get(groupId) ?? 0) !== gen) return;
 		const ctrl = new AbortController();
 		const root = message.threadRoot;
-		const l: Live = { ctrl, active: [], queue: [], ...(root !== undefined ? { threadRoot: root } : {}) };
+		const l: Live = { ctrl, startedAt: Date.now(), active: [], queue: [], ...(root !== undefined ? { threadRoot: root } : {}) };
 		live.set(groupId, l);
 		const put = (m: Omit<GroupMessage, "id" | "seq" | "at">) => deps.append(groupId, root === undefined ? m : { ...m, threadRoot: root });
 		/** Rating only matters when members compete for the floor; private chats, @-only groups and threads skip it. */
 		const rated = (g: Group | undefined) => Boolean(g) && root === undefined && g?.kind !== "direct" && g?.mode !== "mention";
 		try {
-			// First message of a conversation: the host sizes everyone up before anyone speaks.
+			// First message of a conversation: the host sizes everyone up. In host mode it runs beside the first reply rather than in
+			// front of it (a one-off model run can take a long time); scores reach the prompts of later turns.
 			const first = await deps.group(groupId);
-			if (rated(first) && !first?.relevance) await rate(groupId, ctrl.signal);
+			let sizingUp: Promise<void> = Promise.resolve();
+			if (rated(first) && !first?.relevance) {
+				sizingUp = rate(groupId, ctrl.signal);
+				// The round table picks who is woken by these scores, so it has to wait; the host leads either way.
+				if (first?.mode === "all") await sizingUp;
+			}
 			const group = await deps.group(groupId);
 			if (!group || ctrl.signal.aborted) return;
 			const bots = await deps.bots();
@@ -355,6 +363,7 @@ ${base0}` : base0;
 				break;
 			}
 			await Promise.allSettled(running);
+			await sizingUp;
 			// After every round the host rates again, since the talk may have moved on.
 			if (!ctrl.signal.aborted && rated(await deps.group(groupId))) await rate(groupId, ctrl.signal);
 		} catch (err) {

@@ -110,6 +110,8 @@ export interface ActiveTurn {
 }
 
 export interface RunningState extends ActiveTurn {
+	/** True while nobody is writing yet: the round is starting up or between two members. */
+	pending?: boolean;
 	/** Bots still waiting for their turn in this round. */
 	queue: string[];
 	/** Every bot talking right now (the first one is also botId/draft above); more than one when the group runs in parallel. */

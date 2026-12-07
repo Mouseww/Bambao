@@ -63,13 +63,15 @@ export interface MessageRowProps {
 	thread?: ThreadInfo;
 	/** The thread this row is open in, so its chip is lit. */
 	openRoot?: number;
+	/** Arrived while the page was open: rises into place like in the chat. */
+	fresh?: boolean;
 	onForward?: () => void;
 	onReply?: () => void;
 	onOpenThread?: () => void;
 }
 
 /** One message: the user's bubble, a member's words under its face, or a quiet line from the system. */
-export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, onForward, onReply, onOpenThread }: MessageRowProps) {
+export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, fresh, onForward, onReply, onOpenThread }: MessageRowProps) {
 	const t = useT(M);
 	const c = useT(C);
 	const [full, setFull] = useState(false);
@@ -78,7 +80,7 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 
 	if (m.from.kind === "system") {
 		return (
-			<div className={clsx("my-3 flex items-center gap-3 text-xs", m.status === "error" ? "text-rose-400" : "text-ink-500")}>
+			<div className={clsx("my-3 flex items-center gap-3 text-xs", fresh && "animate-fade", m.status === "error" ? "text-rose-400" : "text-ink-500")}>
 				<span className="h-px flex-1 bg-ink-800" />
 				<span className="max-w-[80%] text-center">{m.text}</span>
 				<span className="h-px flex-1 bg-ink-800" />
@@ -115,7 +117,7 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 
 	if (m.from.kind === "user" && !task) {
 		return (
-			<div className="group/msg my-3 flex flex-col items-end">
+			<div className={clsx("group/msg my-3 flex flex-col items-end", fresh && "animate-rise")}>
 				<div className="flex max-w-full items-center justify-end gap-1">
 					{actions}
 					<div className="max-w-[85%] rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100">
@@ -131,7 +133,7 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 	const cont = continues(m, prev);
 	const folded = !full && Boolean(m.summary) && m.text.length > FOLD_AT;
 	return (
-		<div className={clsx("group/msg flex gap-3", cont ? "pt-0.5" : "pt-3")}>
+		<div className={clsx("group/msg flex gap-3", cont ? "pt-0.5" : "pt-3", fresh && "animate-rise")}>
 			<div className="w-8 shrink-0">{!cont && (m.from.kind === "bot" ? <BotTile bot={speaker} size="lg" /> : null)}</div>
 			<div className="min-w-0 flex-1">
 				{!cont && (
@@ -194,7 +196,7 @@ export function Working({ turn, queue, bots }: { turn: ActiveTurn; queue: string
 	const tool = turn.draft?.tool;
 	const doing = tool ? (toolKey(tool) === "other" ? w("other", { tool }) : w(toolKey(tool))) : w("think", { name: bot?.name ?? "…" });
 	return (
-		<div className="pt-3">
+		<div className="animate-fade pt-3">
 			<div className="flex items-center gap-3">
 				<BotTile bot={bot} size="lg" live />
 				<span className="flex min-w-0 items-center gap-2 text-sm text-ink-400">
@@ -205,9 +207,30 @@ export function Working({ turn, queue, bots }: { turn: ActiveTurn; queue: string
 			</div>
 			{turn.draft?.text.trim() && (
 				<div className="mt-1 ml-11 text-base text-ink-100">
-					<Markdown text={turn.draft.text} />
+					<Markdown text={turn.draft.text} live />
 				</div>
 			)}
+		</div>
+	);
+}
+
+/** The round has started but nobody is writing yet (the first member is being woken): say so at once instead of leaving the page silent. */
+export function Preparing({ queue, bots }: { queue: string[]; bots: Bot[] }) {
+	const c = useT(C);
+	const bot = botById(bots, queue[0] ?? "");
+	return (
+		<div className="animate-fade pt-3">
+			<div className="flex items-center gap-3">
+				{bot ? <BotTile bot={bot} size="lg" live /> : <span className="size-8 shrink-0" />}
+				<span className="flex min-w-0 items-center gap-2 text-sm text-ink-400">
+					<span className="typing-dots" aria-hidden>
+						<i />
+						<i />
+						<i />
+					</span>
+					<span className="truncate">{bot ? c("preparing", { name: bot.name }) : c("preparingAny")}</span>
+				</span>
+			</div>
 		</div>
 	);
 }

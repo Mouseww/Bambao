@@ -4,7 +4,7 @@ import { useT } from "../../lib/i18n.ts";
 import { type Bot, type GroupMessage, groupsApi, type Proposal, type RunningState, type Task } from "./api.ts";
 import { Composer } from "./Composer.tsx";
 import { C } from "./copy.ts";
-import { MessageRow, Working } from "./MessageRow.tsx";
+import { MessageRow, Preparing, Working } from "./MessageRow.tsx";
 import { lastSpeaker, threadMessages } from "./thread-utils.ts";
 
 interface ThreadPaneProps {
@@ -66,6 +66,7 @@ export function ThreadPane({ groupId, dir, root, loaded, bots, members, tasks, p
 				{replies.map((m, i) => (
 					<MessageRow key={m.id} groupId={groupId} dir={dir} m={m} prev={replies[i - 1]} bots={bots} tasks={tasks} proposals={proposals} onForward={m.from.kind === "system" ? undefined : () => onForward(m)} />
 				))}
+				{running?.pending && running.threadRoot === root && turns.length === 0 && <Preparing queue={running.queue} bots={bots} />}
 				{turns.map((a) => (
 					<Working key={a.botId} turn={a} queue={[]} bots={bots} />
 				))}
