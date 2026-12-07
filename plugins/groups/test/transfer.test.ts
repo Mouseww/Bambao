@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { exportJson, exportMarkdown, forwardText, parseImport } from "../src/transfer.ts";
 import type { Bot, Group, GroupMessage } from "../src/types.ts";
 
-const bot = (id: string, name: string): Bot => ({ id, name, avatar: "x", intro: "i", persona: "p", runtime: "codex", createdAt: 0 });
+const bot = (id: string, name: string): Bot => ({ id, name, intro: "i", persona: "p", runtime: "codex", createdAt: 0 });
 const group: Group = { id: "g", name: "G", topic: "t", members: ["a"], mode: "host", access: "readonly", maxHops: 8, sessions: { a: "s" }, cursor: {}, createdAt: 0, updatedAt: 0 };
 const msg: GroupMessage = { id: "m", seq: 1, at: 0, from: { kind: "bot", botId: "a" }, text: "hi @写手\nline2" };
 

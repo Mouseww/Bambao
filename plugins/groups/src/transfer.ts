@@ -14,7 +14,7 @@ export interface ImportData {
 	bots: Record<string, unknown>[];
 }
 
-const botOf = (b: Bot) => ({ name: b.name, avatar: b.avatar, intro: b.intro, persona: b.persona, ...(b.modeId ? { modeId: b.modeId } : {}), ...(b.runtime ? { runtime: b.runtime } : {}), ...(b.model ? { model: b.model } : {}), ...(b.thinking ? { thinking: b.thinking } : {}) });
+const botOf = (b: Bot) => ({ name: b.name, ...(b.hue !== undefined ? { hue: b.hue } : {}), intro: b.intro, persona: b.persona, ...(b.modeId ? { modeId: b.modeId } : {}), ...(b.runtime ? { runtime: b.runtime } : {}), ...(b.model ? { model: b.model } : {}), ...(b.thinking ? { thinking: b.thinking } : {}) });
 
 /** Group setup without messages or sessions: members, personas, mode, access. */
 export function exportJson(group: Group, bots: readonly Bot[]): string {

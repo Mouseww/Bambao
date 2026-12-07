@@ -73,7 +73,17 @@ function model(value: unknown): ModelRef | undefined {
 	return provider && id ? { provider, id } : undefined;
 }
 
-export const mode = (value: unknown): GroupMode => (value === "all" ? "all" : "host");
+export const mode = (value: unknown): GroupMode => (value === "all" || value === "mention" ? value : "host");
+
+/** Largest avatar picture kept on a bot (a data URL; the client crops it square and shrinks it first). */
+export const MAX_IMAGE = 200_000;
+const IMAGE_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+/** An avatar picture as the client sent it: the data URL, "" to remove, undefined when it is not usable. */
+export function cleanImage(value: unknown): string | undefined {
+	if (value === "") return "";
+	if (typeof value !== "string" || value.length > MAX_IMAGE || !IMAGE_RE.test(value)) return undefined;
+	return value;
+}
 export const access = (value: unknown): GroupAccess => (value === "edits" || value === "full" ? value : "readonly");
 export const hops = (value: unknown): number => {
 	const n = Math.round(Number(value));
@@ -86,10 +96,17 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 	const name = text(b.name, 24).replace(/[@\s]+/g, "");
 	if (!name) throw new InputError("bot needs a name");
 	const m = model(b.model);
+	// An absent picture keeps the old one; "" removes it; a bad one is refused.
+	const sent = b.image === undefined ? existing?.image : cleanImage(b.image);
+	if (b.image !== undefined && b.image !== "" && sent === undefined) throw new InputError("bad image");
+	const image = sent || undefined;
+	const rawHue = b.hue === undefined ? existing?.hue : b.hue === null ? undefined : Number(b.hue);
+	const hue = rawHue !== undefined && Number.isFinite(rawHue) ? ((Math.round(rawHue) % 360) + 360) % 360 : undefined;
 	return {
 		id: existing?.id ?? newId(),
 		name,
-		avatar: text(b.avatar, 8) || "🤖",
+		...(image ? { image } : {}),
+		...(hue !== undefined ? { hue } : {}),
 		intro: text(b.intro, 120),
 		persona: text(b.persona, MAX_TEXT),
 		...(text(b.modeId, 100) ? { modeId: text(b.modeId, 100) } : {}),
@@ -101,6 +118,13 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 	};
 }
 
+/** Bots saved before avatars became pictures carry an emoji `avatar`; it is simply not part of the bot any more. */
+function dropLegacy(b: Bot): Bot {
+	if (!("avatar" in b)) return b;
+	const { avatar: _gone, ...rest } = b as Bot & { avatar?: unknown };
+	return rest;
+}
+
 export interface GroupsStore {
 	readonly roomsDir: string;
 	roomDir(id: string): string;
@@ -109,7 +133,9 @@ export interface GroupsStore {
 	removeBot(id: string): Promise<void>;
 	groups(): Promise<Group[]>;
 	group(id: string): Promise<Group | undefined>;
-	createGroup(input: { name?: unknown; topic?: unknown; members?: unknown; mode?: unknown; template?: unknown }): Promise<Group>;
+	createGroup(input: { name?: unknown; topic?: unknown; members?: unknown; mode?: unknown; template?: unknown; kind?: unknown }): Promise<Group>;
+	/** The private chat with one member: the existing one, or a new two-person group. */
+	directGroup(botId: string): Promise<Group>;
 	updateGroup(id: string, fn: (g: Group) => Group): Promise<Group | undefined>;
 	removeGroup(id: string): Promise<boolean>;
 	/** The recent messages (at most MAX_MESSAGES). */
@@ -180,9 +206,9 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 
 	const bots = async (): Promise<Bot[]> => {
 		const cur = await botStore.read();
-		if (cur.seeded) return cur.list;
+		if (cur.seeded) return cur.list.map(dropLegacy);
 		const seeded = await botStore.update((c) => (c.seeded ? c : { seeded: true, list: [...c.list, ...PRESETS.map((p) => presetBot(p, newId(), now()))] }));
-		return seeded.list;
+		return seeded.list.map(dropLegacy);
 	};
 
 	return {
@@ -202,7 +228,34 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 		async removeBot(id) {
 			await bots();
 			await botStore.update((c) => ({ ...c, list: c.list.filter((b) => b.id !== id) }));
-			await groupStore.update((c) => ({ list: c.list.map((g) => (g.members.includes(id) ? { ...g, members: g.members.filter((m) => m !== id), updatedAt: now() } : g)) }));
+			// A private chat with the removed member has nothing left to be; its messages go with it (the folder stays, like any deleted group).
+			const direct = (await groupStore.read()).list.filter((g) => g.kind === "direct" && g.members.includes(id)).map((g) => g.id);
+			await groupStore.update((c) => ({ list: c.list.filter((g) => !direct.includes(g.id)).map((g) => (g.members.includes(id) ? { ...g, members: g.members.filter((m) => m !== id), updatedAt: now() } : g)) }));
+			for (const gid of direct) for (const file of Object.values(files(gid))) await rm(file, { force: true });
+		},
+		async directGroup(botId) {
+			const all = await bots();
+			const bot = all.find((b) => b.id === botId);
+			if (!bot) throw new InputError("no such bot");
+			const existing = (await groupStore.read()).list.find((g) => g.kind === "direct" && g.members.length === 1 && g.members[0] === botId);
+			if (existing) return existing;
+			const g: Group = {
+				id: newId(),
+				kind: "direct",
+				name: bot.name,
+				topic: bot.intro,
+				members: [botId],
+				mode: "host",
+				access: "readonly",
+				maxHops: DEFAULT_MAX_HOPS,
+				sessions: {},
+				cursor: {},
+				createdAt: now(),
+				updatedAt: now(),
+			};
+			mkdirSync(roomDir(g.id), { recursive: true });
+			await groupStore.update((c) => (c.list.some((x) => x.kind === "direct" && x.members[0] === botId) ? c : { list: [g, ...c.list] }));
+			return (await groupStore.read()).list.find((x) => x.kind === "direct" && x.members[0] === botId) as Group;
 		},
 		async groups() {
 			return (await groupStore.read()).list;

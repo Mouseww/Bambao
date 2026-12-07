@@ -1,5 +1,7 @@
 import type { AgentRunOptions, AgentRunResult } from "@bambao/plugin-sdk";
 import { CHIME_RELEVANCE, DEFAULT_CONCURRENCY, MAX_CONCURRENCY, type ActiveTurn, type Bot, type Group, type GroupMessage, type RunningState } from "./types.ts";
+import { changedFiles, MAX_LISTED } from "./files.ts";
+import { cursorOf, followUpTarget, scopeOf, sessionOf, withBookkeeping } from "./threads.ts";
 import { cleanReply, extendQueue, extractSummary, eagerMembers, groupSection, handoffs, isPass, memberMentions, parseRelevance, planRound, relevancePrompt, turnPrompt } from "./turns.ts";
 
 /** Draft updates reach clients at most this often. */
@@ -11,8 +13,11 @@ export const NETWORK_TOOLS = ["web_search", "web_fetch", "browser_navigate", "br
 /** Tools a group lets its bots use beyond its access level. */
 export const PROJECT_TOOLS = ["project_list", "project_read", "project_task"];
 
-export function allowedTools(group: Pick<Group, "network" | "mcp" | "projects">): string[] {
-	return [...(group.network === false ? [] : NETWORK_TOOLS), ...(group.mcp ? ["mcp__*"] : []), ...(group.projects?.length ? PROJECT_TOOLS : [])];
+/** Tools for working together: tasks and proposing members. They only touch the group's own records, so even a read-only group has them. */
+export const COLLAB_TOOLS = ["task_list", "task_create", "task_update", "member_propose"];
+
+export function allowedTools(group: Pick<Group, "network" | "mcp" | "projects" | "kind">): string[] {
+	return [...(group.network === false ? [] : NETWORK_TOOLS), ...(group.mcp ? ["mcp__*"] : []), ...(group.projects?.length ? PROJECT_TOOLS : []), ...(group.kind === "direct" ? [] : COLLAB_TOOLS)];
 }
 
 /** One bot turn may take this long before it is stopped. */
@@ -32,6 +37,8 @@ export interface RoomDeps {
 	rate?(options: AgentRunOptions): Promise<AgentRunResult>;
 	sessionExists(sessionId: string): Promise<boolean>;
 	roomDir(id: string): string;
+	/** The files in a group's folder right now (path -> fingerprint); without it, changed files are not reported. */
+	snapshot?(id: string): Promise<Record<string, string>>;
 	/** A bot session now belongs to a group (before its run asks for context). */
 	register(sessionId: string, groupId: string, botId: string): void;
 	changed(): void;
@@ -39,9 +46,22 @@ export interface RoomDeps {
 	now(): number;
 }
 
+export interface SendOptions {
+	/** Reply inside the thread of this root message (a seq; must be a root). */
+	threadRoot?: number;
+	/** Post for the people only: nobody is woken, not even by an @. */
+	peopleOnly?: boolean;
+	/** The message is the card of this task. */
+	taskId?: string;
+	/** Members to wake whatever the text says (a task's assignee). */
+	wake?: string[];
+}
+
 export interface Rooms {
 	/** Post the user's message; the bots answer in the background. */
-	send(groupId: string, text: string): Promise<GroupMessage>;
+	send(groupId: string, text: string, opts?: SendOptions): Promise<GroupMessage>;
+	/** A member posts a message (a task card, a hand-off) that wakes `wake`; the round runs after the current one. */
+	assign(groupId: string, botId: string, text: string, opts: { wake?: string[]; taskId?: string }): Promise<GroupMessage>;
 	/** Stop the current turn and drop every round still waiting. */
 	stop(groupId: string): boolean;
 	running(groupId: string): RunningState | null;
@@ -52,6 +72,8 @@ export interface Rooms {
 
 interface Live {
 	ctrl: AbortController;
+	/** The thread this round runs in; undefined for the main stream. */
+	threadRoot?: number;
 	/** Turns in progress, in start order. */
 	active: ActiveTurn[];
 	queue: string[];
@@ -66,7 +88,7 @@ export function concurrencyOf(group: Pick<Group, "concurrency">): number {
 function stateOf(l: Live): RunningState | null {
 	const first = l.active[0];
 	if (!first) return null;
-	return { botId: first.botId, startedAt: first.startedAt, ...(first.draft ? { draft: first.draft } : {}), queue: l.queue, active: l.active.map((a) => ({ ...a })) };
+	return { botId: first.botId, startedAt: first.startedAt, ...(l.threadRoot !== undefined ? { threadRoot: l.threadRoot } : {}), ...(first.draft ? { draft: first.draft } : {}), queue: l.queue, active: l.active.map((a) => ({ ...a })) };
 }
 
 export function createRooms(deps: RoomDeps): Rooms {
@@ -110,17 +132,19 @@ export function createRooms(deps: RoomDeps): Rooms {
 	};
 
 	/** One bot's turn. Returns its reply text when it said something, else null. */
-	const turn = async (groupId: string, bot: Bot, calledBy: string | undefined, signal: AbortSignal, wrapUp?: string[], out: { pass?: boolean } = {}): Promise<string | null> => {
+	const turn = async (groupId: string, bot: Bot, calledBy: string | undefined, signal: AbortSignal, wrapUp?: string[], out: { pass?: boolean } = {}, root?: number, solo?: { atStart: boolean; stillAlone: () => boolean }): Promise<string | null> => {
 		const group = await deps.group(groupId);
 		if (!group) return null;
-		const all = await deps.messages(groupId);
-		const saved = group.sessions[bot.id];
+		/** Everything this turn writes lands in the thread it was called in. */
+		const put = (m: Omit<GroupMessage, "id" | "seq" | "at">) => deps.append(groupId, root === undefined ? m : { ...m, threadRoot: root });
+		const all = scopeOf(await deps.messages(groupId), root);
+		const saved = sessionOf(group, root, bot.id);
 		const alive = saved ? await deps.sessionExists(saved) : false;
 		// A session that is gone (deleted by hand) starts over with the recent history instead of only the new part.
-		const fresh = alive ? all.filter((m) => m.seq > (group.cursor[bot.id] ?? 0)) : all;
+		const fresh = alive ? all.filter((m) => m.seq > cursorOf(group, root, bot.id)) : all;
 		const lastSeq = all[all.length - 1]?.seq ?? 0;
 		const bots = await deps.bots();
-		const base0 = turnPrompt({ group, bot, fresh, bots, calledBy, wrapUp, relevance: group.relevance?.[bot.id], rebuilt: !alive, total: all.length });
+		const base0 = turnPrompt({ group, bot, fresh, bots, calledBy, wrapUp, relevance: group.relevance?.[bot.id], rebuilt: !alive, total: all.length, ...(root !== undefined ? { thread: root } : {}) });
 		const runtime = bot.runtime ?? "pi";
 		// PI sessions get the persona through the context provider; other agents get it in the first prompt.
 		const prompt = runtime !== "pi" && !alive ? `${groupSection({ group, bot, bots, roomDir: deps.roomDir(groupId), modeBody: bot.modeId ? await deps.modeBody?.(bot.modeId) : undefined })}
@@ -129,6 +153,8 @@ export function createRooms(deps: RoomDeps): Rooms {
 
 ${base0}` : base0;
 
+		// What the bot changed in the folder, when nobody else was working at the same time (otherwise it cannot be told apart).
+		const before = solo?.atStart && deps.snapshot ? await deps.snapshot(groupId).catch(() => undefined) : undefined;
 		let draft = "";
 		let tool: string | undefined;
 		let lastPush = 0;
@@ -146,7 +172,7 @@ ${base0}` : base0;
 			result = await deps.run({
 				cwd: deps.roomDir(groupId),
 				prompt,
-				name: `${group.name} · ${bot.name}`,
+				name: `${group.name} · ${bot.name}${root !== undefined ? ` · #${root}` : ""}`,
 				access: group.access,
 				allowTools: allowedTools(group),
 				...(alive && saved ? { sessionId: saved } : {}),
@@ -166,7 +192,7 @@ ${base0}` : base0;
 			// Typically the bot's session is busy because the user opened it and is talking to it directly.
 			const reason = err instanceof Error ? err.message : String(err);
 			deps.log(`group ${groupId}: ${bot.name} could not run: ${reason}`);
-			await deps.append(groupId, { from: { kind: "system" }, text: `${bot.name} 没能发言：${reason}`, status: "error" });
+			await put({ from: { kind: "system" }, text: `${bot.name} 没能发言：${reason}`, status: "error" });
 			return null;
 		}
 
@@ -174,26 +200,22 @@ ${base0}` : base0;
 		if (!(await deps.group(groupId))) return null;
 		// Bookkeeping must not cost the reply: if the group file cannot be written right now, the turn still goes on.
 		await deps
-			.updateGroup(groupId, (g) => ({
-				...g,
-				sessions: { ...g.sessions, [bot.id]: result.sessionId },
-				cursor: { ...g.cursor, [bot.id]: lastSeq },
-			}))
+			.updateGroup(groupId, (g) => withBookkeeping(g, root, bot.id, result.sessionId, lastSeq))
 			.catch((err) => deps.log(`group ${groupId}: could not save ${bot.name}'s session: ${err instanceof Error ? err.message : String(err)}`));
 
 		const text = cleanReply(result.text || draft, bot.name);
 		const base = { from: { kind: "bot" as const, botId: bot.id }, sessionId: result.sessionId };
 		if (result.status === "aborted") {
-			if (text && !isPass(text)) await deps.append(groupId, { ...base, text, status: "aborted" });
+			if (text && !isPass(text)) await put({ ...base, text, status: "aborted" });
 			return null;
 		}
 		if (result.status === "error") {
-			await deps.append(groupId, { ...base, text: text || `出错了：${result.error ?? "未知错误"}`, status: "error" });
+			await put({ ...base, text: text || `出错了：${result.error ?? "未知错误"}`, status: "error" });
 			return null;
 		}
 		if (result.blocked?.length) {
 			const tools = [...new Set(result.blocked.map((b) => b.tool))].join("、");
-			await deps.append(groupId, { from: { kind: "system" }, text: `${bot.name} 有 ${result.blocked.length} 个操作因为群权限不够被拒绝（${tools}）。需要的话在群设置里把权限改成「可改文件」。` });
+			await put({ from: { kind: "system" }, text: `${bot.name} 有 ${result.blocked.length} 个操作因为群权限不够被拒绝（${tools}）。需要的话在群设置里把权限改成「可改文件」。` });
 		}
 		if (isPass(text)) {
 			out.pass = true;
@@ -201,23 +223,30 @@ ${base0}` : base0;
 		}
 		const mentions = handoffs(text, bot.id, group, bots);
 		const split = extractSummary(text);
-		await deps.append(groupId, { ...base, text: split.text, ...(split.summary ? { summary: split.summary } : {}), ...(mentions.length ? { mentions } : {}) });
+		const files = before && solo?.stillAlone() && deps.snapshot ? changedFiles(before, await deps.snapshot(groupId).catch(() => before)).slice(0, MAX_LISTED) : [];
+		await put({ ...base, text: split.text, ...(split.summary ? { summary: split.summary } : {}), ...(mentions.length ? { mentions } : {}), ...(files.length ? { files } : {}) });
 		return split.text;
 	};
 
 	const round = async (groupId: string, message: GroupMessage, gen: number): Promise<void> => {
 		if ((generation.get(groupId) ?? 0) !== gen) return;
 		const ctrl = new AbortController();
-		const l: Live = { ctrl, active: [], queue: [] };
+		const root = message.threadRoot;
+		const l: Live = { ctrl, active: [], queue: [], ...(root !== undefined ? { threadRoot: root } : {}) };
 		live.set(groupId, l);
+		const put = (m: Omit<GroupMessage, "id" | "seq" | "at">) => deps.append(groupId, root === undefined ? m : { ...m, threadRoot: root });
+		/** Rating only matters when members compete for the floor; private chats, @-only groups and threads skip it. */
+		const rated = (g: Group | undefined) => Boolean(g) && root === undefined && g?.kind !== "direct" && g?.mode !== "mention";
 		try {
 			// First message of a conversation: the host sizes everyone up before anyone speaks.
-			if (!(await deps.group(groupId))?.relevance) await rate(groupId, ctrl.signal);
+			const first = await deps.group(groupId);
+			if (rated(first) && !first?.relevance) await rate(groupId, ctrl.signal);
 			const group = await deps.group(groupId);
 			if (!group || ctrl.signal.aborted) return;
 			const bots = await deps.bots();
-			let queue = planRound(group, message.text, bots);
-			const calledBy = new Map<string, string>((message.mentions ?? []).map((id) => [id, "用户"]));
+			let queue = planRound(group, message.text, bots, message.mentions);
+			const asker = message.from.kind === "bot" ? (bots.find((b) => b.id === (message.from as { botId: string }).botId)?.name ?? "成员") : "用户";
+			const calledBy = new Map<string, string>((message.mentions ?? []).map((id) => [id, asker]));
 			const userPicked = (message.mentions ?? []).length > 0;
 			let hops = 0;
 			let capped = false;
@@ -228,9 +257,10 @@ ${base0}` : base0;
 			/** Round table, event-driven: whoever wants to speak given what they have not yet seen (replaces the queue). */
 			const refill = async (current: Group): Promise<void> => {
 				if (current.mode !== "all") return;
-				const msgs = await deps.messages(groupId);
+				const msgs = scopeOf(await deps.messages(groupId), root);
 				lastSeq = msgs[msgs.length - 1]?.seq ?? lastSeq;
-				const picks = eagerMembers({ group: current, messages: msgs, bots: await deps.bots(), roundSeq: message.seq, seen, spoken, busy: l.active.map((a) => a.botId) });
+				const scopedGroup = root === undefined ? current : { ...current, cursor: Object.fromEntries(current.members.map((id) => [id, cursorOf(current, root, id)])) };
+				const picks = eagerMembers({ group: scopedGroup, messages: msgs, bots: await deps.bots(), roundSeq: message.seq, seen, spoken, busy: l.active.map((a) => a.botId) });
 				for (const p of picks) if (p.calledBy) calledBy.set(p.id, p.calledBy);
 				queue = picks.map((p) => p.id);
 			};
@@ -243,7 +273,7 @@ ${base0}` : base0;
 			const running = new Set<Promise<void>>();
 
 			const launch = (bot: Bot, current: Group): void => {
-				const entry: ActiveTurn = { botId: bot.id, startedAt: deps.now() };
+				const entry: ActiveTurn = { botId: bot.id, startedAt: deps.now(), ...(root !== undefined ? { threadRoot: root } : {}) };
 				l.active.push(entry);
 				l.queue = queue;
 				deps.changed();
@@ -255,7 +285,7 @@ ${base0}` : base0;
 					let reply: string | null = null;
 					const out: { pass?: boolean } = {};
 					try {
-						reply = await turn(groupId, bot, calledBy.get(bot.id), ctrl.signal, wrapUp, out);
+						reply = await turn(groupId, bot, calledBy.get(bot.id), ctrl.signal, wrapUp, out, root, { atStart: l.active.length === 1, stillAlone: () => l.active.length <= 1 });
 					} catch (err) {
 						deps.log(`group ${groupId}: ${bot.name} failed: ${err instanceof Error ? err.message : String(err)}`);
 					}
@@ -294,7 +324,7 @@ ${base0}` : base0;
 				await refill(current);
 				while (queue.length && running.size < limit && !ctrl.signal.aborted) {
 					if (hops >= current.maxHops) {
-						if (!capped) await deps.append(groupId, { from: { kind: "system" }, text: `这一轮已经发言 ${hops} 次，先停在这里。想继续就再发一条消息。` });
+						if (!capped) await put({ from: { kind: "system" }, text: `这一轮已经发言 ${hops} 次，先停在这里。想继续就再发一条消息。` });
 						capped = true;
 						queue = [];
 						break;
@@ -326,7 +356,7 @@ ${base0}` : base0;
 			}
 			await Promise.allSettled(running);
 			// After every round the host rates again, since the talk may have moved on.
-			if (!ctrl.signal.aborted) await rate(groupId, ctrl.signal);
+			if (!ctrl.signal.aborted && rated(await deps.group(groupId))) await rate(groupId, ctrl.signal);
 		} catch (err) {
 			deps.log(`group ${groupId}: round failed: ${err instanceof Error ? err.message : String(err)}`);
 		} finally {
@@ -343,22 +373,54 @@ ${base0}` : base0;
 		return true;
 	};
 
+	/** Queue a round for a message already saved; rounds of one group run one after another. */
+	const schedule = (groupId: string, message: GroupMessage): void => {
+		const gen = generation.get(groupId) ?? 0;
+		const next = (chains.get(groupId) ?? Promise.resolve()).then(() => round(groupId, message, gen));
+		chains.set(groupId, next);
+		void next.finally(() => {
+			if (chains.get(groupId) === next) chains.delete(groupId);
+		});
+		deps.changed();
+	};
+
 	return {
-		async send(groupId, text) {
+		async send(groupId, text, opts = {}) {
 			const group = await deps.group(groupId);
 			if (!group) throw new Error("no such group");
 			const bots = await deps.bots();
 			const members = group.members.filter((id) => bots.some((b) => b.id === id));
 			const found = memberMentions(text, members, bots);
-			const mentions = found === "all" ? members : found;
-			const message = await deps.append(groupId, { from: { kind: "user" }, text, ...(mentions.length ? { mentions } : {}) });
-			const gen = generation.get(groupId) ?? 0;
-			const next = (chains.get(groupId) ?? Promise.resolve()).then(() => round(groupId, message, gen));
-			chains.set(groupId, next);
-			void next.finally(() => {
-				if (chains.get(groupId) === next) chains.delete(groupId);
+			let mentions = found === "all" ? members : found;
+			const root = opts.threadRoot;
+			if (group.kind === "direct") mentions = members.slice(0, 1);
+			// In a thread a reply without an @ carries on with the member who spoke last.
+			else if (!mentions.length && root !== undefined) {
+				const target = followUpTarget(scopeOf(await deps.messages(groupId), root), members);
+				if (target) mentions = [target];
+			}
+			if (opts.wake?.length) mentions = [...new Set([...mentions, ...opts.wake.filter((id) => members.includes(id))])];
+			const message = await deps.append(groupId, {
+				from: { kind: "user" },
+				text,
+				...(mentions.length ? { mentions } : {}),
+				...(root !== undefined ? { threadRoot: root } : {}),
+				...(opts.taskId ? { taskId: opts.taskId } : {}),
 			});
-			deps.changed();
+			if (opts.peopleOnly) {
+				deps.changed();
+				return message;
+			}
+			schedule(groupId, message);
+			return message;
+		},
+		async assign(groupId, botId, text, opts) {
+			const group = await deps.group(groupId);
+			if (!group) throw new Error("no such group");
+			const wake = (opts.wake ?? []).filter((id) => id !== botId && group.members.includes(id));
+			const message = await deps.append(groupId, { from: { kind: "bot", botId }, text, ...(wake.length ? { mentions: wake } : {}), ...(opts.taskId ? { taskId: opts.taskId } : {}) });
+			if (wake.length) schedule(groupId, message);
+			else deps.changed();
 			return message;
 		},
 		stop,

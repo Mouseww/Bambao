@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>群组改版 mockup v2（参考 Rowboat，沿用 Bambao 对话语言）</title>
+<style>
+/* Tokens copied from apps/web/src/styles.css so this matches the running app. */
+:root{
+ --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+ --mono:"SF Mono","JetBrains Mono Variable",ui-monospace,Consolas,monospace;
+ --xs:12px;--sm:13px;--base:14px;--lg:16px;--xl:26px;
+ --hair:255 255 255;--hair-a:.08;
+ --ink-950:#1b1b1d;--ink-900:#212124;--ink-850:#252528;--ink-800:#2e2e32;--ink-700:#3c3c41;--ink-600:#56565d;--ink-500:#74747c;--ink-400:#a6a6ae;--ink-300:#c3c3ca;--ink-200:#dedee3;--ink-100:#f3f3f5;--pop:#2a2a2d;
+ --ember-600:#e0420f;--ember-500:#ff5a1f;--ember-400:#ff7a2f;--ember-300:#ffa055;--moss:#9bc77a;--rose:#f0767a;--amber:#e3a008;
+ --tile-l:72%;--tile-bg:.17;--tile-ring:.26;
+}
+[data-theme=light]{
+ --hair:0 0 0;
+ --ink-950:#fff;--ink-900:#f7f7f8;--ink-850:#f4f4f5;--ink-800:#ececef;--ink-700:#dcdce0;--ink-600:#c2c2c8;--ink-500:#8e8e93;--ink-400:#5d5d63;--ink-300:#46464b;--ink-200:#2a2a2e;--ink-100:#0d0d0f;--pop:#fff;
+ --moss:#3f8a2b;--rose:#d23a42;--amber:#b45309;--ember-300:#c2410c;
+ --tile-l:36%;--tile-bg:.13;--tile-ring:.22;
+}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:var(--base)/1.6 var(--font);color:var(--ink-100);background:#0d0d0e;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+[data-theme=light] body{background:#e4e4e8}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+code{font:var(--xs) var(--mono)}
+.hl{border-color:rgb(var(--hair)/var(--hair-a))}
+/* mockup chrome */
+.mk{display:flex;align-items:center;gap:8px;padding:10px 16px;font-size:13px;color:#c9c9cf;background:#0d0d0e;border-bottom:1px solid #222;flex-wrap:wrap}
+[data-theme=light] .mk{background:#e4e4e8;color:#333;border-color:#d0d0d6}
+.mk .tabs{display:flex;gap:2px;background:rgba(127,127,127,.14);padding:2px;border-radius:8px;flex-wrap:wrap}
+.mk .tabs button{padding:4px 10px;border-radius:6px;font-size:13px}
+.mk .tabs button[aria-pressed=true]{background:rgba(127,127,127,.3)}
+.mk .sp{flex:1}
+.note{padding:10px 16px;font-size:13px;color:#a3a3ab;background:#101012;border-bottom:1px solid #222;line-height:1.6}
+[data-theme=light] .note{background:#efeff2;color:#555;border-color:#d0d0d6}
+.note b{color:#ff7a2f}[data-theme=light] .note b{color:#c2410c}
+.stage{flex:1;min-height:0;display:flex;justify-content:center;padding:16px}
+.win{width:min(1320px,100%);height:100%;min-height:660px;background:var(--ink-950);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.5),0 0 0 1px rgb(var(--hair)/.12);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.titlebar{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;font-size:var(--sm);color:var(--ink-400);border-bottom:1px solid rgb(var(--hair)/var(--hair-a))}
+.titlebar b{color:var(--ink-100);font-weight:600}.titlebar .fl{color:var(--ember-500);display:flex}
+.body{flex:1;min-height:0;display:flex;position:relative}
+
+/* ---------- Avatar tile: monogram, tone on tone, runtime badge ---------- */
+.tile{--h:30;width:var(--s,32px);height:var(--s,32px);flex:none;position:relative;display:grid;place-items:center;border-radius:30%;
+ font-weight:600;font-size:calc(var(--s,32px)*.44);line-height:1;letter-spacing:-.02em;
+ color:hsl(var(--h) 72% var(--tile-l));
+ background:linear-gradient(160deg,hsl(var(--h) 60% 55%/calc(var(--tile-bg) + .06)),hsl(var(--h) 55% 45%/var(--tile-bg)));
+ box-shadow:inset 0 0 0 1px hsl(var(--h) 60% 62%/var(--tile-ring)),inset 0 1px 0 rgb(255 255 255/.06)}
+.tile.xs{--s:18px}.tile.sm{--s:22px}.tile.md{--s:28px}.tile.lg{--s:32px}.tile.xl{--s:44px}
+.tile .rt{position:absolute;right:-3px;bottom:-3px;width:calc(var(--s,32px)*.46);min-width:12px;height:calc(var(--s,32px)*.46);min-height:12px;border-radius:50%;background:var(--ink-950);display:grid;place-items:center;color:var(--ink-300);box-shadow:0 0 0 1px rgb(var(--hair)/.14)}
+.tile .rt svg{width:62%;height:62%;stroke-width:2}
+.tile.xs .rt,.tile.sm .rt{display:none}
+.tile.live::after{content:"";position:absolute;inset:-3px;border-radius:36%;border:1.5px solid var(--ember-500);opacity:.7;animation:ring 1.8s ease-out infinite}
+@keyframes ring{0%{transform:scale(.92);opacity:.8}100%{transform:scale(1.18);opacity:0}}
+.faces{display:flex}.faces .tile{margin-left:-7px;box-shadow:0 0 0 2px var(--ink-950),inset 0 0 0 1px hsl(var(--h) 60% 62%/var(--tile-ring))}.faces .tile:first-child{margin-left:0}
+.faces .rt{display:none}
+
+/* ---------- Sidebar (matches Sidebar.tsx rhythm) ---------- */
+.rail{width:288px;flex:none;background:var(--ink-950);border-right:1px solid rgb(var(--hair)/var(--hair-a));display:flex;flex-direction:column;min-height:0}
+.newbtn{margin:12px;display:flex;align-items:center;justify-content:center;gap:6px;height:34px;border-radius:10px;background:var(--ink-100);color:var(--ink-950);font-weight:600;font-size:var(--sm)}
+.rail .sc{flex:1;min-height:0;overflow:auto;padding:0 8px 8px}
+.sec{display:flex;align-items:center;justify-content:space-between;padding:14px 8px 4px;font:500 var(--xs) var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500)}
+.sec button{color:var(--ink-500);display:flex;padding:2px;border-radius:5px}.sec button:hover{color:var(--ink-100);background:var(--ink-800)}
+.row{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:8px;font-size:var(--sm);color:var(--ink-300);position:relative;width:100%;text-align:left;min-height:34px}
+.row:hover{background:rgb(var(--hair)/.05)}
+.row.on{background:var(--ink-800);color:var(--ink-100)}
+.row.on::before{content:"";position:absolute;left:-8px;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--ember-500)}
+.row .sub{font-size:var(--xs);color:var(--ink-500);margin-left:auto;white-space:nowrap}
+.row .cnt{margin-left:auto;font:var(--xs) var(--mono);color:var(--ink-600)}
+.row .badge{margin-left:auto;min-width:18px;height:18px;border-radius:9px;background:rgb(255 90 31/.15);color:var(--ember-400);font-size:var(--xs);display:grid;place-items:center;padding:0 6px}
+.row .st{margin-left:auto;display:flex;align-items:center}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ember-500);animation:br 3.2s ease-in-out infinite}
+@keyframes br{50%{opacity:.4}}
+.spin{width:12px;height:12px;border-radius:50%;border:1.5px solid rgb(var(--hair)/.15);border-top-color:var(--ember-400);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.hash{width:28px;height:28px;display:grid;place-items:center;border-radius:8px;background:var(--ink-850);color:var(--ink-400);font:500 14px var(--mono);box-shadow:inset 0 0 0 1px rgb(var(--hair)/.06)}
+.row.on .hash{color:var(--ember-400)}
+.railft{border-top:1px solid rgb(var(--hair)/var(--hair-a));padding:8px}
+
+/* ---------- Main ---------- */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.head{height:52px;flex:none;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid rgb(var(--hair)/var(--hair-a))}
+.head .ti{min-width:0}.head .ti b{display:block;font-size:var(--base);font-weight:600;line-height:1.3}.head .ti span{display:block;font-size:var(--xs);color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px;line-height:1.3}
+.seg{display:flex;gap:2px;margin-left:6px}
+.seg button{padding:4px 11px;border-radius:8px;font-size:var(--sm);color:var(--ink-400);display:flex;gap:6px;align-items:center}
+.seg button:hover{background:rgb(var(--hair)/.05);color:var(--ink-200)}
+.seg button.on{background:var(--ink-800);color:var(--ink-100)}
+.seg .ph{font-size:10px;line-height:15px;padding:0 5px;border-radius:99px;border:1px dashed var(--ink-600);color:var(--ink-500)}
+.ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--ink-400)}.ic:hover{background:var(--ink-800);color:var(--ink-100)}
+.cols{flex:1;min-height:0;display:flex}
+.feed{flex:1;min-width:0;display:flex;flex-direction:column}
+.scroll{flex:1;min-height:0;overflow:auto;padding:20px 16px}
+.col{max-width:768px;margin:0 auto;display:flex;flex-direction:column;gap:4px}
+
+/* messages */
+.me{display:flex;justify-content:flex-end;margin:12px 0 8px}
+.me .bub{max-width:85%;border-radius:18px;border-bottom-right-radius:6px;background:var(--ink-800);padding:10px 16px;font-size:var(--base);line-height:1.6;color:var(--ink-100)}
+.bot{display:flex;gap:12px;padding-top:12px}
+.bot.cont{padding-top:2px}
+.bot .gut{width:32px;flex:none}
+.bot .b{min-width:0;flex:1}
+.bot .nm{display:flex;align-items:center;gap:8px;line-height:20px;height:20px;margin-bottom:2px}
+.bot .nm b{font-size:var(--sm);font-weight:600;color:var(--ink-100)}
+.bot .nm .rtn{font:var(--xs) var(--mono);color:var(--ink-500)}
+.bot .nm time{font-size:var(--xs);color:var(--ink-500)}
+.bot .nm .go{margin-left:auto;font-size:var(--xs);color:var(--ink-500);display:flex;align-items:center;gap:2px}
+.bot .nm .go:hover{color:var(--ink-200)}
+.bot p{margin:0 0 6px;font-size:var(--base);color:var(--ink-100)}
+.at{color:var(--ember-300);background:rgb(255 90 31/.12);border-radius:5px;padding:0 5px;font-weight:500;white-space:nowrap}
+.at.you{color:var(--ink-100);background:rgb(var(--hair)/.1)}
+.sum{margin:0 0 4px;font-size:var(--base);color:var(--ink-100)}
+.more{display:inline-flex;align-items:center;gap:4px;font-size:var(--xs);color:var(--ink-500);margin-top:2px}.more:hover{color:var(--ink-200)}
+/* process (Bambao's step list) */
+.steps{border:1px solid rgb(var(--hair)/var(--hair-a));border-radius:12px;overflow:hidden;margin:4px 0 8px;max-width:560px}
+.steps .s{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:var(--sm);color:var(--ink-400);border-top:1px solid rgb(var(--hair)/.05)}
+.steps .s:first-child{border-top:0}
+.steps .s svg{width:14px;height:14px;color:var(--ink-500)}
+.steps .s.run{color:var(--ink-200)}.steps .s.run svg{color:var(--ember-400)}
+.steps .s em{font-style:normal;margin-left:auto;color:var(--ink-600);font:var(--xs) var(--mono)}
+.proc{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 10px 0 8px;border-radius:8px;border:1px solid rgb(var(--hair)/var(--hair-a));font-size:var(--xs);color:var(--ink-400);margin:2px 0 6px}
+.proc:hover{background:rgb(var(--hair)/.04);color:var(--ink-200)}
+/* files changed */
+.files{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 6px}
+.fchip{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:1px solid var(--ink-700);background:var(--ink-900);font-size:var(--xs);color:var(--ink-200);max-width:240px}
+.fchip svg{width:16px;height:16px;color:var(--ember-300)}
+.fchip small{color:var(--ink-500);font-size:var(--xs)}
+.fhead{font-size:var(--xs);color:var(--ink-500);margin:4px 0 4px}
+/* divider / system */
+.div{display:flex;align-items:center;gap:10px;margin:14px 0 6px;font-size:var(--xs);color:var(--ink-500)}
+.div::before,.div::after{content:"";height:1px;flex:1;background:var(--ink-800)}
+.div svg{width:12px;height:12px}
+/* working row */
+.work{display:flex;align-items:center;gap:12px;padding-top:12px}
+.work .t{display:flex;align-items:center;gap:8px;font-size:var(--sm);color:var(--ink-400)}
+.work .t b{color:var(--ink-200);font-weight:500}
+.work .q{margin-left:auto;font-size:var(--xs);color:var(--ink-500)}
+/* thread chip */
+.chip{display:inline-flex;align-items:center;gap:7px;margin-top:4px;height:26px;padding:0 10px 0 6px;border-radius:8px;font-size:var(--xs);color:var(--ember-300);border:1px solid transparent}
+.chip:hover,.chip.on{background:rgb(255 90 31/.1);border-color:rgb(255 90 31/.18)}
+.chip em{font-style:normal;color:var(--ink-500)}
+.chip .faces .tile{--s:16px;margin-left:-5px}
+/* cards */
+.card{border:1px solid rgb(var(--hair)/.12);background:var(--ink-900);border-radius:14px;padding:14px 16px;margin:6px 0 8px;max-width:560px}
+.card h4{margin:0;font-size:var(--base);font-weight:600;display:flex;align-items:center;gap:8px;line-height:1.4}
+.card .kv{display:grid;grid-template-columns:64px 1fr;gap:6px 12px;margin-top:10px;font-size:var(--sm);color:var(--ink-300);align-items:center}
+.card .kv>span:nth-child(odd){color:var(--ink-500);font-size:var(--xs)}
+.card .btns{display:flex;gap:8px;margin-top:14px}
+.btn{height:30px;padding:0 14px;border-radius:8px;font-size:var(--sm);border:1px solid var(--ink-700);color:var(--ink-200)}.btn:hover{background:var(--ink-800)}
+.btn.pri{background:var(--ink-100);color:var(--ink-950);border-color:transparent;font-weight:600}.btn.pri:hover{opacity:.85;background:var(--ink-100)}
+.btn.sm{height:26px;padding:0 10px;font-size:var(--xs)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:99px;font-size:var(--xs);color:var(--ink-300);background:var(--ink-800)}
+.st2{display:inline-flex;align-items:center;gap:6px;font-size:var(--xs);padding:0 8px;height:20px;border-radius:99px;white-space:nowrap;background:var(--ink-800);color:var(--ink-300)}
+.st2::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.st2.run{color:var(--ember-400);background:rgb(255 90 31/.12)}.st2.ask{color:var(--amber);background:rgb(227 160 8/.14)}.st2.ok{color:var(--moss);background:rgb(155 199 122/.12)}.st2.idle{color:var(--ink-400)}
+/* composer = Composer in GroupChat.tsx */
+.dock{padding:0 16px 16px;position:relative}
+.dock .in{max-width:768px;margin:0 auto;position:relative}
+.comp{display:flex;align-items:flex-end;gap:8px;border-radius:16px;border:1px solid rgb(var(--hair)/var(--hair-a));background:color-mix(in srgb,var(--ink-900) 85%,transparent);padding:10px}
+.comp .ph2{flex:1;color:var(--ink-500);font-size:var(--lg);padding:6px 6px;min-height:36px;line-height:1.5}
+.comp .ph2 .cur{display:inline-block;width:1px;height:18px;background:var(--ember-400);vertical-align:text-bottom;margin-left:1px}
+.comp .go{width:36px;height:36px;border-radius:50%;background:var(--ember-500);color:#fff;display:grid;place-items:center;flex:none}
+.comp .go.off{opacity:.3}
+.cbar{display:flex;gap:6px;align-items:center;margin:8px 4px 0;font-size:var(--xs);color:var(--ink-500)}
+.sheen{box-shadow:0 1px 2px rgb(0 0 0/.2),0 12px 40px rgb(0 0 0/.35)}
+[data-theme=light] .sheen{box-shadow:0 1px 2px rgb(0 0 0/.04),0 12px 40px rgb(0 0 0/.1)}
+.menu{position:absolute;bottom:calc(100% + 6px);left:0;width:300px;border-radius:12px;border:1px solid var(--ink-700);background:var(--pop);padding:4px}
+.menu .mi{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;font-size:var(--sm);color:var(--ink-300)}
+.menu .mi.on{background:var(--ink-800);color:var(--ink-100)}
+.menu .mi small{font-size:var(--xs);color:var(--ink-500);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* pane */
+.pane{width:400px;flex:none;border-left:1px solid rgb(var(--hair)/var(--hair-a));display:flex;flex-direction:column}
+.pane .ph3{height:52px;display:flex;align-items:center;gap:10px;padding:0 14px 0 16px;border-bottom:1px solid rgb(var(--hair)/var(--hair-a));font-size:var(--base);font-weight:600}
+.pane .ph3 span{font-weight:400;font-size:var(--xs);color:var(--ink-500);max-width:170px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* tables */
+.page{padding:20px 24px;overflow:auto;flex:1}.page .in{max-width:880px;margin:0 auto}
+.tbl{width:100%;border-collapse:collapse;font-size:var(--sm)}
+.tbl th{font:500 var(--xs) var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--ink-500);text-align:left;padding:8px 10px;border-bottom:1px solid rgb(var(--hair)/var(--hair-a))}
+.tbl td{padding:11px 10px;border-bottom:1px solid rgb(var(--hair)/.05);vertical-align:middle;color:var(--ink-200)}
+.tbl tr:hover td{background:rgb(var(--hair)/.03)}
+.who{display:flex;align-items:center;gap:8px;color:var(--ink-300)}
+.chips{display:flex;gap:6px;margin-bottom:14px;align-items:center}
+.fc{height:26px;padding:0 11px;border-radius:99px;border:1px solid var(--ink-700);font-size:var(--xs);color:var(--ink-400);display:flex;align-items:center}.fc.on{background:var(--ink-800);color:var(--ink-100);border-color:transparent}
+.file{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:8px;font-size:var(--sm);color:var(--ink-200)}.file:hover{background:rgb(var(--hair)/.05)}.file svg{color:var(--ink-500)}.file small{margin-left:auto;color:var(--ink-500);font-size:var(--xs);display:flex;align-items:center;gap:6px}
+.readme{border:1px solid rgb(var(--hair)/.12);border-radius:14px;padding:18px 22px;margin-bottom:16px;background:var(--ink-900)}
+.readme h3{margin:0 0 8px;font-size:var(--lg);display:flex;gap:8px;align-items:center}.readme p,.readme li{margin:0 0 4px;font-size:var(--sm);color:var(--ink-300)}.readme ul{margin:8px 0 0;padding-left:18px}
+.dash{outline:1.5px dashed var(--ember-500);outline-offset:4px;border-radius:10px}
+.modal{position:absolute;inset:0;background:rgb(0 0 0/.45);display:grid;place-items:center;z-index:5}
+.modal>div{width:480px;background:var(--pop);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.5),0 0 0 1px rgb(var(--hair)/.12);padding:20px 22px}
+.modal h3{margin:0;font-size:var(--lg)}.modal .sub{font-size:var(--sm);color:var(--ink-400);margin-top:2px}
+.modal .fld{margin-top:14px}.modal label{font-size:var(--xs);color:var(--ink-500);display:block;margin-bottom:6px}
+.modal .inp{border:1px solid var(--ink-700);border-radius:10px;padding:8px 12px;font-size:var(--sm);background:var(--ink-950)}
+.opt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.opt button{border:1px solid var(--ink-700);border-radius:12px;padding:10px 12px;text-align:left;font-size:var(--xs);color:var(--ink-400);line-height:1.5}
+.opt button b{display:block;color:var(--ink-100);font-size:var(--sm);margin-bottom:2px}
+.opt button.on{border-color:rgb(255 90 31/.55);background:rgb(255 90 31/.08)}
+.pick{display:flex;gap:6px;flex-wrap:wrap}.pick .pk{display:flex;align-items:center;gap:7px;padding:3px 10px 3px 4px;border-radius:99px;border:1px solid var(--ink-700);font-size:var(--sm);color:var(--ink-300)}.pick .pk.on{border-color:rgb(255 90 31/.55);background:rgb(255 90 31/.08);color:var(--ink-100)}
+/* spec sheet */
+.spec{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.spec h5{margin:0 0 10px;font:500 var(--xs) var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500)}
+.spec .box{border:1px solid rgb(var(--hair)/var(--hair-a));border-radius:14px;padding:16px;background:var(--ink-900)}
+.pal{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.pal div{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:var(--xs);color:var(--ink-500)}
+.sizes{display:flex;align-items:flex-end;gap:18px}.sizes div{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:var(--xs);color:var(--ink-500)}
+.bad{display:flex;align-items:center;gap:10px;color:var(--ink-500);font-size:var(--xs)}
+.bad .old{width:32px;height:32px;border-radius:50%;background:var(--ink-850);display:grid;place-items:center;font-size:16px}
+</style>
+</head>
+<body>
+<div class="mk"><b>群组改版 v2</b><div class="tabs" id="tabs"></div><span class="sp"></span><div class="tabs"><button id="th">明 / 暗</button></div></div>
+<div class="note" id="note"></div>
+<div class="stage"><div class="win" id="win"></div></div>
+
+<script>
+const I={
+ plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+ send:'<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+ msg:'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg>',
+ file:'<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+ folder:'<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+ gear:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+ x:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+ reply:'<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
+ list:'<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+ shield:'<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>',
+ chev:'<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+ chevd:'<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+ eye:'<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+ term:'<svg viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>',
+ search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
+ pen:'<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+ globe:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+ upload:'<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>',
+ user:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+ flame:'<svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/></svg>',
+ spark:'<svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/></svg>',
+ hex:'<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/></svg>',
+};
+const RT={pi:['PI',I.flame],cc:['Claude Code',I.spark],cx:['Codex',I.hex]};
+const B={
+ host:{n:'主持人',h:32,rt:'pi',i:'一句话：先理清再分工'},
+ writer:{n:'写手',h:168,rt:'pi',i:'出提纲和初稿'},
+ critic:{n:'评审',h:268,rt:'cc',i:'挑逻辑漏洞，不改文字'},
+ res:{n:'研究员',h:208,rt:'pi',i:'搜资料、做对比'},
+ coder:{n:'工程师',h:342,rt:'cx',i:'写代码和站点'},
+ art:{n:'插画师',h:96,rt:'pi',i:'把要点画成示意图',img:1},
+};
+const IMG="url(data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27g%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%23f6c667%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%23e0627a%27%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20fill%3D%27url%28%23g%29%27%2F%3E%3Ccircle%20cx%3D%2744%27%20cy%3D%2722%27%20r%3D%279%27%20fill%3D%27%23fff3d6%27%2F%3E%3Cpath%20d%3D%27M0%2050%2022%2028l14%2014%2010-8%2018%2018v12H0z%27%20fill%3D%27%23472a4f%27%2F%3E%3C%2Fsvg%3E)";
+const tile=(k,sz='lg',live=false)=>{const b=B[k];const im=b.img?`background:${IMG} center/cover;color:transparent;`:'';return `<span class="tile ${sz} ${live?'live':''}" style="--h:${b.h};${im}">${b.img?'':b.n[0]}<span class="rt">${RT[b.rt][1]}</span></span>`};
+const faces=(...k)=>`<div class="faces">${k.map(x=>tile(x,'md')).join('')}</div>`;
+
+function rail(active){
+ const m=(k,extra='')=>`<button class="row ${active==='dm-'+k?'on':''}" data-nav="dm">${tile(k,'md')}<span>${B[k].n}</span>${extra}</button>`;
+ const g=(t,id,extra='')=>`<button class="row ${active===id?'on':''}" data-nav="home"><span class="hash">#</span><span>${t}</span>${extra}</button>`;
+ return `<aside class="rail"><button class="newbtn" data-nav="mode">${I.plus}新建群组</button><div class="sc">
+  <div class="sec"><span>成员</span><button>${I.plus}</button></div>
+  ${m('host','<span class="st"><span class="dot"></span></span>')}${m('writer','<span class="st"><span class="spin"></span></span>')}${m('critic','<span class="badge">1</span>')}${m('res')}${m('coder')}
+  <div class="sec"><span>群组</span><button>${I.plus}</button></div>
+  ${g('新书策划','g1','<span class="st"><span class="spin"></span></span>')}${g('周报小组','g2','<span class="sub">昨天</span>')}${g('metro-agent 评审','g3','<span class="badge">2</span>')}
+  <div class="sec"><span>已归档</span><span style="font-size:12px;color:var(--ink-600)">3</span></div>
+ </div><div class="railft"><button class="row">${I.gear}<span>成员管理与预设</span></button></div></aside>`;
+}
+const comp=(ph,menu='',foot='')=>`<div class="dock"><div class="in">${menu}<div class="comp"><div class="ph2">${ph}</div><span class="go off">${I.send}</span></div><div class="cbar"><span class="pill">${I.shield} 只读</span><span class="pill">${I.globe} 网络</span><span style="margin-left:auto">Enter 发送 · @ 点名</span></div></div></div>`;
+const head=(title,sub,tab,faceHtml,go={})=>`<div class="head"><div class="ti"><b>${title}</b><span>${sub}</span></div>
+ <div class="seg">${[['msg','消息',I.msg,''],['thr','话题',I.reply,'二期'],['task','任务',I.list,'三期'],['file','文件',I.folder,'']].map(([k,t,i,p])=>`<button class="${tab===k?'on':''}" data-nav="${go[k]||''}">${i}${t}${p?`<span class="ph">${p}</span>`:''}</button>`).join('')}</div>
+ <span style="flex:1"></span>${faceHtml}<button class="ic">${I.gear}</button></div>`;
+const shell=(r,m,modal='')=>`<div class="titlebar"><span class="fl">${I.flame}</span><b>Bambao</b><span>/</span><span>群组</span></div><div class="body">${r}<div class="main">${m}</div>${modal}</div>`;
+const me=t=>`<div class="me"><div class="bub">${t}</div></div>`;
+const bot=(k,time,inner,cont=false)=>`<div class="bot ${cont?'cont':''}">${cont?'<div class="gut"></div>':tile(k,'lg')}<div class="b">${cont?'':`<div class="nm"><b>${B[k].n}</b><span class="rtn">${RT[B[k].rt][0]}</span><time>${time}</time><button class="go">过程${I.chev.replace('<svg','<svg style="width:12px;height:12px"')}</button></div>`}${inner}</div></div>`;
+const at=n=>`<span class="at">@${n}</span>`;
+const fchips=(...f)=>`<div class="files">${f.map(([n,s])=>`<div class="fchip">${I.file}<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n}</span><small>${s}</small></div>`).join('')}</div>`;
+const div=t=>`<div class="div">${t}</div>`;
+const work=(k,txt,q='')=>`<div class="work">${tile(k,'lg',true)}<div class="t"><span class="spin"></span><span><b>${B[k].n}</b> ${txt}</span></div>${q?`<span class="q">${q}</span>`:''}</div>`;
+
+const S={};
+S.spec={t:'0 头像与消息规范',note:'<b>先定规范</b>：你说头像、对话效果、消息太丑，问题在三处。<b>头像</b>：系统 emoji 套灰圆，每台机器长得不一样，换成统一的"字母方块"（柔和的色调、右下角带运行环境徽标），并允许上传图片头像。<b>消息</b>：沿用 Bambao 对话的语言（用户是右侧气泡，成员不套气泡，过程是步骤列表），再加连续发言合并、摘要优先。<b>所有色值、字号、圆角都取自 Bambao 真实令牌。</b>',
+ html:()=>shell(rail('g1'),`<div class="head"><div class="ti"><b>视觉规范</b><span>头像、消息、状态的统一写法</span></div></div><div class="page"><div class="in"><div class="spec">
+ <div><h5>头像：字母方块</h5><div class="box"><div class="pal">${Object.keys(B).map(k=>`<div>${tile(k,'xl')}${B[k].n}</div>`).join('')}</div>
+  <div style="height:16px"></div><div class="bad"><span class="old">✍️</span>现状：系统 emoji 套灰圆，各机型不一致</div></div>
+  <h5 style="margin-top:22px">尺寸</h5><div class="box"><div class="sizes"><div>${tile('writer','xl')}44 详情</div><div>${tile('writer','lg')}32 消息</div><div>${tile('writer','md')}28 侧栏</div><div>${tile('writer','sm')}22 提及</div><div>${tile('writer','xs')}18 话题</div></div></div></div>
+ <div><h5>运行环境徽标</h5><div class="box" style="display:flex;gap:26px">${['writer','critic','coder'].map(k=>`<div style="display:flex;align-items:center;gap:12px">${tile(k,'xl')}<div style="font-size:13px;color:var(--ink-300)">${B[k].n}<div style="font-size:12px;color:var(--ink-500)">${RT[B[k].rt][0]}</div></div></div>`).join('')}</div>
+  <h5 style="margin-top:22px">状态</h5><div class="box" style="display:flex;gap:26px;align-items:center"><div style="display:flex;gap:12px;align-items:center">${tile('writer','lg',true)}<span style="font-size:13px;color:var(--ink-400)">正在发言</span></div><div style="display:flex;gap:12px;align-items:center">${tile('res','lg')}<span style="font-size:13px;color:var(--ink-400)">空闲</span></div></div>
+  <h5 style="margin-top:22px">规则</h5><div class="box" style="font-size:13px;color:var(--ink-300);line-height:1.8">· 头像取名字第一个字，色调按成员固定<br>· 色相共 8 档，彼此拉开，避开品牌橙<br>· 用户不画头像，用右侧气泡（和 Bambao 对话一致）<br>· 同一成员连续发言只在第一条显示头像和名字<br>· 不再有 emoji 头像；成员可上传图片，图片填满方块（插画师就是例子），徽标与呼吸环照旧</div></div>
+ </div></div></div>`)};
+
+S.home={t:'1 群组主界面',note:'<b>一期</b>：左栏「成员 / 群组」，成员行带头像、运行状态；群组行用等宽 # 方块。消息区沿用 Bambao 对话：<b>用户右侧气泡，成员无气泡</b>；连续发言合并；<b>摘要优先</b>，点"展开全文"；文件改动一行带文件卡；状态行是头像加转圈加一句大白话。虚线框是新增部分。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','msg',faces('host','writer','critic'),{file:'files',thr:'thread',task:'tasks'})+
+ `<div class="cols"><div class="feed"><div class="scroll"><div class="col">
+  ${div('你创建了群组 · 主持人、写手、评审加入')}
+  ${me(`${at('主持人')} 我想写一本讲个人 agent 的科普书，先拉个提纲，写手出初稿，评审挑刺。`)}
+  ${bot('host','14:02',`<p>好的。${at('写手')} 请按三部分出提纲：是什么、怎么用、会往哪走，每部分 3 到 5 章。</p>`)}
+  ${bot('writer','14:04',`<div class="dash"><div class="sum">提纲写好了：三部分共 11 章，第二部分最重，建议拆成"日常"和"工作"两篇。</div><button class="more">展开全文 · 1 240 字${I.chevd.replace('<svg','<svg style="width:12px;height:12px"')}</button></div>
+   <div class="fhead">改动了 2 个文件</div>${fchips(['outline.md','+86 行'],['notes/ideas.md','+12 行'])}`)}
+  ${bot('critic','14:05',`<p>第 7 章和第 4 章重复，建议合并。${at('写手')} 请改。</p>`)}
+  ${bot('critic','',`<p>另外"agent 越多越好"这个论断需要一个反例。</p>`,true)}
+  ${work('writer','正在修改 <b>outline.md</b>','评审 排队中')}
+ </div></div>${comp('给 #新书策划 发消息，@ 点名成员')}</div></div>`)};
+
+S.mention={t:'2 @ 点名菜单',note:'<b>一期</b>：输入 @ 弹出成员菜单：方块头像 + 名字 + 一句话简介 + 运行环境。底部固定一项「所有人」。样式沿用 Bambao 的浮层（pop 底色、ink-700 描边、sheen 阴影）。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','msg',faces('host','writer','critic'),{file:'files'})+
+ `<div class="cols"><div class="feed"><div class="scroll"><div class="col">${me(`${at('主持人')} 先拉个提纲。`)}${bot('host','14:02',`<p>收到，我来安排。</p>`)}</div></div>
+ ${comp('<span style="color:var(--ink-100)">@写</span><span class="cur"></span>',`<div class="menu sheen">
+  <div class="mi on dash" style="outline-offset:-2px">${tile('writer','sm')}<span>写手</span><small>出提纲和初稿</small><span style="margin-left:auto;font:12px var(--mono);color:var(--ink-500)">PI</span></div>
+  <div class="mi">${tile('critic','sm')}<span>评审</span><small>挑逻辑漏洞，不改文字</small><span style="margin-left:auto;font:12px var(--mono);color:var(--ink-500)">CC</span></div>
+  <div style="height:1px;background:var(--ink-800);margin:4px 6px"></div>
+  <div class="mi"><span class="tile sm" style="--h:0;color:var(--ink-300);background:var(--ink-800);box-shadow:none">∗</span><span>所有人</span><small>每位成员都回应</small></div></div>`)}</div></div>`)};
+
+S.dm={t:'3 与成员私聊',note:'<b>一期</b>：点左栏的成员就是私聊。页头显示成员的完整档案（头像、运行环境、模型、一句话），不用 @，每条消息它都回。过程用 Bambao 的步骤列表，默认折叠成一行，点开才展开。',
+ html:()=>shell(rail('dm-critic'),`<div class="head">${tile('critic','lg')}<div class="ti"><b>评审</b><span>Claude Code · 挑逻辑漏洞，不改文字</span></div><div class="seg"><button class="on">${I.msg}消息</button><button>${I.folder}文件</button></div><span style="flex:1"></span><button class="ic">${I.gear}</button></div>
+ <div class="cols"><div class="feed"><div class="scroll"><div class="col">
+  ${div('这是你和评审的私聊，不用 @，每条消息它都会回')}
+  ${me('帮我看下这段论证：agent 越多越好。')}
+  ${bot('critic','昨天 21:40',`<div class="steps"><div class="s">${I.eye}<span>读了 draft.md</span><em>0.3s</em></div><div class="s">${I.search}<span>搜索 "multi-agent coordination cost"</span><em>2.1s</em></div></div>
+   <p>有两个问题：一是把"数量"当成"能力"，二是没有给出协调成本。建议加一个反例。</p>`)}
+  ${me('那把它拉进新书策划群行吗？')}
+  ${bot('critic','14:08',`<p>已经在里面了。我在群里和这里是两条各自独立的记忆，互不串。</p>`)}
+  ${work('critic','正在读 <b>outline.md</b>')}
+ </div></div>${comp('给 评审 发消息')}</div></div>`)};
+
+S.mode={t:'4 新建群：发言方式',note:'<b>一期</b>：新增「点名」作为第三种发言方式，<b>默认仍是主持人</b>。成员选择用头像胶囊，选中态用品牌橙描边（Bambao 的选中色）。',
+ html:()=>shell(rail('g1'),head('新书策划','','msg',faces('host','writer','critic'))+`<div class="scroll"></div>`,
+ `<div class="modal"><div><h3>新建群组</h3><div class="sub">选成员，再选他们怎么接话</div>
+  <div class="fld"><label>名称</label><div class="inp">新书策划</div></div>
+  <div class="fld"><label>成员</label><div class="pick">${['host','writer','critic'].map(k=>`<span class="pk on">${tile(k,'sm')}${B[k].n}</span>`).join('')}${['res','coder'].map(k=>`<span class="pk">${tile(k,'sm')}${B[k].n}</span>`).join('')}</div></div>
+  <div class="fld"><label>发言方式</label><div class="opt"><button class="on"><b>主持人（默认）</b>第一位先回，由它安排别人接手</button><button><b>圆桌</b>每条消息大家都看，有话才说</button><button class="dash"><b>点名（新增）</b>只有 @ 谁，谁才回。最安静、最省</button></div></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:20px"><button class="btn">取消</button><button class="btn pri">创建</button></div></div></div>`)};
+
+S.files={t:'5 文件页签',note:'<b>一期</b>：共享文件夹成为「文件」页签，<code>README.md</code> 置顶当门面。每个文件右侧写明是谁改的、什么时候。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','file',faces('host','writer','critic'),{msg:'home'})+
+ `<div class="page"><div class="in"><div class="readme dash"><h3>${I.file}README.md</h3><p>这本书讲什么：让普通人看懂"身边有一组 agent"是什么体验。</p><ul><li>outline.md 当前提纲，写手维护</li><li>notes/ 零散想法</li><li>review.md 评审意见汇总</li></ul></div>
+ <div class="file">${I.file}<span>outline.md</span><small>${tile('writer','xs')}写手 · 14:05</small></div><div class="file">${I.folder}<span>notes</span><small>2 项</small></div><div class="file">${I.file}<span>review.md</span><small>${tile('critic','xs')}评审 · 14:05</small></div></div></div>`)};
+
+S.thread={t:'6 话题串',note:'<b>二期</b>：回复挂在某条消息下，主流只留一个小条（回复者头像 + "3 条回复"）；点开右侧面板，在串里接着说<b>不用再 @</b>。输入框上方写明"回复给谁"，可选"只发给人，不唤起成员"。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','msg',faces('host','writer','critic'),{thr:'threads'})+
+ `<div class="cols"><div class="feed"><div class="scroll"><div class="col">
+  ${me(`${at('主持人')} 先拉提纲，写手出初稿。`)}
+  ${bot('writer','14:04',`<div class="sum">提纲写好了：三部分共 11 章。</div><button class="chip on dash"><span class="faces">${tile('writer','sm')}${tile('critic','sm')}</span>3 条回复 <em>14:09</em>${I.chev.replace('<svg','<svg style="width:12px;height:12px"')}</button>`)}
+  ${me(`${at('研究员')} 找三本同类书做对比。`)}
+  ${work('res','正在搜索网页')}
+ </div></div>${comp('给 #新书策划 发消息')}</div>
+ <aside class="pane"><div class="ph3">话题<span>写手：提纲写好了…</span><span style="flex:1"></span><button class="ic">${I.x}</button></div>
+  <div class="scroll" style="padding:14px 16px"><div class="col" style="max-width:none">
+   ${bot('writer','14:04',`<div class="sum">提纲写好了：三部分共 11 章。</div>`)}
+   ${div('3 条回复')}
+   ${me('第二部分太重了，能拆吗？')}
+   ${bot('writer','14:08',`<p>可以，拆成"日常"和"工作"两篇，各 3 章。</p>`)}
+   ${me('好，就这么改。')}
+   ${work('writer','正在修改 <b>outline.md</b>')}
+  </div></div>
+  <div class="dock" style="padding:0 14px 14px"><div class="comp dash"><div class="ph2" style="font-size:14px">回复…</div><span class="go off">${I.send}</span></div><div class="cbar"><span class="pill">回复给 ${tile('writer','xs')} 写手</span><span class="pill">只发给人</span></div></div></aside></div>`)};
+
+S.threads={t:'7 话题列表',note:'<b>二期</b>：「话题」页签列出所有串，带状态：<b>需要你</b>（成员在等你回答）、进行中、空闲。参与者用头像堆叠。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','thr',faces('host','writer','critic'),{msg:'thread'})+
+ `<div class="page"><div class="in"><div class="chips"><span class="fc on">全部 3</span><span class="fc">需要你 1</span><span class="fc">进行中 1</span><span class="fc">已归档</span></div>
+ <table class="tbl"><tr><th>话题</th><th>参与</th><th>回复</th><th>状态</th></tr>
+ <tr><td>提纲写好了：三部分共 11 章</td><td>${faces('writer','critic')}</td><td>3</td><td><span class="st2 run">进行中</span></td></tr>
+ <tr><td>找三本同类书做对比</td><td>${faces('res')}</td><td>1</td><td><span class="st2 ask">需要你</span></td></tr>
+ <tr><td>第 4 章和第 7 章重复</td><td>${faces('critic','writer')}</td><td>5</td><td><span class="st2 idle">空闲</span></td></tr></table></div></div>`)};
+
+S.tasks={t:'8 任务',note:'<b>三期</b>：给成员派活，一眼看到谁在做什么。有审核人的任务，只有审核人能标"完成"，成员不能自己批自己。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','task',faces('host','writer','critic'),{msg:'taskcard'})+
+ `<div class="page"><div class="in"><div style="display:flex;align-items:center;margin-bottom:14px"><div class="chips" style="margin:0"><span class="fc on">全部 5</span><span class="fc">我的</span><span class="fc">待审 1</span><span class="fc">已完成</span></div><span style="flex:1"></span><button class="btn pri sm">新任务</button></div>
+ <table class="tbl"><tr><th>任务</th><th>负责</th><th>审核</th><th>状态</th><th>产出</th></tr>
+ <tr><td>出三部分提纲，每部分 3 到 5 章</td><td><div class="who">${tile('writer','sm')}写手</div></td><td><div class="who">${tile('critic','sm')}评审</div></td><td><span class="st2 run">进行中</span></td><td><code>outline.md</code></td></tr>
+ <tr><td>找三本同类书做对比</td><td><div class="who">${tile('res','sm')}研究员</div></td><td>你</td><td><span class="st2 ask">待审</span></td><td><code>compare.md</code></td></tr>
+ <tr><td>搭站点骨架</td><td><div class="who">${tile('coder','sm')}工程师</div></td><td>你</td><td><span class="st2 idle">受阻</span></td><td style="color:var(--ink-500)">等你给域名</td></tr>
+ <tr><td>合并第 4、7 章</td><td><div class="who">${tile('writer','sm')}写手</div></td><td><div class="who">${tile('critic','sm')}评审</div></td><td><span class="st2 ok">完成</span></td><td><code>outline.md</code></td></tr>
+ <tr><td>写前言</td><td style="color:var(--ink-500)">未指派</td><td>你</td><td><span class="st2 idle">待办</span></td><td></td></tr></table></div></div>`)};
+
+S.taskcard={t:'9 派活的任务卡',note:'<b>三期</b>：主持人派活时，群里出现一张任务卡并 @ 负责人唤起它；卡片始终显示任务当前状态。交接时成员写一句"做到哪、还剩什么、产出在哪"。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','msg',faces('host','writer','critic'),{task:'tasks'})+
+ `<div class="cols"><div class="feed"><div class="scroll"><div class="col">
+  ${bot('host','14:03',`<div class="card dash"><h4>${I.list}出三部分提纲，每部分 3 到 5 章 <span class="st2 run" style="margin-left:auto">进行中</span></h4>
+   <div class="kv"><span>完成标准</span><span>outline.md 里有 11 章左右，每章一句话</span><span>负责</span><span class="who">${tile('writer','sm')}写手</span><span>审核</span><span class="who">${tile('critic','sm')}评审</span></div></div>`)}
+  ${bot('writer','14:05',`<p>交接：已写完 11 章，第 7 章还没细化，产出在 <code>outline.md</code>。${at('评审')} 请审。</p>`)}
+  ${bot('critic','14:06',`<p>通过，已标完成。</p>`)}
+ </div></div>${comp('给 #新书策划 发消息')}</div></div>`)};
+
+S.approve={t:'10 提议新成员（审批）',note:'<b>三期</b>：成员发现缺人手时只能<b>提议</b>，不能直接建。群里出现审批卡，只有你能批；批准后加入当前群。卡片样式沿用 Bambao 的批准条。',
+ html:()=>shell(rail('g1'),head('新书策划','给一本讲个人 agent 的科普书定提纲','msg',faces('host','writer','critic'))+
+ `<div class="cols"><div class="feed"><div class="scroll"><div class="col">
+  ${bot('host','14:20',`<p>书里要放很多图，现在没人负责。我提议加一位插画师。</p>
+   <div class="card dash"><h4>${I.shield}主持人 想添加新成员</h4>
+   <div style="display:flex;align-items:center;gap:12px;margin-top:12px">${tile('art','xl')}<div><div style="font-size:14px;font-weight:600">插画师 <span class="rtn" style="font:12px var(--mono);color:var(--ink-500);margin-left:6px">PI · 只读</span></div><div style="font-size:13px;color:var(--ink-400)">把章节要点画成示意图，输出 SVG 到 figures/</div></div></div>
+   <div class="kv" style="margin-top:12px"><span>人设</span><span style="color:var(--ink-400)">简洁、克制，一张图只讲一件事…… <button class="more" style="margin:0">查看完整人设</button></span></div>
+   <div class="btns"><button class="btn pri">允许并加入群组</button><button class="btn">拒绝</button></div></div>`)}
+  ${div('只有你能批准。批准前，插画师不存在，也不会收到任何消息')}
+ </div></div>${comp('给 #新书策划 发消息')}</div></div>`)};
+
+S.editor={t:'11 成员编辑：头像',note:'<b>一期</b>：emoji 头像整个取消。成员编辑页的头像区：点方块或"上传图片"选图，裁成正方形预览；不上传就用字母方块，可换色相。图片限 png / jpg / webp，2MB 内，存到本机。',
+ html:()=>shell(rail('g1'),head('新书策划','','msg',faces('host','writer','critic'))+`<div class="scroll"></div>`,
+ `<div class="modal"><div style="width:520px"><h3>编辑成员</h3><div class="sub">头像、名字和人设</div>
+  <div class="fld"><label>头像</label><div style="display:flex;gap:16px;align-items:center" class="dash">${tile('art','xl')}<div style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:8px"><button class="btn sm">${I.upload} 上传图片</button><button class="btn sm">移除</button></div><span style="font-size:12px;color:var(--ink-500)">方形最佳，png / jpg / webp，2MB 内</span></div></div></div>
+  <div class="fld"><label>没有图片时的颜色</label><div style="display:flex;gap:10px">${[32,168,208,268,342,96,12,300].map((h,i)=>`<span class="tile md" style="--h:${h};${i===5?'box-shadow:0 0 0 2px var(--ink-950),0 0 0 3.5px var(--ember-500),inset 0 0 0 1px hsl('+h+' 60% 62%/.26)':''}">插</span>`).join('')}</div></div>
+  <div class="fld"><label>名字</label><div class="inp">插画师</div></div>
+  <div class="fld"><label>一句话简介</label><div class="inp">把要点画成示意图</div></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:20px"><button class="btn">取消</button><button class="btn pri">保存</button></div></div></div>`)};
+
+const order=['spec','home','mention','dm','mode','files','thread','threads','tasks','taskcard','approve','editor'];
+const winEl=document.getElementById('win'),note=document.getElementById('note'),tabs=document.getElementById('tabs');
+order.forEach(k=>{const b=document.createElement('button');b.textContent=S[k].t;b.dataset.k=k;b.onclick=()=>show(k);tabs.appendChild(b)});
+const NAV={home:'home',files:'files',thread:'thread',threads:'threads',tasks:'tasks',taskcard:'taskcard',dm:'dm',mode:'mode'};
+function show(k){winEl.innerHTML=S[k].html();note.innerHTML=S[k].note;
+ tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));location.hash=k;
+ winEl.querySelectorAll('[data-nav]').forEach(e=>{const g=NAV[e.dataset.nav];if(g)e.onclick=()=>show(g)});
+ winEl.querySelectorAll('.modal .btn').forEach(e=>e.onclick=()=>show('home'));
+}
+document.getElementById('th').onclick=()=>{const h=document.documentElement;h.dataset.theme=h.dataset.theme==='dark'?'light':'dark'};
+show(location.hash.slice(1) in S?location.hash.slice(1):'spec');
+</script>
+</body>
+</html>

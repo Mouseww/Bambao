@@ -59,12 +59,18 @@ export function memberMentions(text: string, members: readonly string[], bots: r
 }
 
 /** Who answers a user message, in order. */
-export function planRound(group: Pick<Group, "members" | "mode">, text: string, bots: readonly Named[]): string[] {
+export function planRound(group: Pick<Group, "members" | "mode"> & { kind?: Group["kind"] }, text: string, bots: readonly Named[], picked?: readonly string[]): string[] {
 	const ordered = group.members.filter((id) => bots.some((b) => b.id === id));
 	if (!ordered.length) return [];
+	// A private chat has one member and every message is for it.
+	if (group.kind === "direct") return [ordered[0] as string];
+	// Whoever the message already names (an @ in the text, or the member a thread reply carries on with) answers.
+	const named = picked?.filter((id) => ordered.includes(id)) ?? [];
+	if (named.length) return named;
 	const mentioned = memberMentions(text, ordered, bots);
 	if (mentioned === "all") return ordered;
 	if (mentioned.length) return mentioned;
+	if (group.mode === "mention") return [];
 	return group.mode === "all" ? ordered : [ordered[0] as string];
 }
 
@@ -157,6 +163,8 @@ export interface TurnPromptInput {
 	rebuilt?: boolean;
 	/** Messages in the group in total. */
 	total?: number;
+	/** The turn is inside the thread of this root message, not the main stream. */
+	thread?: number;
 }
 
 const isSelf = (m: GroupMessage, botId: string) => m.from.kind === "bot" && m.from.botId === botId;
@@ -178,15 +186,18 @@ function mustRead(list: readonly GroupMessage[], i: number, { group, bot }: Turn
 /** The message a bot's session receives for one turn: what concerns it in full, the rest as one-line index entries. */
 export function turnPrompt(input: TurnPromptInput): string {
 	const { group, bot, fresh, bots, calledBy, rebuilt, wrapUp, relevance } = input;
+	/** A new thread session has not seen the message the thread hangs on, even when it was the bot's own: show it once. */
+	const rootOfOwn = (m: GroupMessage) => Boolean(rebuilt) && input.thread !== undefined && m.seq === input.thread;
+	const hidden = (m: GroupMessage) => isSelf(m, bot.id) && !rootOfOwn(m);
 	// Own messages stay in `visible` only so hand-offs can be traced; they are never shown back.
 	const visible = fresh.filter((m) => !(m.from.kind === "system" && m.status === "error") && !isPass(m.text));
 	let lastOther = -1;
 	visible.forEach((m, i) => {
-		if (m.from.kind === "bot" && !isSelf(m, bot.id)) lastOther = i;
+		if (m.from.kind === "bot" && !hidden(m)) lastOther = i;
 	});
 	const full = new Set<number>();
 	visible.forEach((m, i) => {
-		if (!isSelf(m, bot.id) && mustRead(visible, i, input, lastOther)) full.add(i);
+		if (rootOfOwn(m) || (!hidden(m) && mustRead(visible, i, input, lastOther))) full.add(i);
 	});
 	// Over budget: the oldest drop to a line; the latest user message always stays whole.
 	const latestUser = [...visible.keys()].reverse().find((i) => visible[i]?.from.kind === "user");
@@ -197,12 +208,14 @@ export function turnPrompt(input: TurnPromptInput): string {
 		full.delete(i);
 		size -= visible[i]?.text.length ?? 0;
 	}
-	const indexed = visible.filter((m, i) => !full.has(i) && !isSelf(m, bot.id));
+	const indexed = visible.filter((m, i) => !full.has(i) && !hidden(m));
 	const shownIndex = rebuilt ? indexed.slice(-INDEX_ON_REBUILD) : indexed;
 	const fulls = visible.filter((_, i) => full.has(i));
 
 	const parts: string[] = [];
-	if (rebuilt) parts.push(`群「${group.name}」共 ${input.total ?? fresh.length} 条消息。你是新加入或刚重置的，需要背景时用 group_history 工具查（可按 #编号、发言者、关键词）。`);
+	if (rebuilt && input.thread !== undefined) parts.push(`群「${group.name}」里一个话题串（根消息 #${input.thread}）共 ${input.total ?? fresh.length} 条消息，你是第一次进这个串。需要背景时用 group_history 工具查（可按 #编号、发言者、关键词）。`);
+	else if (rebuilt) parts.push(`群「${group.name}」共 ${input.total ?? fresh.length} 条消息。你是新加入或刚重置的，需要背景时用 group_history 工具查（可按 #编号、发言者、关键词）。`);
+	else if (input.thread !== undefined) parts.push(`群「${group.name}」里一个话题串（根消息 #${input.thread}）的新消息：`);
 	else parts.push(`群「${group.name}」里的新消息：`);
 	if (shownIndex.length) parts.push(`## 其他消息（摘要，要看全文用 group_history）\n${shownIndex.map((m) => oneLine(m, bots, bot.id)).join("\n")}`);
 	if (fulls.length) parts.push(`## 需要你回应的消息\n${transcript(fulls, bots, bot.id)}`);
@@ -213,7 +226,7 @@ export function turnPrompt(input: TurnPromptInput): string {
 }
 
 export interface GroupSectionInput {
-	group: Pick<Group, "name" | "topic" | "members"> & Partial<Pick<Group, "mode">>;
+	group: Pick<Group, "name" | "topic" | "members"> & Partial<Pick<Group, "mode" | "kind">>;
 	bot: Bot;
 	bots: readonly Bot[];
 	roomDir: string;
@@ -225,6 +238,7 @@ export interface GroupSectionInput {
 
 /** How several rounds of talk work for this bot, depending on the group's mode and its seat. */
 function turnRule(group: GroupSectionInput["group"], bot: Bot): string {
+	if (group.mode === "mention") return `- 这个群只有被 @ 点名的成员才会发言：你被点名时认真回答；需要别的成员配合时可以 @ 他。`;
 	if (group.mode === "all") return `- 这是圆桌讨论，会分多轮进行，同一轮里你可能还看不到其他成员本轮的发言，下一轮才能看到：看到其他成员的发言后，可以回应、追问、反驳或补充，不要只重复自己说过的。想不出新的内容就回复 ${PASS}；大家都 PASS 时讨论结束。`;
 	if (group.members[0] === bot.id) return `- 你是主持人。成员回答后发言权会回到你：任务还没完成就继续 @ 下一位成员安排下一步，完成了就给用户汇总结论；没有要补充的就回复 ${PASS} 结束这一轮。`;
 	return `- 你回答后发言权会回到主持人，由他决定是继续讨论还是汇总。需要其他成员配合时可以直接 @ 他。`;
@@ -232,6 +246,22 @@ function turnRule(group: GroupSectionInput["group"], bot: Bot): string {
 
 /** System prompt section for a bot's session in a group: who it is, who else is here, the rules of the room. */
 export function groupSection({ group, bot, bots, roomDir, modeBody, projects }: GroupSectionInput): string {
+	if (group.kind === "direct") {
+		return `# 你在和用户私聊
+你是「${bot.name}」，正在和用户一对一聊天，用户的每条消息都是对你说的。
+
+## 你的人设
+${bot.persona.trim() || "（未设置，做一个有帮助的助手）"}
+${modeBody?.trim() ? `
+## 工作模式
+${modeBody.trim()}
+` : ""}
+## 规矩
+- 直接回答，不需要 @ 任何人，也不要回复 ${PASS}。
+- 回复要简洁，除非用户要的是长篇成稿。
+- 你的工作文件夹是 ${roomDir}，要交付的文件写在这里，并在回复里说出文件名。
+- 你在无人值守地运行，不能向用户提问；拿不准时按最合理的理解去做，并说明假设。`;
+	}
 	const others = group.members
 		.filter((id) => id !== bot.id)
 		.map((id) => bots.find((b) => b.id === id))
@@ -267,6 +297,7 @@ ${turnRule(group, bot)}
 - 你会收到「需要你回应的消息」原文，和其他消息的一行摘要（#编号）。要看某条全文或更早的讨论，调用 group_history 工具，不要凭摘要猜。
 - 回复超过 ${SUMMARY_MIN} 字时，在末尾另起一行写 "[摘要] 一句话"（不超过 ${SUMMARY_MAX} 字，写结论和要别人做的事），其他成员会看到它而不是全文。短回复不用写。
 - 回复要简洁，除非用户要的是长篇成稿。
+- 有些消息在「话题串」里（回复挂在某条消息下）：你在哪个串里被叫到，就只在那个串里回复，上下文以那个串为准。
 - 群共享文件夹是 ${roomDir}，所有成员都能看到；要交付的文件写在这里，并在回复里说出文件名。
 - 你在无人值守地运行，不能向用户提问；拿不准时按最合理的理解去做，并说明假设。`;
 }

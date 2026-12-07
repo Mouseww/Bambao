@@ -18,7 +18,7 @@ afterEach(() => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const bot = (id: string, name: string): Bot => ({ id, name, avatar: "🤖", intro: `${name} intro`, persona: `${name} persona`, createdAt: 0 });
+const bot = (id: string, name: string): Bot => ({ id, name, intro: `${name} intro`, persona: `${name} persona`, createdAt: 0 });
 const host = bot("h", "主持人");
 const writer = bot("w", "写手");
 const writerPro = bot("wp", "写手Pro");
@@ -180,7 +180,7 @@ describe("store", () => {
 		const s = createGroupsStore(tmp());
 		await expect(s.saveBot({ name: "主持人" })).rejects.toBeInstanceOf(InputError);
 		expect(() => cleanBot({ name: " @ " }, undefined, 0)).toThrow(InputError);
-		expect(cleanBot({ name: "小 明@", avatar: "" }, undefined, 0)).toMatchObject({ name: "小明", avatar: "🤖" });
+		expect(cleanBot({ name: "小 明@", avatar: "" }, undefined, 0)).toMatchObject({ name: "小明" });
 		expect(() => validId("../x")).toThrow(InputError);
 		expect(hops(99)).toBe(20);
 		expect(hops("x")).toBe(12);

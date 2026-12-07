@@ -4,8 +4,10 @@ import type { ModelRef, RunAccess, ThinkingLevel } from "@bambao/protocol";
 export interface Bot {
 	id: string;
 	name: string;
-	/** One emoji or a short glyph shown as the avatar. */
-	avatar: string;
+	/** Avatar picture as a small data URL (png, jpeg or webp, cropped square by the client); without one the UI draws a monogram tile. */
+	image?: string;
+	/** Hue (0-359) of the monogram tile; unset means one derived from the name. */
+	hue?: number;
 	/** One line shown in member lists and told to the other members. */
 	intro: string;
 	/** The bot's own instructions (its system prompt section). */
@@ -24,14 +26,19 @@ export interface Bot {
 
 export type BotRuntime = "pi" | "claude-code" | "codex";
 
-/** host: the first member answers and hands on by @; all: every member answers in turn. */
-export type GroupMode = "host" | "all";
+/** host: the first member answers and hands on by @; all: every member answers in turn; mention: only @-ed members answer. */
+export type GroupMode = "host" | "all" | "mention";
+
+/** group: several members; direct: the user and one member (every message goes to it, no @ needed). */
+export type GroupKind = "group" | "direct";
 
 /** readonly: look only; edits: write files in the shared folder; full: also run commands (no limits). */
 export type GroupAccess = RunAccess;
 
 export interface Group {
 	id: string;
+	/** Missing means "group". */
+	kind?: GroupKind;
 	name: string;
 	topic: string;
 	/** Bot ids in speaking order; the first one is the host. */
@@ -54,10 +61,14 @@ export interface Group {
 	relevance?: Record<string, number>;
 	/** Hidden from the main list; messages and folder are kept. */
 	archived?: boolean;
-	/** botId -> the session that bot keeps for this group. */
+	/** botId -> the session that bot keeps for the main stream of this group. */
 	sessions: Record<string, string>;
-	/** botId -> seq of the last group message that bot has been shown. */
+	/** botId -> seq of the last main-stream message that bot has been shown. */
 	cursor: Record<string, number>;
+	/** Thread root seq -> botId -> the session that bot keeps for that thread. */
+	threadSessions?: Record<string, Record<string, string>>;
+	/** Thread root seq -> botId -> seq of the last message of that thread the bot has been shown. */
+	threadCursor?: Record<string, Record<string, number>>;
 	createdAt: number;
 	updatedAt: number;
 }
@@ -75,6 +86,14 @@ export interface GroupMessage {
 	summary?: string;
 	/** Bot ids this message addressed. */
 	mentions?: string[];
+	/** Seq of the root message of the thread this message belongs to; missing for main-stream messages (a root has none). Written once. */
+	threadRoot?: number;
+	/** Files the member wrote or changed in the group folder during this turn (only when it worked alone). */
+	files?: string[];
+	/** The task this message is the card of. */
+	taskId?: string;
+	/** The new-member proposal this message is the approval card of. */
+	proposalId?: string;
 	/** The bot's session for this turn, so the UI can open it and show the tool calls. */
 	sessionId?: string;
 	status?: "error" | "aborted";
@@ -84,6 +103,8 @@ export interface GroupMessage {
 export interface ActiveTurn {
 	botId: string;
 	startedAt: number;
+	/** The thread this turn belongs to; missing for the main stream. */
+	threadRoot?: number;
 	/** The reply being written right now (not saved until the turn ends). */
 	draft?: { text: string; tool?: string };
 }

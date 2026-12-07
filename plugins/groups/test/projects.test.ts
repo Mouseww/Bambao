@@ -101,7 +101,7 @@ describe("task access and tools", () => {
 		expect(allowedTools({ projects: [] })).not.toContain("project_read");
 	});
 	it("tells members about the projects in their persona section", () => {
-		const bot: Bot = { id: "w", name: "写手", avatar: "", intro: "", persona: "写", createdAt: 0 };
+		const bot: Bot = { id: "w", name: "写手", intro: "", persona: "写", createdAt: 0 };
 		const base = { group: { name: "g", topic: "", members: ["w"], mode: "host" as const }, bot, bots: [bot], roomDir: "/r" };
 		expect(groupSection({ ...base, projects: ["Center"] })).toContain("- Center");
 		expect(groupSection({ ...base, projects: ["Center"] })).toContain("project_task");
