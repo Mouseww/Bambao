@@ -57,6 +57,9 @@ const M = defineMessages({
 		tunnelNeedPassword: "请先设置登录密码，再开启公网地址",
 		tunnelDownloading: "正在下载 cloudflared（首次使用，约 40 MB）…",
 		tunnelStarting: "正在向 Cloudflare 申请地址…",
+		tunnelDownloadingFixed: "正在下载 frpc（首次使用）…",
+		tunnelStartingFixed: "正在连接 Bambao 固定地址…",
+		tunnelWarnFixed: "公网上任何人拿到这个地址都能看到登录页，请使用强密码。",
 		tunnelOn: "公网地址已开启",
 		tunnelFailed: "开启失败：{e}",
 		tunnelNetworkHint: "这多半是网络问题：无法连接 GitHub 或 Cloudflare。请检查网络或代理（必要时开启代理的全局/TUN 模式），网络恢复后再点开关重试。",
@@ -112,6 +115,9 @@ const M = defineMessages({
 		tunnelNeedPassword: "Set a login password first to open a public address",
 		tunnelDownloading: "Downloading cloudflared (first use, about 40 MB)…",
 		tunnelStarting: "Requesting an address from Cloudflare…",
+		tunnelDownloadingFixed: "Downloading frpc (first use)…",
+		tunnelStartingFixed: "Connecting your Bambao fixed address…",
+		tunnelWarnFixed: "Anyone on the internet who gets this address sees the sign-in page, so use a strong password.",
 		tunnelOn: "Public address is on",
 		tunnelFailed: "Could not start: {e}",
 		tunnelNetworkHint: "This is most likely a network problem: GitHub or Cloudflare cannot be reached. Check your connection or proxy (use the proxy's global/TUN mode if needed), then flip the switch again once the network is back.",
@@ -349,7 +355,7 @@ export function NetworkSettings() {
 							</button>
 							<span className={clsx("flex items-center gap-1.5 text-sm", status.tunnel.state === "on" ? "text-moss-400" : "text-ink-400")}>
 								{(status.tunnel.state === "downloading" || status.tunnel.state === "starting") && <LoaderCircle className="size-4 animate-spin" />}
-								{status.tunnel.state === "downloading" ? t("tunnelDownloading") : status.tunnel.state === "starting" ? t("tunnelStarting") : status.tunnel.state === "on" ? t("tunnelOn") : t("off")}
+								{status.tunnel.state === "downloading" ? t(shownMode === "bambao" ? "tunnelDownloadingFixed" : "tunnelDownloading") : status.tunnel.state === "starting" ? t(shownMode === "bambao" ? "tunnelStartingFixed" : "tunnelStarting") : status.tunnel.state === "on" ? t("tunnelOn") : t("off")}
 							</span>
 						</div>
 						{!status.passwordSet && status.tunnel.state === "off" && <p className="text-xs text-ember-300">{t("tunnelNeedPassword")}</p>}
@@ -369,7 +375,7 @@ export function NetworkSettings() {
 								<p className="text-xs text-ink-400">{t("scanHint")}</p>
 							</div>
 						)}
-						{status.tunnel.state !== "off" && <p className="text-xs text-ink-500">{t("tunnelWarn")}</p>}
+						{status.tunnel.state !== "off" && <p className="text-xs text-ink-500">{t(shownMode === "bambao" ? "tunnelWarnFixed" : "tunnelWarn")}</p>}
 					</Section>
 
 					<Section title={t("hosts")} hint={t("hostsHint")}>
