@@ -72,7 +72,7 @@ export function WorkbenchPanel() {
 	const active = useStore((s) => s.workbench.active);
 	const enabled = useStore((s) => s.plugins.some((p) => p.name === "workbench" && p.status === "loaded"));
 	// Settings and other pages open over the chat area; the panel steps aside (kept mounted) so they get the full width.
-	const pageOpen = useStore((s) => s.view !== "chat");
+	const pageOpen = useStore((s) => s.view !== "chat" && s.view !== "groups");
 	const wide = useStore((s) => s.workbench.wide ?? false);
 	const collapsed = useStore((s) => s.workbench.collapsed ?? false);
 	const isMobile = useIsMobile();

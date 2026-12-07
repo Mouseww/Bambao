@@ -1576,7 +1576,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"system.openIn": async ({ app, path }) => {
 			// Only folders the user added as workspaces: a client must not be able to launch arbitrary paths.
 			const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p).replace(/[\\/]+$/, "");
-			if (!(await this.workspaces.list()).some((w) => norm(w.path) === norm(path))) throw new AppError("dirNotWorkspace");
+			const rooms = norm(join(this.runtime.dataDir, "plugin-data", "groups", "rooms"));
+			const inRooms = ((at) => at === rooms || at.startsWith(rooms + (process.platform === "win32" ? "\\" : "/")))(norm(resolve(path)));
+			if (!inRooms && !(await this.workspaces.list()).some((w) => norm(w.path) === norm(path))) throw new AppError("dirNotWorkspace");
 			await openInExternalApp(app, path);
 			return { ok: true as const };
 		},
