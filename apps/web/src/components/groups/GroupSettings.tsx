@@ -7,6 +7,8 @@ import { toast, useStore } from "../../lib/store.ts";
 import { Button, Dialog, Field, Input } from "../ui.tsx";
 import { BotEditor } from "./BotEditor.tsx";
 import { type Bot, botById, downloadText, type Group, type GroupAccess, type GroupMode, groupsApi } from "./api.ts";
+import { BotTile } from "./BotTile.tsx";
+import { C } from "./copy.ts";
 import { M } from "./messages.ts";
 
 interface GroupSettingsProps {
@@ -20,6 +22,7 @@ interface GroupSettingsProps {
 /** Name, topic, members (host first), how they take turns and what they may do. */
 export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSettingsProps) {
 	const t = useT(M);
+	const c = useT(C);
 	const [name, setName] = useState(group.name);
 	const [topic, setTopic] = useState(group.topic);
 	const [members, setMembers] = useState(group.members);
@@ -81,7 +84,7 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 						if (!b) return null;
 						return (
 							<li key={id} className="group/row flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-ink-850">
-								<span className="text-lg leading-none">{b.avatar}</span>
+								<BotTile bot={b} size="lg" />
 								<span className="min-w-0 flex-1">
 									<span className="flex items-center gap-1.5 text-sm text-ink-100">
 										{b.name}
@@ -108,7 +111,7 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 					{outside.map((b) => (
 						<button key={b.id} type="button" onClick={() => setMembers((m) => [...m, b.id])} className="inline-flex items-center gap-1 rounded-full border border-ink-700 px-2.5 py-1 text-xs text-ink-300 hover:border-ink-500 hover:text-ink-100" title={b.intro}>
 							<Plus className="size-3" />
-							{b.avatar} {b.name}
+							<BotTile bot={b} size="xs" badge={false} />{b.name}
 						</button>
 					))}
 					<button type="button" onClick={() => setEditing("new")} className="inline-flex items-center gap-1 rounded-full border border-dashed border-ink-700 px-2.5 py-1 text-xs text-ink-400 hover:border-ink-500 hover:text-ink-100">
@@ -118,7 +121,7 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 				</div>
 			</div>
 
-			<Choice label={t("mode")} value={mode} onChange={setMode} options={[{ value: "host", title: t("modeHost"), hint: t("modeHostHint") }, { value: "all", title: t("modeAll"), hint: t("modeAllHint") }]} />
+			<Choice label={t("mode")} value={mode} onChange={setMode} options={[{ value: "host", title: t("modeHost"), hint: t("modeHostHint") }, { value: "all", title: t("modeAll"), hint: t("modeAllHint") }, { value: "mention", title: c("modeMention"), hint: c("modeMentionHint") }]} />
 			<Choice
 				label={t("access")}
 				value={access}

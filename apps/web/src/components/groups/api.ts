@@ -6,7 +6,10 @@ import { onPluginChange, pluginCall } from "../../lib/store.ts";
 export interface Bot {
 	id: string;
 	name: string;
-	avatar: string;
+	/** Picture as a small data URL; without one the UI draws a monogram tile. */
+	image?: string;
+	/** Hue (0-359) of the monogram tile. */
+	hue?: number;
 	intro: string;
 	persona: string;
 	modeId?: string;
@@ -18,12 +21,14 @@ export interface Bot {
 }
 
 export type BotRuntime = "pi" | "claude-code" | "codex";
-export type GroupMode = "host" | "all";
+export type GroupMode = "host" | "all" | "mention";
+export type GroupKind = "group" | "direct";
 export type GroupAccess = "readonly" | "edits" | "full";
 export type Speaker = { kind: "user" } | { kind: "bot"; botId: string } | { kind: "system" };
 
 export interface Group {
 	id: string;
+	kind?: GroupKind;
 	name: string;
 	topic: string;
 	members: string[];
@@ -51,14 +56,62 @@ export interface GroupMessage {
 	at: number;
 	from: Speaker;
 	text: string;
+	/** The author's one-line summary of a long message. */
+	summary?: string;
 	mentions?: string[];
+	/** Seq of the root message when this message is a reply inside a thread. */
+	threadRoot?: number;
+	taskId?: string;
+	proposalId?: string;
+	/** Files this member changed while writing the message. */
+	files?: string[];
 	sessionId?: string;
 	status?: "error" | "aborted";
+}
+
+export type TaskStatus = "open" | "doing" | "blocked" | "review" | "done" | "cancelled";
+export type Actor = { kind: "user" } | { kind: "bot"; botId: string };
+
+export interface Task {
+	id: string;
+	title: string;
+	goal: string;
+	creator: Actor;
+	assignee?: string;
+	reviewer?: Actor;
+	status: TaskStatus;
+	outputs: string[];
+	result?: string;
+	note?: string;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface Proposal {
+	id: string;
+	by: string;
+	name: string;
+	intro: string;
+	persona: string;
+	runtime?: BotRuntime;
+	status: "pending" | "allowed" | "denied";
+	botId?: string;
+	createdAt: number;
+}
+
+export interface ThreadSummary {
+	root: number;
+	title: string;
+	replyCount: number;
+	lastAt: number;
+	participants: string[];
+	state: "running" | "ask" | "idle";
 }
 
 export interface ActiveTurn {
 	botId: string;
 	startedAt: number;
+	threadRoot?: number;
 	draft?: { text: string; tool?: string };
 }
 
@@ -87,6 +140,8 @@ export interface GroupDetail {
 	messages: GroupMessage[];
 	running: RunningState | null;
 	dir: string;
+	tasks: Task[];
+	proposals: Proposal[];
 }
 
 export const PLUGIN = "groups";
@@ -97,7 +152,14 @@ export const groupsApi = {
 	create: (input: { name?: string; topic?: string; members?: string[]; mode?: GroupMode; template?: string }) => pluginCall<{ group: Group }>(PLUGIN, "create", { ...input }),
 	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "concurrency" | "projects" | "archived">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
 	remove: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "remove", { id }),
-	send: (id: string, text: string) => pluginCall<{ message: GroupMessage }>(PLUGIN, "send", { id, text }),
+	send: (id: string, text: string, opts: { threadRoot?: number; peopleOnly?: boolean } = {}) => pluginCall<{ message: GroupMessage }>(PLUGIN, "send", { id, text, ...opts }),
+	direct: (botId: string) => pluginCall<{ group: Group }>(PLUGIN, "direct", { botId }),
+	threads: (id: string) => pluginCall<{ threads: ThreadSummary[] }>(PLUGIN, "threads", { id }),
+	thread: (id: string, root: number) => pluginCall<{ root: number; messages: GroupMessage[] }>(PLUGIN, "thread", { id, root }),
+	readme: (id: string) => pluginCall<{ text: string }>(PLUGIN, "readme", { id }),
+	createTask: (id: string, input: { title: string; goal?: string; assignee?: string; reviewer?: string }) => pluginCall<{ task: Task }>(PLUGIN, "task.create", { id, ...input }),
+	updateTask: (id: string, taskId: string, patch: Partial<{ title: string; goal: string; assignee: string; reviewer: string; status: TaskStatus; note: string; result: string }>) => pluginCall<{ task: Task }>(PLUGIN, "task.update", { id, taskId, patch }),
+	decideProposal: (id: string, proposalId: string, allow: boolean) => pluginCall<{ proposal: Proposal }>(PLUGIN, "proposal.decide", { id, proposalId, allow }),
 	stop: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "stop", { id }),
 	clear: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "clear", { id }),
 	exportGroup: (id: string, format: "json" | "markdown") => pluginCall<{ filename: string; content: string }>(PLUGIN, "export", { id, format }),

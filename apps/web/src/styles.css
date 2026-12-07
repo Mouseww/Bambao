@@ -774,3 +774,58 @@ html[data-fullscreen] .mac-lights { display: none; }
 
 :root[data-motion="off"] .composer-beam { animation: none; background: var(--color-pop); border-color: rgb(var(--glow) / 0.45); }
 :root[data-motion="off"] .ambient::before, :root[data-motion="off"] .ambient::after { animation: none; }
+
+/* Group members: a monogram tile (or the uploaded picture) with the runtime badge in the corner. Hue comes from --h. */
+.bot-tile {
+	--h: 30;
+	position: relative;
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: var(--s, 32px);
+	height: var(--s, 32px);
+	border-radius: 30%;
+	font-weight: 600;
+	line-height: 1;
+	letter-spacing: -0.02em;
+	font-size: calc(var(--s, 32px) * 0.44);
+	color: hsl(var(--h) 72% 72%);
+	background: linear-gradient(160deg, hsl(var(--h) 60% 55% / 0.23), hsl(var(--h) 55% 45% / 0.17));
+	box-shadow: inset 0 0 0 1px hsl(var(--h) 60% 62% / 0.26), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+:root[data-theme="light"] .bot-tile {
+	color: hsl(var(--h) 65% 36%);
+	background: linear-gradient(160deg, hsl(var(--h) 60% 55% / 0.19), hsl(var(--h) 55% 45% / 0.13));
+	box-shadow: inset 0 0 0 1px hsl(var(--h) 60% 40% / 0.22);
+}
+.bot-tile.has-image { color: transparent; background-size: cover; background-position: center; }
+.bot-tile .rt {
+	position: absolute;
+	right: -3px;
+	bottom: -3px;
+	display: grid;
+	place-items: center;
+	width: max(12px, calc(var(--s, 32px) * 0.46));
+	height: max(12px, calc(var(--s, 32px) * 0.46));
+	border-radius: 50%;
+	background: var(--color-ink-950);
+	color: var(--color-ink-300);
+	box-shadow: 0 0 0 1px rgb(var(--hair) / 0.14);
+}
+.bot-tile .rt svg { width: 62%; height: 62%; stroke-width: 2; }
+.bot-tile.live::after {
+	content: "";
+	position: absolute;
+	inset: -3px;
+	border-radius: 36%;
+	border: 1.5px solid var(--color-ember-500);
+	opacity: 0.7;
+	animation: tile-ring 1.8s ease-out infinite;
+}
+@keyframes tile-ring {
+	0% { transform: scale(0.92); opacity: 0.8; }
+	100% { transform: scale(1.18); opacity: 0; }
+}
+.bot-faces > .bot-tile { box-shadow: 0 0 0 2px var(--color-ink-950), inset 0 0 0 1px hsl(var(--h) 60% 62% / 0.26); }
+.bot-faces > .bot-tile + .bot-tile { margin-left: -7px; }
+.bot-faces .rt { display: none; }

@@ -5,6 +5,7 @@ import { useT } from "../../lib/i18n.ts";
 import { toast } from "../../lib/store.ts";
 import { Button, Dialog, Field, Input } from "../ui.tsx";
 import { type Bot, type Group, groupsApi, type GroupTemplate } from "./api.ts";
+import { BotFaces, BotTile } from "./BotTile.tsx";
 import { M } from "./messages.ts";
 
 interface NewGroupProps {
@@ -20,7 +21,7 @@ export function NewGroup({ bots, templates, onClose, onCreated }: NewGroupProps)
 	const [name, setName] = useState("");
 	const [picked, setPicked] = useState<string[]>([]);
 	const [busy, setBusy] = useState(false);
-	const avatarsOf = (tpl: GroupTemplate) => tpl.presets.map((p) => bots.find((b) => b.preset === p)?.avatar).filter(Boolean).join(" ");
+	const facesOf = (tpl: GroupTemplate) => tpl.presets.map((p) => bots.find((b) => b.preset === p)).filter((b): b is Bot => Boolean(b));
 
 	const create = async (input: Parameters<typeof groupsApi.create>[0]) => {
 		if (busy) return;
@@ -41,7 +42,7 @@ export function NewGroup({ bots, templates, onClose, onCreated }: NewGroupProps)
 						<button key={tpl.id} type="button" disabled={busy} onClick={() => void create({ template: tpl.id })} className="rounded-xl border border-ink-700 px-3 py-2.5 text-left transition-colors hover:border-ink-500 hover:bg-ink-850 disabled:opacity-50">
 							<span className="block text-sm text-ink-100">{tpl.name}</span>
 							<span className="mt-0.5 block truncate text-xs text-ink-500">{tpl.topic}</span>
-							<span className="mt-1.5 block text-base leading-none">{avatarsOf(tpl)}</span>
+							<span className="mt-1.5 block"><BotFaces bots={facesOf(tpl)} size="sm" /></span>
 						</button>
 					))}
 				</div>
@@ -64,7 +65,7 @@ export function NewGroup({ bots, templates, onClose, onCreated }: NewGroupProps)
 								className={clsx("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors", on ? "border-ink-400 bg-ink-800 text-ink-100" : "border-ink-700 text-ink-300 hover:border-ink-500")}
 							>
 								{on && <Check className="size-3" />}
-								{b.avatar} {b.name}
+								<BotTile bot={b} size="xs" badge={false} />{b.name}
 							</button>
 						);
 					})}

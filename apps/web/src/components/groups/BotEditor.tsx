@@ -1,13 +1,14 @@
 import { type ModeSummary, THINKING_LEVELS, type ThinkingLevel } from "@bambao/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { useT } from "../../lib/i18n.ts";
 import { pluginCall, toast, useStore } from "../../lib/store.ts";
 import { Button, Dialog, Field, Input, Select, Textarea } from "../ui.tsx";
 import { type Bot, type BotRuntime, groupsApi } from "./api.ts";
+import { fileToAvatar } from "./avatar-image.ts";
+import { BotTile, HUES } from "./BotTile.tsx";
+import { C } from "./copy.ts";
 import { M } from "./messages.ts";
-
-const AVATARS = ["🤖", "🔥", "✍️", "🧐", "🔎", "🎨", "🎬", "🎵", "📋", "💻", "📊", "🧠", "🦉", "🐱", "🌱", "⚡"];
 
 interface BotEditorProps {
 	/** Undefined: a new bot. */
@@ -19,8 +20,10 @@ interface BotEditorProps {
 /** Create or edit one bot: face, name, intro, persona and model. */
 export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	const t = useT(M);
+	const c = useT(C);
+	const pickFile = useRef<HTMLInputElement>(null);
 	const models = useStore((s) => s.models);
-	const [draft, setDraft] = useState<Partial<Bot>>(bot ?? { avatar: "🤖", name: "", intro: "", persona: "" });
+	const [draft, setDraft] = useState<Partial<Bot>>(bot ?? { name: "", intro: "", persona: "" });
 	const [busy, setBusy] = useState(false);
 	const [modes, setModes] = useState<ModeSummary[]>([]);
 	useEffect(() => {
@@ -32,10 +35,19 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	const levels = chosen?.thinkingLevels?.length ? chosen.thinkingLevels : THINKING_LEVELS;
 	const modelKey = draft.model ? `${draft.model.provider}\u0000${draft.model.id}` : "";
 
+	const upload = async (file: File | undefined) => {
+		if (!file) return;
+		try {
+			patch({ image: await fileToAvatar(file) });
+		} catch {
+			toast(c("avatarBad"), "error");
+		}
+	};
+
 	const save = async () => {
 		if (busy || !draft.name?.trim()) return;
 		setBusy(true);
-		const r = await groupsApi.saveBot({ ...draft, id: bot?.id });
+		const r = await groupsApi.saveBot({ ...draft, image: draft.image ?? "", id: bot?.id });
 		setBusy(false);
 		if (!r) return toast(t("failedAction"), "error");
 		onSaved?.(r.bot);
@@ -49,18 +61,30 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 
 	return (
 		<Dialog title={bot ? t("editBot") : t("newBot")} onClose={onClose}>
-			<Field label={t("avatar")}>
-				<div className="flex flex-wrap gap-1.5">
-					{AVATARS.map((a) => (
-						<button
-							key={a}
-							type="button"
-							onClick={() => patch({ avatar: a })}
-							className={`grid size-9 place-items-center rounded-lg text-lg transition-colors ${draft.avatar === a ? "bg-ink-700" : "hover:bg-ink-800"}`}
-						>
-							{a}
-						</button>
-					))}
+			<Field label={t("avatar")} hint={c("avatarHint")}>
+				<div className="flex items-center gap-4">
+					<BotTile bot={{ name: draft.name || "?", image: draft.image, hue: draft.hue, runtime: draft.runtime }} size="xl" />
+					<div className="min-w-0 space-y-2">
+						<input ref={pickFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+						<div className="flex gap-2">
+							<Button variant="outline" className="h-7 px-3 text-xs" onClick={() => pickFile.current?.click()}>
+								{c("avatarUpload")}
+							</Button>
+							{draft.image && (
+								<Button className="h-7 px-3 text-xs" onClick={() => patch({ image: undefined })}>
+									{c("avatarRemove")}
+								</Button>
+							)}
+						</div>
+						{!draft.image && (
+							<div className="flex flex-wrap items-center gap-1.5">
+								<span className="mr-1 text-xs text-ink-500">{c("avatarColor")}</span>
+								{HUES.map((h) => (
+									<button key={h} type="button" onClick={() => patch({ hue: h })} aria-label={String(h)} className={"size-5 rounded-full border-2 " + (draft.hue === h ? "border-ink-100" : "border-transparent")} style={{ background: `hsl(${h} 55% 50%)` }} />
+								))}
+							</div>
+						)}
+					</div>
 				</div>
 			</Field>
 			<Field label={t("name")} hint={t("nameHint")}>
