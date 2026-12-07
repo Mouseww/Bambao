@@ -3,7 +3,7 @@
 //
 // Guiding people to sign in follows the same restraint as star.ts: a small dismissible card, and one "not now" is
 // remembered on this machine for good. Signing in later is always one click away in Settings → Bambao account.
-import { BAMBAO_GATEWAY_ID, decodeError, type CenterLoginStart, type CenterStatus } from "@bambao/protocol";
+import { BAMBAO_GATEWAY_ID, decodeError, type CenterInvite, type CenterLoginStart, type CenterStatus } from "@bambao/protocol";
 import { create } from "zustand";
 import { localizeError } from "./errors.ts";
 import { defineMessages, tr } from "./i18n.ts";
@@ -198,5 +198,16 @@ export async function redeemCenter(code: string): Promise<boolean> {
 	} catch (err) {
 		toast(errText(err), "error");
 		return false;
+	}
+}
+
+/** The invite-for-points state, or the reason it could not be read. */
+export async function loadInvite(): Promise<{ info: CenterInvite } | { error: string }> {
+	const client = useStore.getState().client;
+	if (!client) return { error: "not connected" };
+	try {
+		return { info: await client.rpc("center.invite", {}) };
+	} catch (err) {
+		return { error: errText(err) };
 	}
 }

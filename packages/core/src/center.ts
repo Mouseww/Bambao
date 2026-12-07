@@ -1,4 +1,4 @@
-import { AppError, BAMBAO_GATEWAY_ID, type CenterAnnouncement, type CenterNotice, type CenterLoginStart, type CenterStatus, type CenterVersionInfo, type GatewayConfig, type GatewayFormat, GATEWAY_FORMATS, type GatewayModel } from "@bambao/protocol";
+import { AppError, BAMBAO_GATEWAY_ID, type CenterAnnouncement, type CenterInvite, type CenterNotice, type CenterLoginStart, type CenterStatus, type CenterVersionInfo, type GatewayConfig, type GatewayFormat, GATEWAY_FORMATS, type GatewayModel } from "@bambao/protocol";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createHmac, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -358,6 +358,27 @@ export class CenterService {
 	async redeem(code: string): Promise<{ points: number; balance: number }> {
 		const r = asObj(await this.authed("POST", "/api/v1/redeem", { code: code.trim() }));
 		return { points: num(r.points) ?? 0, balance: num(r.balance) ?? 0 };
+	}
+
+	async invite(): Promise<CenterInvite> {
+		const r = asObj(await this.authed("GET", "/api/v1/invite"));
+		const rules = asObj(r.rules);
+		const code = str(r.code) ?? "";
+		const recent = (Array.isArray(r.recent) ? r.recent : []).flatMap((raw): CenterInvite["recent"] => {
+			const e = asObj(raw);
+			return [{ who: str(e.who) ?? "", points: num(e.points) ?? 0, at: str(e.at) ?? "" }];
+		});
+		return {
+			enabled: r.enabled === true,
+			inviterPoints: num(rules.inviterPoints) ?? 0,
+			inviteePoints: num(rules.inviteePoints) ?? 0,
+			maxPerUser: num(rules.maxPerUser) ?? 0,
+			link: str(r.link) ?? (code ? `${this.baseUrl}/register?invite=${encodeURIComponent(code)}` : ""),
+			code,
+			invited: num(r.invited) ?? 0,
+			earned: num(r.earned) ?? 0,
+			recent,
+		};
 	}
 
 	/** The bell's feed. Announcements need no login; the personal inbox is added when signed in and quietly left out when it cannot be read. */

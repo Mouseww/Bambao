@@ -881,6 +881,22 @@ export interface CenterAnnouncement {
 	body?: string;
 }
 
+/** The signed-in user's invite-for-points state, as the Bambao site reports it. */
+export interface CenterInvite {
+	/** False when the site has switched the campaign off. */
+	enabled: boolean;
+	inviterPoints: number;
+	inviteePoints: number;
+	/** 0 = no cap. */
+	maxPerUser: number;
+	/** Personal sign-up link to share. */
+	link: string;
+	code: string;
+	invited: number;
+	earned: number;
+	recent: { who: string; points: number; at: string }[];
+}
+
 /** One entry of the bell: a public announcement (readable signed out; read state is kept on the device) or a personal message. */
 export interface CenterNotice {
 	id: string;
@@ -1809,6 +1825,8 @@ export interface RpcMethods {
 	"center.logout": { params: Record<string, never>; result: null };
 	"center.checkin": { params: Record<string, never>; result: { reward: number; streak: number; balance: number } };
 	"center.redeem": { params: { code: string }; result: { points: number; balance: number } };
+	/** The invite link, rules and results. Needs sign-in. */
+	"center.invite": { params: Record<string, never>; result: CenterInvite };
 
 	/** AI vendors that can be signed in to with OAuth (subscription plans), and whether each one is. */
 	"subscription.list": { params: Record<string, never>; result: SubscriptionInfo[] };

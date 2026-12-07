@@ -4,12 +4,13 @@ import { cancelLogin, closeLoginDialog, checkinCenter, dismissCenterGuide, loadC
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { openExternal } from "../lib/links.ts";
 import { openSettings } from "../lib/store.ts";
+import { InviteCard } from "./InviteCard.tsx";
 import { Badge, Button, Field, Input, Modal, PageHeader } from "./ui.tsx";
 
 const M = defineMessages({
 	zh: {
 		title: "Bambao 账号",
-		subtitle: "登录是可选的：不登录也能使用 Bambao 的全部本地功能。登录后可以使用默认网关、签到领积分。",
+		subtitle: "登录是可选的：不登录也能使用 Bambao 的全部本地功能。登录后可以使用默认网关、签到领积分，邀请好友还能一起得积分。",
 		signedOutTitle: "登录后可以直接用默认网关",
 		signedOutBody: "不用自己找 API Key：登录即得一个开箱即用的 Bambao 网关，注册赠送积分，每天签到还能领。",
 		login: "登录 / 注册",
@@ -48,7 +49,7 @@ const M = defineMessages({
 	},
 	en: {
 		title: "Bambao account",
-		subtitle: "Signing in is optional: every local feature works without it. Signed in, you get the default gateway and daily points.",
+		subtitle: "Signing in is optional: every local feature works without it. Signed in, you get the default gateway, daily points, and invite rewards.",
 		signedOutTitle: "Sign in to use the default gateway",
 		signedOutBody: "No API key to hunt for: signing in gives you a ready-to-use Bambao gateway, sign-up points, and daily check-in points.",
 		login: "Sign in / Sign up",
@@ -275,6 +276,8 @@ export function AccountView() {
 								</Button>
 							</form>
 						</section>
+
+						<InviteCard />
 
 						<section className="flex items-center gap-3 rounded-xl border hairline bg-ink-900/60 p-4">
 							<Network className="size-4 shrink-0 text-ink-400" />

@@ -149,6 +149,19 @@ describe("CenterService", () => {
 		await expect(center.redeem("x")).rejects.toMatchObject({ code: "centerInvalidCode" });
 	});
 
+	it("invite: parses the site's rules and results, and falls back to a built link", async () => {
+		const { center } = await setup((url, init) => {
+			if (url.pathname === "/api/v1/auth/token") return { body: { accessToken: "at", expiresIn: 900, refreshToken: "rt", gatewayKey: "k", user: { id: "u1" } } };
+			if (url.pathname === "/api/v1/invite") return { body: { enabled: true, rules: { inviterPoints: 1000, inviteePoints: 500, maxPerUser: 10 }, code: "AB12CD", invited: 2, earned: 2000, recent: [{ who: "a***@x.com", points: 1000, at: "2026-01-02T00:00:00.000Z" }, "junk"] } };
+			return base(url, init);
+		});
+		await center.loginStart();
+		await center.loginPoll();
+		const r = await center.invite();
+		expect(r).toMatchObject({ enabled: true, inviterPoints: 1000, inviteePoints: 500, maxPerUser: 10, code: "AB12CD", invited: 2, earned: 2000, link: "https://center.test/register?invite=AB12CD" });
+		expect(r.recent[0]).toEqual({ who: "a***@x.com", points: 1000, at: "2026-01-02T00:00:00.000Z" });
+	});
+
 	it("requires a login for account actions", async () => {
 		const { center } = await setup(base);
 		await expect(center.checkin()).rejects.toMatchObject({ code: "centerNotLoggedIn" });
