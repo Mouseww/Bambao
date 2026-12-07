@@ -144,6 +144,8 @@ export interface GroupsStore {
 	allMessages(id: string): Promise<GroupMessage[]>;
 	append(id: string, msg: Omit<GroupMessage, "id" | "seq" | "at">): Promise<GroupMessage>;
 	clearMessages(id: string): Promise<void>;
+	/** Drop one message from the recent file; false when it is not there. */
+	removeMessage(id: string, seq: number): Promise<boolean>;
 }
 
 export function createGroupsStore(dataDir: string, now: () => number = Date.now): GroupsStore {
@@ -337,6 +339,14 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 			// The message is already saved; failing to bump the group's timestamp must not lose the reply.
 			await groupStore.update((c) => ({ list: c.list.map((g) => (g.id === id ? { ...g, updatedAt: now() } : g)) })).catch(() => undefined);
 			return added;
+		},
+		async removeMessage(id, seq) {
+			return exclusive(id, async (l) => {
+				if (!l.list.some((m) => m.seq === seq)) return false;
+				l.list = l.list.filter((m) => m.seq !== seq);
+				await writeFile(files(id).active, toLines(l.list));
+				return true;
+			});
 		},
 		async clearMessages(id) {
 			// The sequence keeps counting so cursors stay meaningful; the bots also start new sessions (see clear in index.ts).

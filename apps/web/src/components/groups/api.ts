@@ -155,6 +155,7 @@ export const groupsApi = {
 	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "concurrency" | "projects" | "archived">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
 	remove: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "remove", { id }),
 	send: (id: string, text: string, opts: { threadRoot?: number; peopleOnly?: boolean } = {}) => pluginCall<{ message: GroupMessage }>(PLUGIN, "send", { id, text, ...opts }),
+	recall: (id: string, seq: number) => pluginCall<{ ok: boolean }>(PLUGIN, "message.recall", { id, seq }),
 	direct: (botId: string) => pluginCall<{ group: Group }>(PLUGIN, "direct", { botId }),
 	threads: (id: string) => pluginCall<{ threads: ThreadSummary[] }>(PLUGIN, "threads", { id }),
 	thread: (id: string, root: number) => pluginCall<{ root: number; messages: GroupMessage[] }>(PLUGIN, "thread", { id, root }),

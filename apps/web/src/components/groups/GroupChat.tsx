@@ -1,10 +1,12 @@
 import clsx from "clsx";
-import { ArrowLeft, Settings2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Ellipsis, Settings2 } from "lucide-react";
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../lib/i18n.ts";
+import { showContextMenu } from "../../lib/contextMenu.ts";
+import { confirmDialog } from "../../lib/dialogs.ts";
 import { toast } from "../../lib/store.ts";
 import { Button, Dialog } from "../ui.tsx";
-import { type Bot, botById, type GroupDetail, type GroupMessage, groupsApi, type GroupSummary } from "./api.ts";
+import { type Bot, botById, downloadText, type GroupDetail, type GroupMessage, groupsApi, type GroupSummary } from "./api.ts";
 import { BotTile } from "./BotTile.tsx";
 import { Composer } from "./Composer.tsx";
 import { C } from "./copy.ts";
@@ -20,13 +22,12 @@ interface GroupChatProps {
 	bots: Bot[];
 	groups: GroupSummary[];
 	onBack?: () => void;
-	onRemoved: () => void;
 }
 
 type Tab = "messages" | "threads" | "tasks" | "files";
 
 /** One conversation: header with tabs, the stream, an optional thread beside it, and the box to say something. */
-export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChatProps) {
+export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 	const t = useT(M);
 	const c = useT(C);
 	const { group, messages, running } = detail;
@@ -47,6 +48,36 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 		setOpenRoot(null);
 	}, [group.id]);
 
+	const openMore = (e: MouseEvent<HTMLButtonElement>) => {
+		const r = e.currentTarget.getBoundingClientRect();
+		const exportMd = async () => {
+			const x = await groupsApi.exportGroup(group.id, "markdown");
+			if (x) downloadText(x.filename, x.content, "text/markdown");
+		};
+		const exportJson = async () => {
+			const x = await groupsApi.exportGroup(group.id, "json");
+			if (x) downloadText(x.filename, x.content, "application/json");
+		};
+		showContextMenu(r.right - 160, r.bottom + 4, [
+			{ label: t("clear"), danger: true, run: () => void clearAll() },
+			{ label: t("exportMd"), run: () => void exportMd() },
+			...(direct ? [] : [{ label: t("exportJson"), run: () => void exportJson() }]),
+		]);
+	};
+	const clearAll = async () => {
+		if (await confirmDialog(t("clearConfirm", { name: group.name }), { danger: true })) await groupsApi.clear(group.id);
+	};
+	const resend = (m: GroupMessage) => {
+		// A failed reply is retried by asking again what the user last said in the same place.
+		const ask = m.from.kind === "user" ? m : [...messages].reverse().find((x) => x.seq < m.seq && x.from.kind === "user" && x.threadRoot === m.threadRoot);
+		if (ask) void groupsApi.send(group.id, ask.text, ask.threadRoot !== undefined ? { threadRoot: ask.threadRoot } : {});
+	};
+	const recall = async (m: GroupMessage) => {
+		const r = await groupsApi.recall(group.id, m.seq);
+		if (r && openRoot === m.seq) setOpenRoot(null);
+	};
+
+	const canResend = (m: GroupMessage) => !running && (m.from.kind === "user" ? !m.taskId : m.status === "error" || m.status === "aborted");
 	const stream = useMemo(() => mainStream(messages), [messages]);
 	const infos = useMemo(() => threadInfos(messages, bots), [messages, bots]);
 	const turns = (running?.active ?? []).filter((a) => a.threadRoot === undefined);
@@ -74,44 +105,46 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 	return (
 		<div className="flex h-full min-h-0">
 			<div className="flex h-full min-w-0 flex-1 flex-col">
-				<header className="flex h-12 shrink-0 items-center gap-2 border-b hairline px-3">
+				<header className="flex h-12 shrink-0 items-center gap-2.5 px-3">
 					{onBack && (
 						<button type="button" onClick={onBack} aria-label={t("back")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
 							<ArrowLeft className="size-4" />
 						</button>
 					)}
 					{direct && members[0] && <BotTile bot={members[0]} size="md" />}
-					<div className="min-w-0">
-						<div className="truncate text-sm font-semibold text-ink-100">{direct ? (members[0]?.name ?? group.name) : group.name}</div>
+					<div className="min-w-0 flex-1">
+						<div className="truncate text-base leading-tight font-semibold text-ink-100">{direct ? (members[0]?.name ?? group.name) : group.name}</div>
 						<div className="truncate text-xs text-ink-500">{direct ? members[0]?.intro : group.topic || c("membersN", { n: members.length })}</div>
 					</div>
-					<nav className="mx-3 flex h-full items-stretch gap-1 max-md:hidden">
-						{tabs
-							.filter((x) => !direct || x.key === "messages" || x.key === "files")
-							.map((x) => (
-								<button
-									key={x.key}
-									type="button"
-									onClick={() => setTab(x.key)}
-									className={clsx("relative px-2.5 text-sm transition-colors", tab === x.key ? "text-ink-100 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-ember-500" : "text-ink-400 hover:text-ink-200")}
-								>
-									{x.label}
-									{x.count ? <span className="ml-1 text-xs text-ink-500">{x.count}</span> : null}
-								</button>
-							))}
-					</nav>
-					<span className="flex-1" />
 					{!direct && (
-						<span className="flex items-center gap-1.5" title={members.map((m) => m.name).join("、")}>
+						<span className="flex items-center gap-1.5 max-sm:hidden" title={members.map((m) => m.name).join("、")}>
 							{members.slice(0, 6).map((m) => (
 								<BotTile key={m.id} bot={m} size="md" badge={false} />
 							))}
 						</span>
 					)}
+					<button type="button" onClick={openMore} aria-label={c("groupMore")} title={c("groupMore")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
+						<Ellipsis className="size-4" />
+					</button>
 					<button type="button" onClick={() => setSettings(true)} aria-label={t("settings")} title={t("settings")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
 						<Settings2 className="size-4" />
 					</button>
 				</header>
+				<nav className="flex h-9 shrink-0 items-stretch gap-1 border-b hairline px-3">
+					{tabs
+						.filter((x) => !direct || x.key === "messages" || x.key === "files")
+						.map((x) => (
+							<button
+								key={x.key}
+								type="button"
+								onClick={() => setTab(x.key)}
+								className={clsx("relative flex items-center px-3 text-sm transition-colors", tab === x.key ? "text-ink-100 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-ember-500" : "text-ink-400 hover:text-ink-200")}
+							>
+								{x.label}
+								{x.count ? <span className="ml-1.5 text-xs text-ink-500">{x.count}</span> : null}
+							</button>
+						))}
+				</nav>
 
 				{tab === "messages" && (
 					<>
@@ -121,7 +154,7 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 								const el = e.currentTarget;
 								nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
 							}}
-							className="min-h-0 flex-1 overflow-y-auto px-4 py-5"
+							className="min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-4 [mask-image:linear-gradient(to_bottom,transparent,black_20px)]"
 						>
 							<div className="mx-auto w-full max-w-3xl">
 								{direct && members[0] && <p className="my-2 text-center text-xs text-ink-500">{c("directHint", { name: members[0].name })}</p>}
@@ -147,6 +180,8 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 										onForward={m.from.kind === "system" ? undefined : () => setForwarding(m)}
 										onReply={direct || m.from.kind === "system" ? undefined : () => open(m.seq)}
 										onOpenThread={() => open(m.seq)}
+										onResend={canResend(m) ? () => resend(m) : undefined}
+										onRecall={m.from.kind === "system" || m.taskId || m.proposalId || running ? undefined : () => void recall(m)}
 									/>
 								))}
 								{running?.pending && running.threadRoot === undefined && turns.length === 0 && <Preparing queue={running.queue} bots={bots} />}
@@ -182,6 +217,8 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 					running={running}
 					onClose={() => setOpenRoot(null)}
 					onForward={setForwarding}
+					onResend={resend}
+					onRecall={(m) => void recall(m)}
 				/>
 			)}
 
@@ -194,7 +231,7 @@ export function GroupChat({ detail, bots, groups, onBack, onRemoved }: GroupChat
 					</div>
 				</Dialog>
 			)}
-			{settings && !direct && <GroupSettings group={group} bots={bots} dir={detail.dir} onClose={() => setSettings(false)} onRemoved={onRemoved} />}
+			{settings && !direct && <GroupSettings group={group} bots={bots} dir={detail.dir} onClose={() => setSettings(false)} />}
 		</div>
 	);
 }

@@ -10,6 +10,7 @@ import { exportJson, exportMarkdown, forwardText, parseImport } from "./transfer
 import { createCollab, resolveMember } from "./collab.ts";
 import { createProposalsStore } from "./proposals.ts";
 import { createTasksStore, STATUS_LABEL, TASK_STATUSES, type Actor } from "./tasks.ts";
+import { recallRefusal } from "./recall.ts";
 import { rootOf, scopeOf, summarizeThreads } from "./threads.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -197,6 +198,21 @@ export default definePlugin({
 				await store.clearMessages(group.id);
 				// The bots' sessions remember the old talk; starting new ones makes "clear" mean what it says.
 				await store.updateGroup(group.id, (g) => ({ ...g, sessions: {}, cursor: {}, threadSessions: undefined, threadCursor: undefined, relevance: undefined }));
+				ctx.notifyChanged();
+				return { ok: true };
+			}),
+		);
+
+		ctx.rpc(
+			"message.recall",
+			handle(async (p) => {
+				const group = await requireGroup(p);
+				const seq = Number(p.seq);
+				// A round in flight may still be reading what is being taken back.
+				if (rooms.running(group.id)) throw new InputError("正在回复，先停止再撤回");
+				const why = recallRefusal(await store.messages(group.id), seq);
+				if (why) throw new InputError(why);
+				await store.removeMessage(group.id, seq);
 				ctx.notifyChanged();
 				return { ok: true };
 			}),

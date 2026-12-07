@@ -1,7 +1,8 @@
 import clsx from "clsx";
-import { ChevronRight, FileText, Forward, LoaderCircle, MessageSquareReply } from "lucide-react";
+import { Check, ChevronRight, Copy, FileText, Forward, LoaderCircle, MessageSquareReply, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../../lib/i18n.ts";
+import { copyToClipboard } from "../../lib/clipboard.ts";
 import { openFile, openSession } from "../../lib/store.ts";
 import { Markdown } from "../Markdown.tsx";
 import { Badge } from "../ui.tsx";
@@ -67,14 +68,24 @@ export interface MessageRowProps {
 	fresh?: boolean;
 	onForward?: () => void;
 	onReply?: () => void;
+	/** Send the words again (the user's own message, or the question behind a failed reply). */
+	onResend?: () => void;
+	/** Take the message out of the record. */
+	onRecall?: () => void;
 	onOpenThread?: () => void;
 }
 
 /** One message: the user's bubble, a member's words under its face, or a quiet line from the system. */
-export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, fresh, onForward, onReply, onOpenThread }: MessageRowProps) {
+export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, fresh, onForward, onReply, onResend, onRecall, onOpenThread }: MessageRowProps) {
 	const t = useT(M);
 	const c = useT(C);
 	const [full, setFull] = useState(false);
+	const [copied, setCopied] = useState(false);
+	const copy = async () => {
+		await copyToClipboard(m.text);
+		setCopied(true);
+		setTimeout(() => setCopied(false), 1200);
+	};
 	const task = m.taskId ? tasks.find((x) => x.id === m.taskId) : undefined;
 	const proposal = m.proposalId ? proposals.find((x) => x.id === m.proposalId) : undefined;
 
@@ -95,9 +106,22 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 					<MessageSquareReply className="size-3.5" />
 				</button>
 			)}
+			<button type="button" onClick={() => void copy()} title={copied ? c("copiedDone") : c("copyAction")} aria-label={c("copyAction")} className="rounded-md p-1 text-ink-500 hover:bg-ink-800 hover:text-ink-200">
+				{copied ? <Check className="size-3.5 text-moss-400" /> : <Copy className="size-3.5" />}
+			</button>
+			{onResend && (
+				<button type="button" onClick={onResend} title={m.from.kind === "user" ? c("resendAction") : c("retryAction")} aria-label={c("resendAction")} className="rounded-md p-1 text-ink-500 hover:bg-ink-800 hover:text-ink-200">
+					<RotateCcw className="size-3.5" />
+				</button>
+			)}
 			{onForward && (
 				<button type="button" onClick={onForward} title={t("forward")} aria-label={t("forward")} className="rounded-md p-1 text-ink-500 hover:bg-ink-800 hover:text-ink-200">
 					<Forward className="size-3.5" />
+				</button>
+			)}
+			{onRecall && (
+				<button type="button" onClick={onRecall} title={m.from.kind === "user" ? c("recallAction") : c("deleteMsgAction")} aria-label={c("recallAction")} className="rounded-md p-1 text-ink-500 hover:bg-ink-800 hover:text-rose-400">
+					{m.from.kind === "user" ? <Undo2 className="size-3.5" /> : <Trash2 className="size-3.5" />}
 				</button>
 			)}
 		</span>
@@ -135,7 +159,8 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 	return (
 		<div className={clsx("group/msg flex gap-3", cont ? "pt-0.5" : "pt-3", fresh && "animate-rise")}>
 			<div className="w-8 shrink-0">{!cont && (m.from.kind === "bot" ? <BotTile bot={speaker} size="lg" /> : null)}</div>
-			<div className="min-w-0 flex-1">
+			<div className="relative min-w-0 flex-1">
+				{cont && <span className="absolute top-0 right-0">{actions}</span>}
 				{!cont && (
 					<div className="mb-0.5 flex h-5 items-center gap-2">
 						<span className="text-sm font-semibold text-ink-100">{m.from.kind === "user" ? c("taskYou") : (speaker?.name ?? t("removedBot"))}</span>

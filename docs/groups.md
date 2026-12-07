@@ -122,6 +122,7 @@ Bambao 的方向是"个人 agent"：一个人身边有一组各有专长的 bot�
 | `update` | `{ id, name?, topic?, members?, mode?, access?, maxHops?, archived? }` | `{ group }` |
 | `remove` | `{ id }` | `{ ok }` |
 | `send` | `{ id, text, threadRoot?, peopleOnly? }` | `{ message }`（立即返回，bot 回复通过 `notifyChanged` 推送后再 `get`） |
+| `message.recall` | `{ id, seq }` | `{ ok }`：把一条消息从记录里撤掉。群正在回复、系统消息、任务/提议卡片、已有话题回复的根消息、已进归档的旧消息都拒绝；成员背后的会话仍记得说过的话 |
 | `stop` | `{ id }` | `{ ok }` |
 | `clear` | `{ id }` | `{ ok }`：清空消息，同时让 bot 下次发言重开会话 |
 | `export` | `{ id, format: "json" \| "markdown" }` | `{ filename, content }` |

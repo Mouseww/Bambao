@@ -1,12 +1,11 @@
 import clsx from "clsx";
 import { Crown, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { confirmDialog } from "../../lib/dialogs.ts";
 import { useT } from "../../lib/i18n.ts";
 import { toast, useStore } from "../../lib/store.ts";
 import { Button, Dialog, Field, Input } from "../ui.tsx";
 import { BotEditor } from "./BotEditor.tsx";
-import { type Bot, botById, downloadText, type Group, type GroupAccess, type GroupMode, groupsApi } from "./api.ts";
+import { type Bot, botById, type Group, type GroupAccess, type GroupMode, groupsApi } from "./api.ts";
 import { BotTile } from "./BotTile.tsx";
 import { C } from "./copy.ts";
 import { M } from "./messages.ts";
@@ -16,11 +15,10 @@ interface GroupSettingsProps {
 	bots: Bot[];
 	dir: string;
 	onClose: () => void;
-	onRemoved: () => void;
 }
 
 /** Name, topic, members (host first), how they take turns and what they may do. */
-export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSettingsProps) {
+export function GroupSettings({ group, bots, dir, onClose }: GroupSettingsProps) {
 	const t = useT(M);
 	const c = useT(C);
 	const [name, setName] = useState(group.name);
@@ -47,23 +45,6 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 		if (!r) return toast(t("failedAction"), "error");
 		onClose();
 	};
-	const clear = async () => {
-		if (!(await confirmDialog(t("clearConfirm", { name: group.name }), { danger: true }))) return;
-		if (await groupsApi.clear(group.id)) onClose();
-	};
-	const exportAs = async (format: "json" | "markdown") => {
-		const r = await groupsApi.exportGroup(group.id, format);
-		if (!r) return toast(t("failedAction"), "error");
-		downloadText(r.filename, r.content, format === "json" ? "application/json" : "text/markdown");
-	};
-	const archive = async () => {
-		if (await groupsApi.update(group.id, { archived: !group.archived })) onClose();
-	};
-	const remove = async () => {
-		if (!(await confirmDialog(t("removeConfirm", { name: group.name }), { danger: true }))) return;
-		if (await groupsApi.remove(group.id)) onRemoved();
-	};
-
 	if (editing) return <BotEditor bot={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={(b) => editing === "new" && setMembers((m) => [...m, b.id])} />;
 
 	return (
@@ -163,21 +144,6 @@ export function GroupSettings({ group, bots, dir, onClose, onRemoved }: GroupSet
 			</Field>
 
 			<div className="flex flex-wrap items-center gap-2 pt-1">
-				<Button variant="danger" onClick={() => void remove()}>
-					{t("remove")}
-				</Button>
-				<Button variant="ghost" onClick={() => void clear()}>
-					{t("clear")}
-				</Button>
-				<Button variant="ghost" onClick={() => void archive()}>
-					{group.archived ? t("unarchive") : t("archive")}
-				</Button>
-				<Button variant="ghost" onClick={() => void exportAs("json")}>
-					{t("exportJson")}
-				</Button>
-				<Button variant="ghost" onClick={() => void exportAs("markdown")}>
-					{t("exportMd")}
-				</Button>
 				<span className="flex-1" />
 				<Button onClick={onClose}>{t("cancel")}</Button>
 				<Button variant="primary" disabled={busy || !name.trim()} onClick={() => void save()}>

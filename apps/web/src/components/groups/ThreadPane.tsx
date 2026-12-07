@@ -20,10 +20,12 @@ interface ThreadPaneProps {
 	running: RunningState | null;
 	onClose: () => void;
 	onForward: (m: GroupMessage) => void;
+	onResend: (m: GroupMessage) => void;
+	onRecall: (m: GroupMessage) => void;
 }
 
 /** One thread beside the stream: the message it hangs on, the replies, and a box that carries on with whoever spoke last. */
-export function ThreadPane({ groupId, dir, root, loaded, bots, members, tasks, proposals, running, onClose, onForward }: ThreadPaneProps) {
+export function ThreadPane({ groupId, dir, root, loaded, bots, members, tasks, proposals, running, onClose, onForward, onResend, onRecall }: ThreadPaneProps) {
 	const c = useT(C);
 	const fromLoaded = threadMessages(loaded, root);
 	const haveRoot = fromLoaded.some((m) => m.seq === root);
@@ -58,13 +60,13 @@ export function ThreadPane({ groupId, dir, root, loaded, bots, members, tasks, p
 				</button>
 			</header>
 			<div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-				{head && <MessageRow groupId={groupId} dir={dir} m={head} bots={bots} tasks={tasks} proposals={proposals} onForward={() => onForward(head)} />}
+				{head && <MessageRow groupId={groupId} dir={dir} m={head} bots={bots} tasks={tasks} proposals={proposals} onForward={() => onForward(head)} onRecall={running || head.taskId || head.proposalId || replies.length > 0 ? undefined : () => onRecall(head)} />}
 				<div className="my-3 flex items-center gap-3 text-xs text-ink-500">
 					<span>{c("threadRepliesN", { n: replies.length })}</span>
 					<span className="h-px flex-1 bg-ink-800" />
 				</div>
 				{replies.map((m, i) => (
-					<MessageRow key={m.id} groupId={groupId} dir={dir} m={m} prev={replies[i - 1]} bots={bots} tasks={tasks} proposals={proposals} onForward={m.from.kind === "system" ? undefined : () => onForward(m)} />
+					<MessageRow key={m.id} groupId={groupId} dir={dir} m={m} prev={replies[i - 1]} bots={bots} tasks={tasks} proposals={proposals} onForward={m.from.kind === "system" ? undefined : () => onForward(m)} onResend={!running && (m.from.kind === "user" || m.status === "error" || m.status === "aborted") && m.from.kind !== "system" ? () => onResend(m) : undefined} onRecall={m.from.kind === "system" || m.taskId || m.proposalId || running ? undefined : () => onRecall(m)} />
 				))}
 				{running?.pending && running.threadRoot === root && turns.length === 0 && <Preparing queue={running.queue} bots={bots} />}
 				{turns.map((a) => (
