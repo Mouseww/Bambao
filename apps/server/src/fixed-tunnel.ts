@@ -3,10 +3,21 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TunnelStatus } from "@bambao/protocol";
+import { bambaoDownloadBase, withMirrors } from "./mirrors.ts";
 import { fetchFile, NetworkError } from "./tunnel.ts";
 
 const FRP_VERSION = "0.61.1";
 const FRP_RELEASE = `https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}`;
+
+/** SHA-256 of each frp release archive, from the official frp_sha256_checksums.txt. Update together with FRP_VERSION. */
+export const FRP_SHA256: Readonly<Record<string, string>> = {
+	"frp_0.61.1_darwin_amd64.tar.gz": "403a0ee5e92f083a863d984b7af1e9d70ba2aaa28e87f42f1fe085adf76b8491",
+	"frp_0.61.1_darwin_arm64.tar.gz": "3e65f13a17a284bd6013e6bb6856bc2720074cea6094cc446c1f4c3932154c2d",
+	"frp_0.61.1_linux_amd64.tar.gz": "bff260b68ca7b1461182a46c4f34e9709ba32764eed30a15dd94ac97f50a2c40",
+	"frp_0.61.1_linux_arm64.tar.gz": "af6366f2b43920ebfe6235dba6060770399ed1fb18601e5818552bd46a7621f8",
+	"frp_0.61.1_windows_amd64.zip": "e0094cd0baf03d5ff9ce9739199406871ad8788cf51e766f00ad3a9e7a836f3a",
+	"frp_0.61.1_windows_arm64.zip": "099914b6f66b1d983a9402e3a9a116bccc683c877f6dbfbbb5c0f171b584675f",
+};
 
 /** What Center's GET /api/v1/tunnel/config says, plus the account's tunnel token. */
 export interface FixedTunnelConfig {
@@ -99,7 +110,8 @@ export class FixedTunnel {
 		const work = join(this.binDir, "frp-extract");
 		const target = join(this.binDir, this.exe);
 		try {
-			await fetchFile(`${FRP_RELEASE}/${asset}`, archive, "frpc");
+			// Bambao's own server first (reachable from mainland China), then GitHub, then GitHub mirrors.
+			await fetchFile([`${bambaoDownloadBase()}/frp/v${FRP_VERSION}/${asset}`, ...withMirrors(`${FRP_RELEASE}/${asset}`)], archive, "frpc", FRP_SHA256[asset]);
 			await rm(work, { recursive: true, force: true });
 			await mkdir(work, { recursive: true });
 			// bsdtar (Windows 10+, macOS) reads zip and tar.gz; GNU tar reads tar.gz.
@@ -108,6 +120,12 @@ export class FixedTunnel {
 			if (!dir) throw new Error("压缩包里没有 frpc");
 			await rename(join(work, dir, this.exe), target);
 			if (process.platform !== "win32") await chmod(target, 0o755);
+			// The file may have come through a third-party mirror: refuse anything that is not the frpc we asked for.
+			const ver = spawnSync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+			if (ver.status !== 0 || ver.stdout.trim() !== FRP_VERSION) {
+				await rm(target, { force: true });
+				throw new NetworkError("下载的 frpc 校验失败（版本不符），已丢弃。请重试或手动安装 frpc 并加入 PATH");
+			}
 		} finally {
 			await rm(archive, { force: true });
 			await rm(work, { recursive: true, force: true });

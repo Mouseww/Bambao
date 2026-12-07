@@ -1,8 +1,10 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { TunnelStatus } from "@bambao/protocol";
+import { withMirrors } from "./mirrors.ts";
 import { detectProxy } from "./proxy.ts";
 
 const RELEASE = "https://github.com/cloudflare/cloudflared/releases/latest/download";
@@ -16,13 +18,33 @@ export function proxyUrl(): string | undefined {
 	return detectProxy()?.url;
 }
 
-/** Downloads with curl (ships with Windows 10+, macOS and most Linux), which honours the proxy. */
-export async function fetchFile(url: string, dest: string, what = "cloudflared"): Promise<void> {
+async function sha256File(path: string): Promise<string> {
+	return createHash("sha256").update(await readFile(path)).digest("hex");
+}
+
+/**
+ * Downloads with curl (ships with Windows 10+, macOS and most Linux), which honours the proxy.
+ * GitHub release URLs are tried directly first, then through the mirrors in mirrors.ts, so a network
+ * that cannot reach github.com still gets the file. Other URLs are fetched once.
+ */
+export async function fetchFile(url: string | readonly string[], dest: string, what = "cloudflared", expectedSha256?: string): Promise<void> {
 	const proxy = proxyUrl();
-	const args = ["-fL", "--retry", "2", "--connect-timeout", "20", "-o", dest, ...(proxy ? ["-x", proxy] : []), url];
-	const r = spawnSync("curl", args, { encoding: "utf8", windowsHide: true });
-	if (r.error) throw new Error(`下载 ${what} 需要 curl，请安装 curl 或手动安装 ${what} 并加入 PATH`);
-	if (r.status !== 0) throw new NetworkError(`下载 ${what} 失败${proxy ? `（代理 ${proxy}）` : "（未检测到代理）"}：${(r.stderr ?? "").trim().split("\n").pop() ?? ""}。可手动安装 ${what} 并加入 PATH 后重试`);
+	const urls = typeof url === "string" ? withMirrors(url) : [...url];
+	const multi = urls.length > 1;
+	let last = "";
+	for (const u of urls) {
+		// With fallbacks available an unreachable host should fail fast instead of burning a minute.
+		const args = ["-fL", "--retry", multi ? "1" : "2", "--connect-timeout", multi ? "8" : "20", "--max-time", "300", "-o", dest, ...(proxy ? ["-x", proxy] : []), u];
+		const r = spawnSync("curl", args, { encoding: "utf8", windowsHide: true });
+		if (r.error) throw new Error(`下载 ${what} 需要 curl，请安装 curl 或手动安装 ${what} 并加入 PATH`);
+		if (r.status === 0) {
+			// A pinned hash makes any source, including a third-party mirror, safe to use: a wrong file is dropped and the next source tried.
+			if (!expectedSha256 || (await sha256File(dest)) === expectedSha256) return;
+			last = "文件校验失败（SHA-256 不符）";
+		} else last = (r.stderr ?? "").trim().split("\n").pop() ?? "";
+		await rm(dest, { force: true });
+	}
+	throw new NetworkError(`下载 ${what} 失败（已尝试 ${urls.length} 个地址${proxy ? `，代理 ${proxy}` : "，未检测到代理"}）：${last}。可手动安装 ${what} 并加入 PATH 后重试`);
 }
 
 /** Release asset for this OS/CPU, or null when Cloudflare publishes none. */
