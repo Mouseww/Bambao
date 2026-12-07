@@ -4,8 +4,13 @@ import { createHmac, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { ConfigStore } from "./config.ts";
 import { SigningProxy, type Ticket } from "./center-proxy.ts";
+import { generateDeviceKey, isUsableDeviceKey, sessionIdFromJwt, signHandshake, type DeviceKey } from "./center-device-key.ts";
 
-/** Baked into the build (BAMBAO_HANDSHAKE_SECRET at bundle time or in the environment); empty when the server does not ask for proof. */
+/**
+ * Legacy proof for sessions that have no device key (signed in before device keys existed). Baked into the build
+ * (BAMBAO_HANDSHAKE_SECRET at bundle time or in the environment); empty when the server does not ask for proof.
+ * Sessions with a device key sign the handshake with it instead and need no secret.
+ */
 const HANDSHAKE_SECRET = process.env.BAMBAO_HANDSHAKE_SECRET ?? "";
 const HANDSHAKE_BACKOFF_MS = 5 * 60_000;
 
@@ -14,6 +19,8 @@ export const DEFAULT_CENTER_URL = "https://bambao.us.goldras.edu.kg";
 /** Secrets of the signed-in account. Only ever written owner-only. */
 interface CenterState {
 	deviceId: string;
+	/** Identity registered with the account at sign-in; signs the gateway handshake. */
+	deviceKey?: DeviceKey;
 	refreshToken?: string;
 	accessToken?: string;
 	/** Epoch ms. */
@@ -90,7 +97,7 @@ export class CenterService {
 	readonly baseUrl: string;
 	private readonly file: string;
 	private state: CenterState | undefined;
-	private pending: { deviceCode: string; expiresAt: number } | undefined;
+	private pending: { deviceCode: string; expiresAt: number; key: DeviceKey } | undefined;
 	private refreshing: Promise<void> | undefined;
 	private writing: Promise<void> = Promise.resolve();
 	private readonly doFetch: typeof fetch;
@@ -240,8 +247,10 @@ export class CenterService {
 	async loginStart(): Promise<CenterLoginStart> {
 		const s = await this.load();
 		let r: Json;
+		// A fresh key per sign-in, kept in memory until the login completes so a half-finished sign-in cannot break a working session.
+		const key = generateDeviceKey();
 		try {
-			r = asObj(await this.http("POST", "/api/v1/auth/device", { body: { clientName: "Bambao", platform: process.platform, deviceId: s.deviceId, appVersion: this.opts.version } }));
+			r = asObj(await this.http("POST", "/api/v1/auth/device", { body: { clientName: "Bambao", platform: process.platform, deviceId: s.deviceId, appVersion: this.opts.version, devicePublicKey: key.publicKey } }));
 		} catch (err) {
 			throw toAppError(err);
 		}
@@ -249,7 +258,7 @@ export class CenterService {
 		const verifyUrl = str(r.verifyUrl);
 		if (!deviceCode || !verifyUrl) throw new AppError("centerError", { code: "bad_response" });
 		const expiresIn = num(r.expiresIn) ?? 600;
-		this.pending = { deviceCode, expiresAt: Date.now() + expiresIn * 1000 };
+		this.pending = { deviceCode, expiresAt: Date.now() + expiresIn * 1000, key };
 		return { userCode: str(r.userCode) ?? "", verifyUrl, interval: Math.max(1, num(r.interval) ?? 5), expiresIn };
 	}
 
@@ -282,6 +291,9 @@ export class CenterService {
 		this.pending = undefined;
 		const s = await this.load();
 		this.applyTokens(s, r);
+		s.deviceKey = p.key;
+		this.ticketCache = undefined;
+		this.handshakeFailedAt = 0;
 		await this.save();
 		// The login stands even if the gateway cannot be set up right now; status() retries.
 		await this.syncGateway().catch(() => {});
@@ -460,7 +472,12 @@ export class CenterService {
 		const ts = Math.floor(Date.now() / 1000);
 		const proof = HANDSHAKE_SECRET ? createHmac("sha256", HANDSHAKE_SECRET).update(String(ts)).digest("hex") : undefined;
 		try {
-			const r = asObj(await this.authed("POST", "/api/v1/gateway/handshake", { ts, ...(proof ? { proof } : {}) }));
+			// A session with a registered device key proves itself with it. The Center ignores the signature for older
+			// sessions that have none and falls back to `proof`, so both are sent when available.
+			const key = (await this.load()).deviceKey;
+			const sid = isUsableDeviceKey(key) ? sessionIdFromJwt((await this.accessToken()) ?? "") : undefined;
+			const deviceSig = key && sid ? signHandshake(key, sid, ts) : undefined;
+			const r = asObj(await this.authed("POST", "/api/v1/gateway/handshake", { ts, ...(proof ? { proof } : {}), ...(deviceSig ? { deviceSig } : {}) }));
 			const ticket = str(r.ticket);
 			const signKey = str(r.signKey);
 			if (!ticket || !signKey) throw new AppError("centerError", { code: "bad_handshake" });
