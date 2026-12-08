@@ -1,9 +1,9 @@
 import clsx from "clsx";
-import { AppWindow, Check, Loader2, Send, ShieldAlert, X } from "lucide-react";
+import { AppWindow, Check, Loader2, Send, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Markdown } from "./Markdown.tsx";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import type { PetApproval, PetJob, PetLive } from "../lib/petLive.ts";
+import type { PetAlert, PetApproval, PetJob, PetLive } from "../lib/petLive.ts";
 
 const M = defineMessages({
 	zh: {
@@ -25,6 +25,8 @@ const M = defineMessages({
 		stopped: "已停止",
 		stop: "停止",
 		hint: "只看不改。要改文件请在设置里允许",
+		dismissAll: "全部忽略",
+		alertTitle: "{n} 条提醒",
 	},
 	en: {
 		wants: "{name} wants to act on your computer",
@@ -45,11 +47,23 @@ const M = defineMessages({
 		stopped: "Stopped",
 		stop: "Stop",
 		hint: "Read-only. Allow edits in Settings",
+		dismissAll: "Dismiss all",
+		alertTitle: "{n} alerts",
 	},
 });
 
 export const CARD_W = 288;
 const BUBBLE_MIN_MS = 3500;
+const DISMISSED_KEY = "bambao.pet.alertsSeen";
+const ALERT_MAX_AGE = 24 * 3600_000;
+
+const loadSeen = (): Set<string> => {
+	try {
+		return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]") as string[]);
+	} catch {
+		return new Set();
+	}
+};
 
 /** How long a line stays up: long ones need longer to read. */
 export const bubbleMs = (text: string) => Math.min(14_000, Math.max(BUBBLE_MIN_MS, text.length * 180));
@@ -88,7 +102,8 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 		const timer = window.setTimeout(() => setShown((s) => (s === bubble.id ? "" : s)), bubbleMs(bubble.text));
 		return () => window.clearTimeout(timer);
 	}, [bubble?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-	const line = bubble && shown === bubble.id ? bubble : null;
+	// an alert already listed on the card does not also need a bubble
+	const line = bubble && shown === bubble.id && !(live?.alerts ?? []).some((a) => a.text === bubble.text && !seen.has(a.id)) ? bubble : null;
 
 	const [, tick] = useState(0);
 	useEffect(() => {
@@ -98,9 +113,18 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 	}, [approval?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	const busy = live && (live.state === "thinking" || live.state === "working") && !approval;
+	// Patrol alerts stay on the card until dismissed, so several at once are all readable; dismissals survive a restart.
+	const [seen, setSeen] = useState(loadSeen);
+	const dismiss = (ids: string[]) =>
+		setSeen((cur) => {
+			const next = new Set([...cur, ...ids]);
+			localStorage.setItem(DISMISSED_KEY, JSON.stringify([...next].slice(-60)));
+			return next;
+		});
+	const alerts = (live?.alerts ?? []).filter((a) => !seen.has(a.id) && (live?.now ?? Date.now()) - a.at < ALERT_MAX_AGE);
 	const [hiddenJob, setHiddenJob] = useState("");
 	const showJob = job && job.id !== hiddenJob && (job.status === "running" || Date.now() - job.at < 600_000) && askOpen;
-	const visible = Boolean(approval || line || askOpen || busy || menu);
+	const visible = Boolean(approval || line || askOpen || busy || menu || alerts.length);
 
 	useEffect(() => {
 		const el = root.current;
@@ -130,6 +154,7 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 							{live?.state === "working" && live.tool ? t("tool", { tool: live.tool }) : t("thinking")}
 						</div>
 					)}
+					{alerts.length > 0 && !menu && <AlertList alerts={alerts} onDismiss={(ids) => dismiss(ids)} />}
 					{menu}
 					{askOpen && <AskBox name={name} onAsk={onAsk} onOpenMain={onOpenMain} onClose={onClose} busy={job?.status === "running"} />}
 				</>
@@ -228,6 +253,33 @@ function AskBox({ name, onAsk, onOpenMain, onClose, busy }: { name: string; onAs
 			<button type="button" onClick={onClose} title={t("close")} className="rounded-lg p-1.5 text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100">
 				<X className="size-4" />
 			</button>
+		</div>
+	);
+}
+
+function AlertList({ alerts, onDismiss }: { alerts: PetAlert[]; onDismiss: (ids: string[]) => void }) {
+	const t = useT(M);
+	return (
+		<div className="animate-pop rounded-xl border border-rose-400/35 bg-pop p-1.5 text-sm sheen">
+			{alerts.length > 1 && (
+				<div className="flex items-center gap-2 px-2 pb-1 pt-0.5 text-xs text-ink-400">
+					<span className="flex-1">{t("alertTitle", { n: alerts.length })}</span>
+					<button type="button" onClick={() => onDismiss(alerts.map((a) => a.id))} className="rounded-md px-1.5 py-0.5 text-ink-300 transition-colors hover:bg-ink-800 hover:text-ink-100">
+						{t("dismissAll")}
+					</button>
+				</div>
+			)}
+			<div className="max-h-52 space-y-0.5 overflow-y-auto">
+				{alerts.map((a) => (
+					<div key={a.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-[rgb(var(--hair)/0.05)]">
+						<TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-rose-400" />
+						<span className="min-w-0 flex-1 leading-relaxed text-ink-100 [overflow-wrap:anywhere]">{a.text}</span>
+						<button type="button" onClick={() => onDismiss([a.id])} className="shrink-0 rounded-md p-1 text-ink-500 transition-colors hover:bg-ink-800 hover:text-ink-100">
+							<X className="size-3.5" />
+						</button>
+					</div>
+				))}
+			</div>
 		</div>
 	);
 }
