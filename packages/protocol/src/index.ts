@@ -1762,6 +1762,8 @@ export interface RpcMethods {
 	"fs.pick": { params: { start?: string; /** Localized dialog title; the client supplies it because the server has no UI language. */ title?: string }; result: { path: string | null } };
 	/** Create a folder for a new workspace; the returned listing is the parent, refreshed. */
 	"fs.mkdir": { params: { parent: string; name: string }; result: DirListing };
+	/** `git clone` a repository (https / ssh / git address) into a new folder under `parent`; `name` defaults to the repository's name. Returns the new folder. */
+	"fs.clone": { params: { url: string; parent: string; name?: string }; result: { path: string } };
 
 	"settings.get": { params: Record<string, never>; result: HostSettings };
 	"settings.set": { params: Partial<HostSettings>; result: HostSettings };

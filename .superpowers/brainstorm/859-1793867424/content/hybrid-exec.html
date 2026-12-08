@@ -1,0 +1,47 @@
+<h2>一个大脑，两只手：两种执行模式</h2>
+<p class="subtitle">每个团队会话只有一个 Agent（大脑）。它有两套工具（两只手）：团队 server 上的，和你本机的。模式只决定大脑默认待在哪边，另一边按需调用。</p>
+
+<style>
+.hx { font-size:12px; line-height:1.45; }
+.hx .row { display:grid; grid-template-columns: 1fr 70px 1fr; gap:6px; align-items:stretch; margin:8px 0 16px; }
+.hx .m { border:1.5px solid rgba(128,128,128,.45); border-radius:10px; padding:10px; }
+.hx .m h5 { margin:0 0 6px; font-size:12.5px; }
+.hx .team { background:rgba(127,178,217,.10); border-color:rgba(127,178,217,.65); }
+.hx .local { background:rgba(155,199,122,.10); border-color:rgba(155,199,122,.7); }
+.hx .brain { display:inline-block; padding:3px 9px; border-radius:10px; background:rgba(255,122,47,.28); font-weight:700; font-size:11.5px; margin-bottom:6px; }
+.hx .hand { display:inline-block; padding:2px 8px; border-radius:10px; border:1px dashed rgba(128,128,128,.6); font-size:11px; margin-bottom:6px; }
+.hx .mid { display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; font-size:11px; opacity:.8; }
+.hx ul { margin:4px 0 0; padding-left:16px; } .hx li { margin:2px 0; }
+.hx .sync { text-align:center; font-size:11.5px; padding:6px; border-radius:8px; background:rgba(128,128,128,.10); margin-top:-8px; margin-bottom:18px; }
+.hx .note { opacity:.75; font-size:11.5px; }
+</style>
+
+<div class="hx">
+
+<h3>模式一：团队优先（默认在团队 server 干活）</h3>
+<div class="row">
+  <div class="m team"><h5>团队 server · 你的隔离容器</h5><span class="brain">Agent 大脑</span>
+    <ul><li>在会话副本里读写、编译、跑测试</li><li>你电脑关了也能继续跑长任务</li><li>团队成员旁观的就是这里</li></ul>
+  </div>
+  <div class="mid">需要读本机时<br>⟶ 调用<br>（本机弹窗确认）</div>
+  <div class="m local"><h5>你的电脑 · 本机 server</h5><span class="hand">本机之手</span>
+    <ul><li>读项目外的本地文件</li><li>用本机工具、本机浏览器、本地环境</li><li>电脑离线时这只手不可用，Agent 会被告知</li></ul>
+  </div>
+</div>
+
+<h3>模式二：本机优先（默认在你电脑上干活）</h3>
+<div class="row">
+  <div class="m local"><h5>你的电脑 · 本机 server</h5><span class="brain">Agent 大脑</span>
+    <ul><li>用你自己的 IDE、编译环境</li><li>读本机文件仍按规则确认</li><li>会话记录实时写到团队 server，大家照样能看</li></ul>
+  </div>
+  <div class="mid">需要远程帮忙时<br>⟶ 调用<br>（或把整个会话移交过去）</div>
+  <div class="m team"><h5>团队 server · 你的隔离容器</h5><span class="hand">远程之手</span>
+    <ul><li>跑耗时 / 耗资源的任务</li><li>你要下班关机：一键移交，任务继续</li><li>访问只在团队环境里能连的系统</li></ul>
+  </div>
+</div>
+
+<div class="sync">⇄ 两边的会话副本持续同步（排除编译产物）。换手之前先等同步对齐，保证两只手看到的是同一份文件。</div>
+
+<p class="note">会话记录始终以团队 server 上的为准；用户可以随时在两种模式间切换。没有操作权限的人只看团队 server，永远不接触任何人的电脑。</p>
+
+</div>

@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronRight, Clock, CornerLeftUp, Folder, FolderPlus, HardDrive, Home, LoaderCircle, MonitorUp, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Clock, CornerLeftUp, Folder, FolderPlus, GitBranch, HardDrive, Home, LoaderCircle, MonitorUp, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { DirListing } from "@bambao/protocol";
@@ -29,6 +29,10 @@ const M = defineMessages({
 		cancelCreate: "取消创建",
 		system: "系统文件管理器",
 		systemTitle: "用系统自带的文件夹选择框选择",
+		clone: "从仓库克隆",
+		cloneUrl: "仓库地址，如 https://github.com/用户/项目.git",
+		cloneStart: "克隆",
+		cloneInto: "将克隆到当前目录下，并作为工作区使用",
 	},
 	en: {
 		title: "Open a project folder",
@@ -50,6 +54,10 @@ const M = defineMessages({
 		cancelCreate: "Cancel",
 		system: "System file manager",
 		systemTitle: "Choose with the operating system's folder dialog",
+		clone: "Clone repository",
+		cloneUrl: "Repository URL, e.g. https://github.com/user/repo.git",
+		cloneStart: "Clone",
+		cloneInto: "Clones into the folder shown below and uses it as the workspace",
 	},
 });
 
@@ -68,6 +76,8 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 	const [error, setError] = useState<string | null>(null);
 	const [name, setName] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
+	const [repo, setRepo] = useState<string | null>(null);
+	const [cloning, setCloning] = useState(false);
 	const req = useRef(0);
 	const [picking, setPicking] = useState(false);
 	// The native dialog opens on the machine running the server, so it only helps when that is this machine.
@@ -146,6 +156,25 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 		}
 	};
 
+	/** Clones the repository into the listed directory and picks the new folder as the workspace. */
+	const cloneRepo = async () => {
+		const url = repo?.trim();
+		if (!url || !listing || cloning) return;
+		setCloning(true);
+		setError(null);
+		try {
+			const client = useStore.getState().client;
+			if (!client) return;
+			const { path } = await client.rpc("fs.clone", { url, parent: listing.path });
+			setRepo(null);
+			onPick(path);
+		} catch (err) {
+			setError(err instanceof Error ? localizeError(err.message) : t("loadFailed"));
+		} finally {
+			setCloning(false);
+		}
+	};
+
 	return createPortal(
 		<div className="fixed inset-0 z-50 grid place-items-center bg-black/35 backdrop-blur-sm md:p-4" role="dialog" aria-modal onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
 			<div className="flex h-full w-full animate-rise flex-col overflow-hidden border-ink-700 bg-pop sheen md:h-[min(620px,88vh)] md:w-[min(880px,94vw)] md:rounded-2xl md:border">
@@ -187,6 +216,9 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 					<Button variant="outline" className="px-2 py-1 text-xs" disabled={!listing || creating} onClick={() => setName(name === null ? "" : null)}>
 						<FolderPlus className="size-3.5" /> {t("newFolder")}
 					</Button>
+					<Button variant="outline" className="px-2 py-1 text-xs" disabled={!listing || cloning} onClick={() => setRepo(repo === null ? "" : null)}>
+						<GitBranch className="size-3.5" /> {t("clone")}
+					</Button>
 					{canNative && (
 						<Button variant="outline" className="px-2 py-1 text-xs" disabled={picking} title={t("systemTitle")} onClick={() => void pickNative()}>
 							{picking ? <LoaderCircle className="size-3.5 animate-spin" /> : <MonitorUp className="size-3.5" />} {t("system")}
@@ -219,6 +251,35 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 						<Button variant="ghost" className="shrink-0" onClick={() => setName(null)}>
 							{t("cancelCreate")}
 						</Button>
+					</form>
+				)}
+
+				{repo !== null && (
+					<form
+						className="flex flex-wrap items-center gap-2 border-b hairline px-4 py-2 md:px-6"
+						onSubmit={(e) => {
+							e.preventDefault();
+							void cloneRepo();
+						}}
+					>
+						<Input
+							autoFocus
+							value={repo}
+							disabled={cloning}
+							onChange={(e) => setRepo(e.target.value)}
+							onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setRepo(null))}
+							placeholder={t("cloneUrl")}
+							aria-label={t("cloneUrl")}
+							className="min-w-0 flex-1 font-mono text-xs"
+							spellCheck={false}
+						/>
+						<Button type="submit" variant="primary" className="shrink-0 whitespace-nowrap" disabled={!repo.trim() || cloning}>
+							{cloning ? <LoaderCircle className="size-4 animate-spin" /> : <GitBranch className="size-4" />} {t("cloneStart")}
+						</Button>
+						<Button variant="ghost" className="shrink-0" disabled={cloning} onClick={() => setRepo(null)}>
+							{t("cancelCreate")}
+						</Button>
+						<p className="basis-full text-xs text-ink-500">{t("cloneInto")}</p>
 					</form>
 				)}
 

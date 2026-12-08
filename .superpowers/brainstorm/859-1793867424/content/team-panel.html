@@ -1,0 +1,81 @@
+<h2>团队工作区首页：两种面板思路</h2>
+<p class="subtitle">场景：项目组「理赔系统重构」，6 人。早上 9:00 自动化任务已生成昨日日报。点选更接近你想法的一个，或者告诉我哪里要混搭。</p>
+
+<style>
+.tp { font-size: 12px; line-height: 1.5; }
+.tp .bar { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid rgba(128,128,128,.25); }
+.tp .bar b { font-size:13px; }
+.tp .pill { font-size:10.5px; padding:1px 7px; border-radius:10px; background:rgba(128,128,128,.18); }
+.tp .pill.run { background:rgba(80,160,255,.2); }
+.tp .pill.wait { background:rgba(255,170,60,.25); }
+.tp .pill.ok { background:rgba(110,190,110,.25); }
+.tp .sec { padding:8px 10px; }
+.tp .sec h4 { font-size:11px; opacity:.65; margin:0 0 6px; letter-spacing:.04em; }
+.tp .box { border:1px solid rgba(128,128,128,.25); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
+.tp ul { margin:0; padding-left:16px; }
+.tp li { margin:2px 0; }
+.tp .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.tp .muted { opacity:.6; }
+.tp .row { display:flex; gap:8px; }
+.tp .row > div { flex:1; }
+</style>
+
+<div class="cards">
+
+  <div class="card" data-choice="a" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="tp">
+        <div class="bar"><b>理赔系统重构</b><span class="pill">团队工作区</span><span class="muted" style="margin-left:auto">6 名成员</span></div>
+        <div class="sec">
+          <h4>昨日日报 · 自动生成于 09:00</h4>
+          <div class="box">
+            <b>整体进展</b>
+            <ul>
+              <li>保单导入模块完成重构，已合并到主副本（审核人：技术负责人）</li>
+              <li>回归测试新增 42 条用例，3 条失败待修</li>
+              <li>风险：第三方评估接口延迟，可能影响周五提测</li>
+            </ul>
+          </div>
+          <div class="box"><b>张三（开发）</b><ul><li>修复导入超时，会话 2 个，已提交合并请求</li></ul></div>
+          <div class="box"><b>李四（测试）</b><ul><li>fork 张三的会话补充边界用例，发现 3 个问题</li></ul></div>
+          <div class="box muted"><b>王五（项目经理）</b> 等 3 人 ▸ 展开</div>
+        </div>
+        <div class="sec"><h4>最近动态</h4><div class="muted">10:12 李四 fork 了「修复导入超时」 · 09:40 合并请求 #18 待审核</div></div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A. 日报优先</h3>
+      <p>首页主体是日报：先写整体进展和风险，再按人分段。实时动态只占底部一小块。像每天早上收到一份团队周报，适合项目经理快速了解情况。</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="b" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="tp">
+        <div class="bar"><b>理赔系统重构</b><span class="pill">团队工作区</span><span class="muted" style="margin-left:auto">6 名成员</span></div>
+        <div class="row sec">
+          <div>
+            <h4>成员实时状态</h4>
+            <div class="grid2">
+              <div class="box"><b>张三</b> 开发<br><span class="pill run">Agent 运行中</span><div class="muted">修复导入超时 · 第 12 步</div></div>
+              <div class="box"><b>李四</b> 测试<br><span class="pill wait">等待确认</span><div class="muted">边界用例（fork 自张三）</div></div>
+              <div class="box"><b>赵六</b> 开发<br><span class="pill ok">空闲</span><div class="muted">昨天 18:20 最后活动</div></div>
+              <div class="box"><b>王五</b> 项目经理<br><span class="pill ok">空闲</span><div class="muted">查看了 3 个会话</div></div>
+            </div>
+          </div>
+          <div style="max-width:42%">
+            <h4>昨日日报摘要</h4>
+            <div class="box"><ul><li>导入模块已合并</li><li>新增用例 42 条，3 条失败</li><li>风险：评估接口延迟</li></ul><div class="muted">查看完整日报 ▸</div></div>
+            <h4>待审核合并</h4>
+            <div class="box">#18 修复导入超时 · 张三<br><span class="muted">2 个文件 · 含会话记录</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B. 实时看板优先</h3>
+      <p>首页主体是每个成员当前的会话状态（运行中、等待确认、空闲），点进去就能旁观。日报和待审核合并放在侧栏。更像一个随时打开看看的作战室，适合开发和技术负责人。</p>
+    </div>
+  </div>
+
+</div>

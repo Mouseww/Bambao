@@ -28,6 +28,8 @@ export const ERROR_PARAMS = {
 	folderNameEmpty: [],
 	folderNameInvalid: ["name"],
 	folderExists: ["name"],
+	cloneUrlInvalid: ["url"],
+	cloneFailed: ["error"],
 	messageEmpty: [],
 	messageChanged: [],
 	askBusy: [],

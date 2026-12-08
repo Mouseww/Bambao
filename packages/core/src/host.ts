@@ -100,6 +100,7 @@ import { AgentStore, Capacity, DEFAULT_LIMITS, type SubagentLimits, LimitsStore,
 import { UIBridge } from "./ui-bridge.ts";
 import { ceilingFor, clampAccess } from "./access.ts";
 import { normalizeDir, WorkspaceStore, workspaceId } from "./workspaces.ts";
+import { cloneRepo } from "./clone.ts";
 import { WorktreeManager } from "./worktree.ts";
 import { DEFAULT_COMPACT_PERCENT } from "./agent/pi/compaction.ts";
 import tauriConf from "../../../apps/desktop/src-tauri/tauri.conf.json" with { type: "json" };
@@ -1587,6 +1588,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			return { ok: true as const };
 		},
 		"fs.mkdir": ({ parent, name }) => this.createDir(parent, name),
+		"fs.clone": async ({ url, parent, name }) => {
+			const base = normalizeDir(parent?.trim() || this.cwd);
+			if (!existsSync(base) || !statSync(base).isDirectory()) throw new AppError("dirNotFound", { dir: base });
+			return { path: await cloneRepo(url, base, name) };
+		},
 
 		"settings.get": () => this.hostSettings(),
 		"settings.set": async ({ autoCompaction, workspaceRoot, defaultAgent, defaultPermission, defaultThinking, goalTurns, compactPercent, worktreeMode, worktreeDefault, worktreeStrategy, worktreeAutoPull, recycleDays }) => {

@@ -1,0 +1,88 @@
+<h2>Agent 能读哪些文件？看 server 跑在哪台机器上</h2>
+<p class="subtitle">客户端（桌面版 / 网页 / 手机）只是一块屏幕；Agent 的手（读文件、执行命令）永远长在 server 所在的那台机器上。</p>
+
+<style>
+.dg { font-size:12px; line-height:1.45; }
+.dg .lane { display:grid; grid-template-columns: 1fr 40px 1.4fr; align-items:center; gap:6px; margin:10px 0 18px; }
+.dg .m { border:1.5px solid rgba(128,128,128,.45); border-radius:10px; padding:10px; }
+.dg .m h5 { margin:0 0 6px; font-size:12.5px; }
+.dg .screen { background:rgba(127,178,217,.12); border-color:rgba(127,178,217,.6); }
+.dg .srv { background:rgba(255,122,47,.08); border-color:rgba(255,122,47,.6); }
+.dg .ctr { background:rgba(155,199,122,.10); border-color:rgba(155,199,122,.7); }
+.dg .arrow { text-align:center; font-size:20px; opacity:.6; }
+.dg .agent { display:inline-block; padding:2px 8px; border-radius:10px; background:rgba(255,122,47,.25); font-weight:600; font-size:11px; }
+.dg .files { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.dg .f { padding:2px 7px; border-radius:6px; font-size:11px; border:1px solid rgba(128,128,128,.4); }
+.dg .f.yes { background:rgba(255,90,31,.18); border-color:rgba(255,90,31,.6); }
+.dg .f.no { opacity:.45; text-decoration:line-through; }
+.dg .f.ok { background:rgba(155,199,122,.25); border-color:rgba(155,199,122,.7); }
+.dg .tag { font-size:11px; font-weight:600; margin-bottom:4px; }
+.dg .warn { border:1.5px dashed rgba(240,118,122,.8); background:rgba(240,118,122,.08); border-radius:10px; padding:10px; }
+.dg .hint { opacity:.7; font-size:11.5px; margin-top:4px; }
+</style>
+
+<div class="dg">
+
+<h3>今天的情况（三种）</h3>
+
+<div class="tag">① server 就在自己电脑上（桌面版默认）</div>
+<div class="lane">
+  <div class="m screen"><h5>张三的笔记本：屏幕</h5>桌面版界面</div>
+  <div class="arrow">=</div>
+  <div class="m srv"><h5>同一台笔记本：server</h5><span class="agent">Agent</span> 在这里干活
+    <div class="files"><span class="f yes">项目代码</span><span class="f yes">桌面/文档</span><span class="f yes">~/.ssh 密钥</span><span class="f yes">浏览器配置</span></div>
+    <div class="hint">张三能读的，Agent 都能读，而且读文件默认不弹确认</div>
+  </div>
+</div>
+
+<div class="tag">② server 在别的机器上（比如公司一台虚拟机）</div>
+<div class="lane">
+  <div class="m screen"><h5>张三的笔记本：屏幕</h5>网页 / 桌面版
+    <div class="files"><span class="f no">笔记本上的文件</span></div>
+    <div class="hint">Agent 碰不到，除非张三在聊天里主动上传附件</div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="m srv"><h5>那台虚拟机：server</h5><span class="agent">Agent</span> 在这里干活
+    <div class="files"><span class="f yes">虚拟机上的所有文件</span></div>
+  </div>
+</div>
+
+<div class="tag">③ 危险用法：几个人连同一个 server（现在的单令牌就允许）</div>
+<div class="lane">
+  <div class="m screen"><h5>张三 / 李四 / 王五：屏幕</h5>都填了同一个令牌</div>
+  <div class="arrow">→</div>
+  <div class="warn"><h5>张三电脑上的 server</h5><span class="agent">李四的 Agent</span> <span class="agent">王五的 Agent</span> 都以「张三」的身份运行
+    <div class="files"><span class="f yes">张三的私人文件</span><span class="f yes">张三的密钥</span></div>
+    <div class="hint">李四、王五等于拿到了张三电脑的读权限</div>
+  </div>
+</div>
+
+<h3>团队模式下的规则（我的设计）</h3>
+
+<div class="lane" style="grid-template-columns: 1fr 1fr 1fr; align-items:stretch">
+  <div class="m srv"><h5>张三的 server（只属于张三）</h5>
+    <div class="m ctr" style="margin-top:6px"><span class="agent">会话 A</span>
+      <div class="files"><span class="f ok">会话 A 的副本目录</span></div>
+      <div class="hint">直接读写</div>
+    </div>
+    <div class="files"><span class="f">其他位置</span></div>
+    <div class="hint">读其他位置 → 弹窗问张三本人</div>
+  </div>
+  <div class="m" style="text-align:center; display:flex; flex-direction:column; justify-content:center; gap:6px">
+    <div>会话过程同步 ↗</div>
+    <div class="m" style="border-style:dashed"><h5>Hub</h5>账号 · 团队工作区 · 审核 · 日报<br><b>不跑 Agent</b>，读不了任何人的文件</div>
+    <div>↙ 旁观 / fork</div>
+  </div>
+  <div class="m srv"><h5>李四的 server（只属于李四）</h5>
+    <div class="m ctr" style="margin-top:6px"><span class="agent">会话 A 的 fork</span>
+      <div class="files"><span class="f ok">fork 的副本目录</span></div>
+      <div class="hint">在李四自己的机器上执行</div>
+    </div>
+    <div class="files"><span class="f no">张三的电脑</span></div>
+    <div class="hint">李四永远连不到张三的 server</div>
+  </div>
+</div>
+
+<p class="hint">server 放在哪都行：自己的笔记本、公司容器、别的机器。规则一样：一个 server 只属于一个人；团队会话只能直接读自己的副本目录，读别处要本人点头。</p>
+
+</div>

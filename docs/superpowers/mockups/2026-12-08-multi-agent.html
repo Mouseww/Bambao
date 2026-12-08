@@ -1,0 +1,126 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Bambao · 多 Agent 协同 mockup</title>
+<style>
+:root{--bg:#141311;--p:#1c1b18;--p2:#24221e;--l:#33302a;--t:#ece8e1;--m:#9a948a;--e:#e8743b;--g:#6fae6a;--b:#6a9bd8;--y:#d9b44a}
+*{box-sizing:border-box}body{margin:0;font:13px/1.5 system-ui,'PingFang SC','Microsoft YaHei';background:var(--bg);color:var(--t);height:100vh;display:flex}
+.side{width:230px;background:var(--p);border-right:1px solid var(--l);padding:10px;display:flex;flex-direction:column;gap:4px}
+.brand{font-weight:700;font-size:15px;padding:4px 6px 10px;display:flex;justify-content:space-between}
+.nav{padding:7px 9px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between}.nav:hover,.nav.on{background:var(--p2)}
+.badge{background:var(--e);color:#fff;border-radius:9px;padding:0 6px;font-size:11px}
+.sec{color:var(--m);font-size:11px;margin:12px 6px 2px}
+main{flex:1;display:flex;min-width:0}.col{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{height:46px;border-bottom:1px solid var(--l);display:flex;align-items:center;padding:0 16px;gap:10px}
+.chat{flex:1;overflow:auto;padding:18px 24px;display:flex;flex-direction:column;gap:12px;max-width:760px;margin:0 auto;width:100%}
+.msg{background:var(--p);border:1px solid var(--l);border-radius:12px;padding:10px 12px}.me{align-self:flex-end;background:#2c2620;border-color:#4a3b2c}
+.who{font-size:11px;color:var(--m);margin-bottom:3px}
+.card{border:1px solid var(--l);background:var(--p2);border-radius:10px;padding:10px;margin-top:6px}
+.bar{height:4px;background:var(--l);border-radius:3px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--e)}
+.row{display:flex;gap:8px;align-items:center}.sp{flex:1}.dim{color:var(--m);font-size:12px}
+.st{font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid}.run{color:var(--e);border-color:var(--e)}.ok{color:var(--g);border-color:var(--g)}.wait{color:var(--y);border-color:var(--y)}.rev{color:var(--b);border-color:var(--b)}
+.fold{color:var(--m);font-size:12px;padding:4px 10px;border-left:2px solid var(--l)}
+.input{margin:10px auto 16px;max-width:760px;width:calc(100% - 48px);border:1px solid var(--l);border-radius:12px;padding:12px;color:var(--m);background:var(--p)}
+.panel{width:320px;border-left:1px solid var(--l);background:var(--p);overflow:auto;padding:12px}
+.panel h4{margin:14px 0 6px;font-size:12px;color:var(--m)}
+.av{width:22px;height:22px;border-radius:7px;display:inline-grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+.kan{display:grid;grid-template-columns:1fr;gap:6px}
+.members{display:flex;gap:12px;padding:8px 16px;border-bottom:1px solid var(--l);font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.view{display:none;flex:1}.view.on{display:flex}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;padding:20px;flex:1;align-content:start}
+.btn{border:1px solid var(--l);border-radius:7px;padding:2px 8px;font-size:12px;cursor:pointer;background:none;color:var(--t)}
+.warn{background:#2e2716;border:1px solid #5a4a1e;color:var(--y);border-radius:8px;padding:6px 10px;font-size:12px;margin:0 auto;max-width:760px;width:calc(100% - 48px)}
+</style></head><body>
+<div class="side">
+ <div class="brand">Bambao <span class="dim">⌄ 个人 | 工作</span></div>
+ <div class="nav" data-v="inbox">📥 等你 <span class="badge">4</span></div>
+ <div class="nav" data-v="active">⚡ 活动中心 <span class="dim">3 运行中</span></div>
+ <div class="sec">个人助理</div>
+ <div class="nav on" data-v="personal">🏠 Bambao 主对话</div>
+ <div class="sec">群组</div>
+ <div class="nav" data-v="group">👥 Center 上线小组 <span class="dot" style="background:var(--e)"></span></div>
+ <div class="sec">项目工作区</div>
+ <div class="nav" data-v="ws">📁 Bambao · 工作区链接模式</div>
+ <div class="nav">📁 Bambao-Center</div>
+</div>
+<main>
+<!-- 个人助理 -->
+<div class="view on" id="personal"><div class="col">
+ <div class="top"><b>Bambao</b><span class="dim">个人助理 · 秘书台</span></div>
+ <div class="chat">
+  <div class="msg me">帮我把 Center 的签到功能做了，顺便让官网首页加上签到入口</div>
+  <div class="msg"><div class="who">Bambao</div>拆成两件事，分别派到两个项目，签到接口完成后再做首页：
+   <div class="card"><div class="row"><b>签到接口 + 积分发放</b><span class="sp"></span><span class="st run">进行中</span></div>
+    <div class="dim">→ Bambao-Center · worktree feat/checkin · 4/7 · 正在写迁移 0009</div><div class="bar"><i style="width:57%"></i></div>
+    <div class="row dim">12 分钟 · 38k tok · 3.1 积分<span class="sp"></span><button class="btn">查看过程</button><button class="btn">暂停</button></div></div>
+   <div class="card" style="margin-left:18px"><div class="row"><b>└ 首页签到入口</b><span class="sp"></span><span class="st" style="color:var(--m)">等上游</span></div>
+    <div class="dim">→ Bambao-Center/apps/web · 依赖：签到接口</div></div>
+  </div>
+  <div class="msg"><div class="who">Bambao</div>昨天派的“整理 11 月用量报表”已完成：
+   <div class="card"><div class="row"><b>11 月用量报表</b><span class="sp"></span><span class="st ok">完成</span></div>
+   <div class="dim">摘要：总调用 18.2 万次，Top 模型占 64%…</div><div class="dim">📄 reports/2026-11-usage.xlsx</div></div></div>
+ </div>
+ <div class="input">给 Bambao 派活，或者问点什么…</div>
+</div>
+<div class="panel"><h4>等你（2）</h4>
+ <div class="card"><span class="st wait">问题</span> 签到积分每天给 5 还是 10？<div class="row" style="margin-top:6px"><button class="btn">5</button><button class="btn">10</button><button class="btn">自己回答</button></div></div>
+ <div class="card"><span class="st rev">审批</span> 迁移 0009 会给 users 加列<div class="row" style="margin-top:6px"><button class="btn">看 diff</button><button class="btn">批准</button></div></div>
+ <h4>在办（2）</h4><div class="dim">签到接口 57% · 首页入口 排队</div>
+ <h4>今日简报</h4><div class="dim">P3 删除合并请求仍在等你确认（不可逆）。</div></div></div>
+
+<!-- 群组 -->
+<div class="view" id="group"><div class="col">
+ <div class="top"><b>Center 上线小组</b><span class="dim">4 成员 · 群黑板 ▸</span></div>
+ <div class="members">
+  <span><span class="av" style="background:#c0703f">架</span> 架构师 <span class="dot" style="background:var(--g)"></span> 空闲</span>
+  <span><span class="av" style="background:#4f8bc9">李</span> 小李 <span class="dot" style="background:var(--e)"></span> 写代码 · T3</span>
+  <span><span class="av" style="background:#8a63c9">审</span> 审查员 <span class="dot" style="background:var(--y)"></span> 等小李</span>
+  <span><span class="av" style="background:#4a9a72">测</span> 测试 <span class="dot" style="background:var(--m)"></span> 排队</span></div>
+ <div class="chat">
+  <div class="msg me">今天要把 frp 接入做完</div>
+  <div class="msg"><div class="who">架构师</div>拆成 4 个任务，已写入黑板，T2、T3 并行。</div>
+  <div class="fold">🔧 小李 读了 6 个文件，改了 3 个文件 ▸</div>
+  <div class="msg"><div class="who">审查员 → 小李</div>T2 打回（第 1/3 轮）：token 校验没做常量时间比较。</div>
+  <div class="fold">🔧 小李 改了 1 个文件 ▸</div>
+ </div><div class="input">@成员 或直接说…</div></div>
+<div class="panel"><h4>群黑板</h4>
+ <div class="card"><b>目标</b> frp 接入可用<br><b>已定</b> 子域名格式沿用 8 位随机<br><b>未决</b> 断线重连策略？</div>
+ <h4>看板</h4><div class="kan">
+  <div class="card"><div class="row"><span class="av" style="background:#4f8bc9">李</span> T3 frps 配置下发<span class="sp"></span><span class="st run">进行中</span></div></div>
+  <div class="card"><div class="row"><span class="av" style="background:#4f8bc9">李</span> T2 tunnelToken 校验<span class="sp"></span><span class="st rev">待审 · 审查员</span></div></div>
+  <div class="card"><div class="row"><span class="av" style="background:#4a9a72">测</span> T4 端到端测试<span class="sp"></span><span class="st" style="color:var(--m)">依赖 T2,T3</span></div></div>
+  <div class="card"><div class="row"><span class="av" style="background:#c0703f">架</span> T1 方案<span class="sp"></span><span class="st ok">完成</span></div><div class="dim">📄 docs/frp.md</div></div></div>
+ <h4>花费</h4><div class="dim">今日 212k tok · 17.4 积分</div></div></div>
+
+<!-- 项目工作区 -->
+<div class="view" id="ws"><div class="col">
+ <div class="top"><b>工作区链接模式 P3</b><span class="dim">Bambao · worktree ws-link-p3</span></div>
+ <div class="chat">
+  <div class="msg me">实现 P3：上游同步和导入</div>
+  <div class="msg"><div class="who">Agent</div>派出 2 个子 Agent 并行调研：
+   <div class="card"><div class="row"><b>Explore：hub 快照交换</b><span class="sp"></span><span class="st ok">完成</span></div><div class="dim">结论：snapshot 是无父提交，push 到 prometheus remote</div></div>
+   <div class="card"><div class="row"><b>codex：导入流程草稿</b><span class="sp"></span><span class="st run">进行中</span></div><div class="bar"><i style="width:30%"></i></div></div></div>
+ </div>
+ <div class="warn">⚠ 另一个会话「修 worktree 测试」正在改 packages/core/src/worktree.ts，建议等它合并后再动这个文件</div>
+ <div class="input">继续…</div></div>
+<div class="panel"><h4>进度</h4><div class="dim">✔ 读 spec · ◐ 上游同步 · ○ 导入 · ○ 删除 MR（需你确认）</div>
+ <h4>子任务</h4><div class="dim">Explore 完成 · codex 30%</div>
+ <h4>本项目其他 Run</h4><div class="dim">修 worktree 测试（来自：Bambao 主对话委派）</div>
+ <h4>产出</h4><div class="dim">packages/hub/src/link.ts +84 −12</div></div></div>
+
+<!-- 等你 -->
+<div class="view" id="inbox"><div class="col"><div class="top"><b>等你</b><span class="dim">合并三种模式的问题、审批和待审</span></div>
+ <div class="chat">
+  <div class="card"><span class="dim">🏠 个人助理</span> 签到积分每天给 5 还是 10？</div>
+  <div class="card"><span class="dim">🏠 个人助理 · 签到接口</span> 批准迁移 0009</div>
+  <div class="card"><span class="dim">👥 Center 上线小组</span> T2 已打回 3 轮，需要你来决定</div>
+  <div class="card"><span class="dim">📁 工作区链接模式</span> 删除合并请求（不可逆）</div>
+  <div class="row"><button class="btn">全部批准安全项</button></div></div></div></div>
+
+<!-- 活动中心 -->
+<div class="view" id="active"><div class="grid3">
+ <div class="card"><b>签到接口</b> <span class="st run">57%</span><div class="dim">负责人：委派会话 · 来自 🏠</div></div>
+ <div class="card"><b>T3 frps 配置</b> <span class="st run">进行中</span><div class="dim">负责人：小李 · 来自 👥</div></div>
+ <div class="card"><b>codex 导入草稿</b> <span class="st run">30%</span><div class="dim">负责人：subagent · 来自 📁</div></div>
+</div></div>
+</main>
+<script>document.querySelectorAll('.nav[data-v]').forEach(n=>n.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.remove('on'));n.classList.add('on');document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===n.dataset.v))})</script>
+</body></html>
