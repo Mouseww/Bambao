@@ -5,6 +5,8 @@ import { useT } from "../../lib/i18n.ts";
 import { copyToClipboard } from "../../lib/clipboard.ts";
 import { openFile, openSession } from "../../lib/store.ts";
 import { Markdown } from "../Markdown.tsx";
+import { FileScope } from "../FileDownloadButton.tsx";
+import { groupFileScope } from "./fileScope.ts";
 import { Badge } from "../ui.tsx";
 import { type ActiveTurn, type Bot, botById, type GroupAccess, type GroupMessage, type Proposal, type Task } from "./api.ts";
 import { BlockedCard } from "./BlockedCard.tsx";
@@ -194,7 +196,7 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 					<ProposalCard groupId={groupId} proposal={proposal} bots={bots} />
 				) : (
 					<>
-						<div className={clsx("text-base text-ink-100", m.status === "error" && "text-rose-400")}>{folded ? <p>{m.summary}</p> : <Markdown text={m.text} />}</div>
+						<div className={clsx("text-base text-ink-100", m.status === "error" && "text-rose-400")}>{folded ? <p>{m.summary}</p> : <FileScope.Provider value={dir ? groupFileScope(groupId, dir) : null}><Markdown text={m.text} /></FileScope.Provider>}</div>
 						{m.summary && m.text.length > FOLD_AT && (
 							<button type="button" onClick={() => setFull((v) => !v)} className="mt-0.5 inline-flex items-center gap-1 text-xs text-ink-500 hover:text-ink-200">
 								{full ? c("collapse") : c("showFull", { n: m.text.length })}

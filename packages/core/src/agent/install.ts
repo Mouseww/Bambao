@@ -16,6 +16,34 @@ export const AGENT_PACKAGES: Readonly<Record<string, { pkg: string; bin: string 
 	[...BUILTIN_AGENTS, ...ACP_PRESETS].flatMap((a) => (a.npm ? [[a.id, a.npm] as const] : [])),
 );
 
+/** Official install commands of agents that are not on npm (see `AgentPreset.script`), by agent id. */
+export const AGENT_SCRIPTS: Readonly<Record<string, { win?: string; unix?: string }>> = Object.fromEntries(
+	[...BUILTIN_AGENTS, ...ACP_PRESETS].flatMap((a) => (a.script && !a.npm ? [[a.id, a.script] as const] : [])),
+);
+
+/** The install command for this platform, if the agent has one. */
+export function installScriptOf(agent: string): string | undefined {
+	const s = AGENT_SCRIPTS[agent];
+	return process.platform === "win32" ? s?.win : s?.unix;
+}
+
+/** Runs an agent's official install command (PowerShell on Windows, sh elsewhere). */
+export function runInstallScript(agent: string, timeoutMs = 15 * 60_000): Promise<string> {
+	const script = installScriptOf(agent);
+	if (!script) return Promise.reject(new Error(`${agent} has no install command for this platform`));
+	const [file, args] = process.platform === "win32" ? ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]] : ["/bin/sh", ["-c", script]];
+	return new Promise((resolve, reject) => {
+		execFile(file, args as string[], { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+			if (err) {
+				const tail = `${stderr || stdout || ""}`.trim().split(/\r?\n/).slice(-6).join("\n");
+				reject(new Error(tail || (err instanceof Error ? err.message : String(err))));
+				return;
+			}
+			resolve(String(stdout));
+		});
+	});
+}
+
 function packageOf(agent: string): { pkg: string; bin: string } {
 	const p = AGENT_PACKAGES[agent];
 	if (!p) throw new Error(`${agent} cannot be installed from here`);
@@ -157,7 +185,7 @@ export async function uninstallAgentCli(dataDir: string, agent: string): Promise
  */
 export async function agentStatuses(dataDir: string, agent: string): Promise<{ missing?: boolean; installable?: boolean; installed?: string }> {
 	if (agent === "pi") return {};
-	if (!AGENT_PACKAGES[agent]) return { missing: true, installable: false };
+	if (!AGENT_PACKAGES[agent]) return { missing: true, installable: installScriptOf(agent) !== undefined };
 	const installed = installedCli(dataDir, agent);
 	const npm = await npmAvailable();
 	return { missing: true, installable: npm.ok, ...(installed ? { installed } : {}) };

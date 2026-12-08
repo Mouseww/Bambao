@@ -6,6 +6,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { call, callNewer, refreshHostSettings, refreshRuntimes, setDefaultAgent, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Dialog, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
 import { PiUpdateAction, PiUpdateBadge } from "./PiUpdate.tsx";
+import { AgentIcon, agentIcon } from "./AgentIcon.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -21,6 +22,7 @@ const M = defineMessages({
 		installDone: "{name} 已安装",
 		installHint: "会把 {pkg} 安装到 Bambao 自己的目录，并加入这个运行时的 PATH；本机需要能用 npm。",
 		installNoNpm: "没有安装，也无法在这里一键安装：找不到 npm。请先安装 Node.js，或给这个 Agent 指定已有的可执行文件。",
+		installScriptHint: "一键安装会执行官方安装命令：",
 		installManual: "没有找到它的命令。请按它自己的说明安装，或在编辑里填写可执行文件的完整路径。",
 		checkUpdates: "检查更新",
 		checking: "检查中…",
@@ -116,6 +118,7 @@ const M = defineMessages({
 		installDone: "{name} installed",
 		installHint: "Installs {pkg} into Bambao's own folder and puts it on this runtime's PATH. npm must be available on this machine.",
 		installNoNpm: "It is not installed and cannot be installed here: npm was not found. Install Node.js, or point this agent at an existing executable.",
+		installScriptHint: "Install runs the vendor's official command:",
 		installManual: "Its command was not found. Install it as its own documentation describes, or enter the full path of the executable under Edit.",
 		checkUpdates: "Check for updates",
 		checking: "Checking…",
@@ -204,6 +207,11 @@ const KIND_LABEL = { "claude-code": "claudeCode", codex: "codex", opencode: "ope
 
 /** The npm package that provides an agent's CLI, when Bambao can install it. */
 const npmPackage = (a: AgentProfile): string | undefined => agentPreset(a.id)?.npm?.pkg;
+/** The vendor's official install command for agents not on npm (shown before it runs). */
+const installScript = (a: AgentProfile): string | undefined => {
+	const s = agentPreset(a.id)?.script;
+	return /Windows/i.test(navigator.userAgent) ? s?.win : s?.unix;
+};
 
 /** Splits an argument line on spaces, keeping quoted parts together. */
 function splitArgs(line: string): string[] {
@@ -402,6 +410,10 @@ export function AgentsSettings() {
 						return (
 							<div key={a.id} className="rounded-xl border hairline bg-ink-900/60 p-4">
 								<div className="flex flex-wrap items-center gap-2">
+									{(() => {
+										const icon = agentIcon(a.id, a.kind);
+										return icon ? <span className="flex size-5 items-center justify-center text-ink-100"><AgentIcon icon={icon} dim={a.enabled === false} className="size-4" /></span> : null;
+									})()}
 									<span className="text-sm font-medium text-ink-100">{a.name}</span>
 									<Badge tone="ember">{t(KIND_LABEL[a.kind])}</Badge>
 									<Badge>{a.builtin ? t("builtin") : t("custom")}</Badge>
@@ -424,7 +436,7 @@ export function AgentsSettings() {
 									</p>
 								)}
 								{info && !info.health.available && (
-									<p className="mt-1.5 text-xs text-ink-500">{!npmPackage(a) ? (info.health.missing ? t("installManual") : null) : info.health.installable === false ? t("installNoNpm") : t("installHint", { pkg: npmPackage(a) ?? "" })}</p>
+									<p className="mt-1.5 text-xs text-ink-500">{!npmPackage(a) && installScript(a) ? <>{t("installScriptHint")} <code className="break-all font-mono text-ink-300">{installScript(a)}</code></> : !npmPackage(a) ? (info.health.missing ? t("installManual") : null) : info.health.installable === false ? t("installNoNpm") : t("installHint", { pkg: npmPackage(a) ?? "" })}</p>
 								)}
 								<dl className="mt-2 grid gap-x-4 gap-y-1 text-xs text-ink-400 @xl:grid-cols-[auto_1fr]">
 									<dt>{t("executable")}</dt>
@@ -467,7 +479,7 @@ export function AgentsSettings() {
 											<ArrowUpCircle className="size-3.5" /> {busyId === a.id ? t("updating") : t("updateTo", { v: updates[a.id]!.latest! })}
 										</Button>
 									)}
-									{info && !info.health.available && info.health.installable !== false && npmPackage(a) && (
+									{info && !info.health.available && info.health.installable !== false && (npmPackage(a) || installScript(a)) && (
 										<Button variant="primary" className="px-2.5 py-1 text-xs" disabled={busyId === a.id} onClick={() => void install(a)}>
 											<Download className="size-3.5" /> {t(busyId === a.id ? "installing" : "install")}
 										</Button>

@@ -277,6 +277,11 @@ export interface AgentPreset {
 	minVersion?: string;
 	/** Shell command that upgrades the CLI, shown in the hint. */
 	updateHint?: string;
+	/**
+	 * Official install command for CLIs not published on npm, per platform (`win`: PowerShell, `unix`: sh). Fixed in the
+	 * preset, never user-supplied: it downloads and runs the vendor's installer.
+	 */
+	script?: { win?: string; unix?: string };
 }
 
 /** Agents every host offers; the user can configure them but not delete them. */
@@ -285,6 +290,7 @@ export const BUILTIN_AGENTS: readonly AgentPreset[] = [
 	{ id: "codex", name: "Codex", kind: "codex", npm: { pkg: "@openai/codex", bin: "codex" } },
 	{ id: "opencode", name: "OpenCode", kind: "opencode", npm: { pkg: "opencode-ai", bin: "opencode" } },
 	{ id: "qwen", name: "Qwen Code", kind: "acp", command: "qwen", args: ["--acp"], npm: { pkg: "@qwen-code/qwen-code", bin: "qwen" }, homepage: "https://github.com/QwenLM/qwen-code" },
+	{ id: "antigravity", name: "Antigravity", kind: "acp", command: "agy", args: ["acp"], minVersion: "1.5.1", updateHint: "agy update", homepage: "https://antigravity.google", script: { win: "irm https://antigravity.google/cli/install.ps1 | iex", unix: "curl -fsSL https://antigravity.google/cli/install.sh | bash" } },
 ];
 
 /**
@@ -294,7 +300,6 @@ export const BUILTIN_AGENTS: readonly AgentPreset[] = [
 export const ACP_PRESETS: readonly AgentPreset[] = [
 	...BUILTIN_AGENTS.filter((a) => a.kind === "acp"),
 	{ id: "goose", name: "Goose", kind: "acp", command: "goose", args: ["acp"], homepage: "https://block.github.io/goose" },
-	{ id: "antigravity", name: "Antigravity", kind: "acp", command: "agy", args: ["acp"], minVersion: "1.5.1", updateHint: "agy update", homepage: "https://antigravity.google" },
 	{ id: "kimi", name: "Kimi CLI", kind: "acp", command: "kimi", args: ["--acp"], homepage: "https://github.com/MoonshotAI/kimi-cli" },
 	{ id: "auggie", name: "Auggie (Augment)", kind: "acp", command: "auggie", args: ["--acp"], npm: { pkg: "@augmentcode/auggie", bin: "auggie" } },
 	{ id: "claude-code-acp", name: "Claude Code (ACP adapter)", kind: "acp", command: "claude-code-acp", args: [], npm: { pkg: "@zed-industries/claude-code-acp", bin: "claude-code-acp" } },
@@ -1818,13 +1823,13 @@ export interface RpcMethods {
 	"center.notifications": { params: Record<string, never>; result: { items: CenterNotice[]; unread: number } };
 	/** Mark personal messages read: the given ids, or all of them. */
 	"center.notificationsRead": { params: { ids?: string[]; all?: boolean }; result: { unread: number } };
+	/** Delete personal messages by id. Announcements are public and are dismissed on the device only. */
+	"center.notificationsDelete": { params: { ids: string[] }; result: { unread: number } };
 	"center.loginStart": { params: Record<string, never>; result: CenterLoginStart };
 	"center.loginPoll": { params: Record<string, never>; result: { state: "pending" | "done" | "expired" | "denied" } };
 	/** Show or hide the default Bambao gateway in the model list. Shown by default, also when signed out. */
 	"center.setGatewayHidden": { params: { hidden: boolean }; result: null };
 	"center.logout": { params: Record<string, never>; result: null };
-	/** Delete personal messages by id. Announcements are public and are dismissed on the device only. */
-	"center.notificationsDelete": { params: { ids: string[] }; result: { unread: number } };
 	"center.checkin": { params: Record<string, never>; result: { reward: number; streak: number; balance: number } };
 	"center.redeem": { params: { code: string }; result: { points: number; balance: number } };
 	/** The invite link, rules and results. Needs sign-in. */

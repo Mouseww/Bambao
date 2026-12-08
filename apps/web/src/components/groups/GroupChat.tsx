@@ -71,9 +71,15 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 		if (await confirmDialog(t("clearConfirm", { name: group.name }), { danger: true })) await groupsApi.clear(group.id);
 	};
 	const resend = (m: GroupMessage) => {
-		// A failed reply is retried by asking again what the user last said in the same place.
-		const ask = m.from.kind === "user" ? m : [...messages].reverse().find((x) => x.seq < m.seq && x.from.kind === "user" && x.threadRoot === m.threadRoot);
-		if (ask) void groupsApi.send(group.id, ask.text, ask.threadRoot !== undefined ? { threadRoot: ask.threadRoot } : {});
+		// The user's own bubble: "send again" really posts it again.
+		if (m.from.kind === "user") return void groupsApi.send(group.id, m.text, m.threadRoot !== undefined ? { threadRoot: m.threadRoot } : {});
+		// A failed or refused reply: run the same question again for that member, without posting a copy of it.
+		const ask = [...messages].reverse().find((x) => x.seq < m.seq && x.from.kind === "user" && x.threadRoot === m.threadRoot);
+		if (!ask) return;
+		const botId = m.blocked?.botId ?? (m.from.kind === "bot" ? m.from.botId : undefined);
+		void groupsApi.rerun(group.id, ask.seq, botId).then((r) => {
+			if (!r) toast(t("failedAction"), "error");
+		});
 	};
 	const recall = async (m: GroupMessage) => {
 		const r = await groupsApi.recall(group.id, m.seq);

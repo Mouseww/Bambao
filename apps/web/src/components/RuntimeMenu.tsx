@@ -6,6 +6,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { openSettings, setDraftAgent, switchRuntime, useStore } from "../lib/store.ts";
 import { useSharedGrant } from "../lib/remotes.ts";
 import { runtimeLocked } from "../lib/share.ts";
+import { AgentIcon, agentIcon } from "./AgentIcon.tsx";
 import { usePopover } from "./TitleBar.tsx";
 
 const M = defineMessages({
@@ -46,7 +47,14 @@ function glyphOf(kind: RuntimeKind, name?: string): string {
 	return letters ? `${letters[0]!.toUpperCase()}${(letters[1] ?? "").toLowerCase()}` : GLYPH.acp;
 }
 
-function Mark({ kind, name, dim, small }: { kind: RuntimeKind; name?: string; dim?: boolean; small?: boolean }) {
+function Mark({ id, kind, name, dim, small }: { id?: string; kind: RuntimeKind; name?: string; dim?: boolean; small?: boolean }) {
+	const icon = agentIcon(id, kind);
+	if (icon)
+		return (
+			<span className={clsx("flex shrink-0 items-center justify-center", small ? "size-4" : "size-7 rounded-lg bg-ink-800", dim ? "text-ink-500" : "text-ink-100")}>
+				<AgentIcon icon={icon} dim={dim} className={small ? "size-4" : "size-4.5"} />
+			</span>
+		);
 	return (
 		<span
 			className={clsx(
@@ -102,7 +110,7 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 				className="flex max-w-28 items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-ink-300 sm:max-w-48 transition-colors hover:bg-ink-800 hover:text-ink-100"
 				title={`${t("title")} · ${mode === "draft" ? t("hintDraft") : t("hintSession")}`}
 			>
-				<Mark kind={selected?.kind ?? "pi"} name={selected?.name} small />
+				<Mark id={selected?.id} kind={selected?.kind ?? "pi"} name={selected?.name} small />
 				<span className="hidden min-w-0 truncate sm:inline">{selected?.name ?? "PI"}</span>
 				{!footer && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
@@ -129,7 +137,7 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 										(!ok || busy) && !on && "opacity-60",
 									)}
 								>
-									<Mark kind={a.kind} name={a.name} dim={!ok} />
+									<Mark id={a.id} kind={a.kind} name={a.name} dim={!ok} />
 									<span className="min-w-0 flex-1">
 										<span className="flex items-baseline gap-1.5">
 											<span className={clsx("truncate text-sm font-medium", on ? "text-ember-200" : ok ? "text-ink-100" : "text-ink-500")}>{a.name}</span>

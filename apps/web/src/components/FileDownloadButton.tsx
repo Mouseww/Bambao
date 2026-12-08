@@ -1,5 +1,5 @@
 import { Download, LoaderCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { downloadFile, fileExists } from "../lib/download.ts";
 import { openFile, pluginActive, useStore } from "../lib/store.ts";
@@ -8,6 +8,34 @@ const M = defineMessages({
 	zh: { download: "下载" },
 	en: { download: "Download" },
 });
+
+/**
+ * Where file names in Markdown are looked up. Chats use the open session; pages without one (groups) provide their
+ * own folder and existence check.
+ */
+export type FileScopeValue = { cwd: string; exists: (path: string) => Promise<boolean> };
+export const FileScope = createContext<FileScopeValue | null>(null);
+
+/** Whether `path` is a file the current scope can reach (null while asking), and the folder it is relative to. */
+function useFileCheck(path: string): { exists: boolean | null; cwd: string } {
+	const scope = useContext(FileScope);
+	const sessionId = useStore((s) => s.session?.id);
+	const sessionCwd = useStore((s) => s.session?.cwd ?? "");
+	const [exists, setExists] = useState<boolean | null>(null);
+	useEffect(() => {
+		let live = true;
+		setExists(null);
+		const check = scope ? scope.exists(path) : sessionId ? fileExists(sessionId, path) : Promise.resolve(false);
+		void check.then(
+			(ok) => live && setExists(ok),
+			() => live && setExists(false),
+		);
+		return () => {
+			live = false;
+		};
+	}, [scope, sessionId, path]);
+	return { exists, cwd: scope?.cwd ?? sessionCwd };
+}
 
 /** A small download button for the file at `path`; stops clicks so it can sit inside a clickable row. */
 export function DownloadButton({ path, name, className = "" }: { path: string; name?: string; className?: string }) {
@@ -42,18 +70,8 @@ export function DownloadButton({ path, name, className = "" }: { path: string; n
 
 /** Inline code that names a file the open conversation really has: the code, then a download button. Any other inline code is left plain. */
 export function PathCode({ path, children }: { path: string; children: React.ReactNode }) {
-	const sessionId = useStore((s) => s.session?.id);
-	const cwd = useStore((s) => s.session?.cwd ?? "");
-	const viewer = useStore((s) => pluginActive(s.plugins, "workbench"));
-	const [exists, setExists] = useState(false);
-	useEffect(() => {
-		let live = true;
-		setExists(false);
-		if (sessionId) void fileExists(sessionId, path).then((ok) => live && setExists(ok));
-		return () => {
-			live = false;
-		};
-	}, [sessionId, path]);
+	const viewer = useStore((s) => pluginActive(s.plugins, "workbench"));
+	const { exists, cwd } = useFileCheck(path);
 	return (
 		<>
 			{exists ? (
@@ -81,18 +99,8 @@ export function PathCode({ path, children }: { path: string; children: React.Rea
  * stays plain text instead of a link that leads nowhere.
  */
 export function FileLink({ path, children }: { path: string; children: React.ReactNode }) {
-	const sessionId = useStore((s) => s.session?.id);
-	const [exists, setExists] = useState<boolean | null>(null);
+	const { exists } = useFileCheck(path);
 	const [busy, setBusy] = useState(false);
-	useEffect(() => {
-		let live = true;
-		setExists(null);
-		if (sessionId) void fileExists(sessionId, path).then((ok) => live && setExists(ok));
-		else setExists(false);
-		return () => {
-			live = false;
-		};
-	}, [sessionId, path]);
 	if (exists === false) return <span title={path}>{children}</span>;
 	return (
 		<a

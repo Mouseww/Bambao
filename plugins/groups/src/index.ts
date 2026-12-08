@@ -185,6 +185,18 @@ export default definePlugin({
 		);
 
 		ctx.rpc(
+			"rerun",
+			handle(async (p) => {
+				const group = await requireGroup(p);
+				if (typeof p.seq !== "number" || !Number.isInteger(p.seq)) throw new InputError("bad seq");
+				const botId = typeof p.botId === "string" ? p.botId : undefined;
+				const ok = await rooms.rerun(group.id, p.seq, botId);
+				if (!ok) throw new InputError("no such message");
+				return { ok };
+			}),
+		);
+
+		ctx.rpc(
 			"stop",
 			handle(async (p) => ({ ok: rooms.stop(validId(p.id)) })),
 		);

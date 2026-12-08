@@ -76,6 +76,11 @@ export interface Rooms {
 	send(groupId: string, text: string, opts?: SendOptions): Promise<GroupMessage>;
 	/** A member posts a message (a task card, a hand-off) that wakes `wake`; the round runs after the current one. */
 	assign(groupId: string, botId: string, text: string, opts: { wake?: string[]; taskId?: string }): Promise<GroupMessage>;
+	/**
+	 * Run a round again for a user message already in the group, without posting anything: the retry of a failed or
+	 * refused reply. With `botId` only that member is woken; otherwise whoever the message woke the first time.
+	 */
+	rerun(groupId: string, seq: number, botId?: string): Promise<boolean>;
 	/** Stop the current turn and drop every round still waiting. */
 	stop(groupId: string): boolean;
 	running(groupId: string): RunningState | null;
@@ -442,6 +447,16 @@ ${base0}` : base0;
 			if (wake.length) schedule(groupId, message);
 			else deps.changed();
 			return message;
+		},
+		async rerun(groupId, seq, botId) {
+			const group = await deps.group(groupId);
+			if (!group) throw new Error("no such group");
+			const ask = (await deps.messages(groupId)).find((m) => m.seq === seq && m.from.kind === "user");
+			if (!ask) return false;
+			const wake = botId && group.members.includes(botId) ? [botId] : undefined;
+			// The stored message stays as it is; only this round is narrowed to the member being retried.
+			schedule(groupId, wake ? { ...ask, mentions: wake } : ask);
+			return true;
 		},
 		stop,
 		running(groupId) {
