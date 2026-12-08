@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { loadSizeIndex, loadWinPos, PET_SIZES, petDims } from "../lib/petPrefs.ts";
-import { pluginActive, useStore } from "../lib/store.ts";
+import { openSession, pluginActive, useStore } from "../lib/store.ts";
 import { PetApp } from "./PetApp.tsx";
 
 const LABEL = "pet";
@@ -9,6 +9,16 @@ const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 /** Opens the desktop pet window while the "pet" plugin is on, closes it when it is switched off. Desktop app only. */
 export function PetLauncher() {
 	const on = useStore((s) => pluginActive(s.plugins, "pet"));
+	// The pet window is another window of the same app: it asks the main window to open a chat through storage.
+	useEffect(() => {
+		if (!desktop) return;
+		const onStorage = (e: StorageEvent) => {
+			const id = e.key === "bambao.pet.openSession" ? e.newValue?.split(":")[0] : undefined;
+			if (id) void openSession(id);
+		};
+		window.addEventListener("storage", onStorage);
+		return () => window.removeEventListener("storage", onStorage);
+	}, []);
 	useEffect(() => {
 		if (!desktop) return;
 		void (async () => {

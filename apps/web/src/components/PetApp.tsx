@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { discoverBackend } from "../lib/backend.ts";
 import { BambaoClient } from "../lib/client.ts";
 import { PetBrain } from "../lib/petBrain.ts";
+import { petCall, type PetLive, usePetLive } from "../lib/petLive.ts";
 import { PetPlayer, type PetStateDef } from "../lib/petPlayer.ts";
 import { loadSizeIndex, PET_SIZES, petDims, saveSizeIndex, saveWinPos } from "../lib/petPrefs.ts";
+import { openSession } from "../lib/store.ts";
 import { RigPuppet, type RigData } from "../lib/petRig.ts";
+import { CARD_W, PetCard } from "./PetCard.tsx";
 
 const SKIN = "/pet/bambao-girl";
 const RIG = "/pet/rig";
@@ -25,7 +28,9 @@ const BASE_ROWS: Record<string, PetStateDef> = {
 	running: { row: 7, frames: 6, ms: 820, posture: "sit" },
 	waiting: { row: 6, frames: 6, ms: 1010, posture: "sit" },
 	idle: { row: 0, frames: 6, ms: 1100, posture: "stand" },
+	failed: { row: 5, frames: 8, ms: 1220, posture: "stand" },
 };
+const CARD_GAP = 4; // px between the card and her head
 
 function load(src: string): Promise<HTMLImageElement> {
 	return new Promise((resolve, reject) => {
@@ -67,7 +72,12 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 	const rigCanvas = useRef<HTMLCanvasElement>(null);
 	const spriteCanvas = useRef<HTMLCanvasElement>(null);
 	const box = useRef<HTMLDivElement>(null);
-	const api = useRef<{ click: () => void; dnd: () => void; wheel: () => void; hover: () => void }>({ click() {}, dnd() {}, wheel() {}, hover() {} });
+	const api = useRef<{ click: () => void; dnd: () => void; wheel: () => void; hover: () => void; sync: (live: PetLive) => void }>({ click() {}, dnd() {}, wheel() {}, hover() {}, sync() {} });
+	const dimsRef = useRef({ w: 0, h: 0 });
+	const [client, setClient] = useState<BambaoClient | null>(null);
+	const live = usePetLive(client);
+	const [askOpen, setAskOpen] = useState(false);
+	const [cardH, setCardH] = useState(0);
 	const [pos, setPos] = useState<{ right: number; bottom: number }>(() => {
 		try {
 			const v = JSON.parse(localStorage.getItem("bambao.pet.pos") ?? "null") as { right: number; bottom: number } | null;
@@ -79,6 +89,7 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 	});
 	const [sizeIdx, setSizeIdx] = useState(loadSizeIndex);
 	const dims = petDims(PET_SIZES[sizeIdx] ?? 0.6);
+	dimsRef.current = dims;
 
 	useEffect(() => {
 		let dead = false;
@@ -119,6 +130,8 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 			};
 			fit();
 
+			let lastLiveState = "";
+			let lastAction = "";
 			let shown = "";
 			const show = (now: number) => {
 				const v = brain.view();
@@ -148,9 +161,16 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 					setSizeIdx(next);
 					scale = PET_SIZES[next] ?? 0.6;
 					fit();
-					if (!floating) {
-						const { w, h } = petDims(scale);
-						void resizeWindow(w, h).catch(() => undefined);
+				},
+				sync: (l) => {
+					const now = performance.now();
+					brain.setAsking(l.approvals.length > 0, now);
+					if (l.state === "error" && lastLiveState !== "error") brain.fail(now);
+					lastLiveState = l.state;
+					const a = l.action;
+					if (a && a.id !== lastAction) {
+						lastAction = a.id;
+						if (l.now - a.at < 6000) brain.play(a.name, now);
 					}
 				},
 			};
@@ -182,7 +202,13 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 				void win.onMoved(({ payload }) => saveWinPos({ x: payload.x, y: payload.y })).then((off) => (dead ? off() : undo.push(off)));
 				poll = window.setInterval(() => {
 					void Promise.all([cursorPosition(), win.outerPosition(), win.outerSize()])
-						.then(([c, p, s]) => note(aim(c.x, c.y, { left: p.x, top: p.y, width: s.width, height: s.height })))
+						.then(([c, p, s]) => {
+							// the window may be taller than she is (the card above her): she stands at its bottom centre
+							const f = window.devicePixelRatio || 1;
+							const w = dimsRef.current.w * f;
+							const h = dimsRef.current.h * f;
+							note(aim(c.x, c.y, { left: p.x + (s.width - w) / 2, top: p.y + s.height - h, width: w, height: h }));
+						})
 						.catch(() => undefined);
 				}, 80);
 			}
@@ -196,6 +222,7 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 				.then((target) => {
 					if (dead || !target) return;
 					client = new BambaoClient(target);
+					setClient(client);
 					client.onFrame((f) => f.type === "sessions.changed" && refresh());
 					client.onState((s) => s === "open" && refresh());
 					client.connect();
@@ -251,25 +278,55 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 		else if (floating) localStorage.setItem("bambao.pet.pos", JSON.stringify(pos));
 	};
 
+	// The window grows upward to hold the card (a decision, a line, the ask box) and shrinks back when it goes.
+	const winW = cardH > 0 ? Math.max(dims.w, CARD_W) : dims.w;
+	const winH = dims.h + (cardH > 0 ? cardH + CARD_GAP : 0);
+	useEffect(() => {
+		if (floating) return;
+		void resizeWindow(winW, winH).catch(() => undefined);
+	}, [floating, winW, winH]);
+
+	useEffect(() => {
+		if (live) api.current.sync(live);
+	}, [live]);
+
+	const onHeight = useCallback((h: number) => setCardH(h), []);
+	const decide = useCallback((id: string, ok: boolean) => void petCall(client, "jarvis.approve", { id, ok }).catch(() => undefined), [client]);
+	const ask = useCallback((prompt: string) => void petCall(client, "ask", { prompt }).catch(() => undefined), [client]);
+	const stop = useCallback((id: string) => void petCall(client, "ask.cancel", { id }).catch(() => undefined), [client]);
+	const openChat = useCallback(() => {
+		// the main window listens for this (PetLauncher) and opens the chat the last request ran in
+		const sid = live?.jobs[0]?.sessionId;
+		if (floating) return void (sid && openSession(sid));
+		if (sid) localStorage.setItem("bambao.pet.openSession", `${sid}:${Date.now()}`);
+		void openMain();
+	}, [live, floating]);
+
 	const canvasStyle: React.CSSProperties = { position: "absolute", inset: 0, width: dims.w, height: dims.h, pointerEvents: "none" };
 	return (
 		<div
-			ref={box}
-			style={{ position: floating ? "fixed" : "relative", width: dims.w, height: dims.h, cursor: "grab", touchAction: "none", userSelect: "none", ...(floating ? { right: pos.right, bottom: pos.bottom, zIndex: 60 } : {}) }}
-			onPointerDown={onPointerDown}
-			onPointerMove={onPointerMove}
-			onPointerUp={onPointerUp}
-			onPointerEnter={() => api.current.hover()}
-			onDoubleClick={() => !floating && void openMain()}
-			onContextMenu={(e) => {
-				e.preventDefault();
-				api.current.dnd();
-			}}
-			onWheel={() => api.current.wheel()}
-			title="Bambao"
+			className="flex flex-col items-center justify-end"
+			style={{ position: floating ? "fixed" : "relative", width: winW, height: winH, ...(floating ? { right: pos.right, bottom: pos.bottom, zIndex: 60 } : {}) }}
 		>
-			<canvas ref={rigCanvas} style={canvasStyle} />
-			<canvas ref={spriteCanvas} style={{ ...canvasStyle, opacity: 0 }} />
+			<PetCard live={live} askOpen={askOpen} onHeight={onHeight} onDecide={decide} onAsk={ask} onStop={stop} onOpenMain={openChat} onClose={() => setAskOpen(false)} />
+			<div
+				ref={box}
+				style={{ position: "relative", flex: "none", width: dims.w, height: dims.h, cursor: "grab", touchAction: "none", userSelect: "none" }}
+				onPointerDown={onPointerDown}
+				onPointerMove={onPointerMove}
+				onPointerUp={onPointerUp}
+				onPointerEnter={() => api.current.hover()}
+				onDoubleClick={() => setAskOpen((v) => !v)}
+				onContextMenu={(e) => {
+					e.preventDefault();
+					api.current.dnd();
+				}}
+				onWheel={() => api.current.wheel()}
+				title={live?.name ?? "Bambao"}
+			>
+				<canvas ref={rigCanvas} style={canvasStyle} />
+				<canvas ref={spriteCanvas} style={{ ...canvasStyle, opacity: 0 }} />
+			</div>
 		</div>
 	);
 }

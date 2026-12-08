@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, Moon, Network, Package, Palette, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
+import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAndroid, isDesktopShell, isTauri, loadMode } from "../lib/backend.ts";
@@ -35,6 +35,7 @@ import { DEFAULT_COMPACT_PERCENT, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT, PERM
 import { Button, PageHeader, Select } from "./ui.tsx";
 import { UsageView } from "./UsageView.tsx";
 import { ChannelsSettings } from "./ChannelsSettings.tsx";
+import { PetSettings } from "./PetSettings.tsx";
 import { VoiceSettings } from "./VoiceSettings.tsx";
 
 const M = defineMessages({
@@ -53,6 +54,7 @@ const M = defineMessages({
 		veil: "隐私面罩",
 		logs: "错误日志",
 		voice: "语音输入",
+		pet: "八宝",
 		channels: "IM 通道",
 		network: "网络访问",
 		shares: "共享",
@@ -190,6 +192,7 @@ const M = defineMessages({
 		logs: "Error log",
 		channels: "IM channels",
 		voice: "Voice",
+		pet: "Bambao pet",
 		network: "Network access",
 		shares: "Sharing",
 		runtimes: "Runtimes",
@@ -312,7 +315,7 @@ const M = defineMessages({
 	},
 });
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<section className="space-y-3">
 			<h2 className="text-xs font-semibold tracking-wide text-ink-500">{title}</h2>
@@ -321,7 +324,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 	);
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
 	return (
 		<div className="flex flex-wrap items-center gap-4 px-4 py-3.5">
 			<div className="min-w-48 flex-1">
@@ -437,7 +440,7 @@ function WorktreeSection() {
 	);
 }
 
-function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string; icon?: ReactNode }[]; onChange: (v: T) => void }) {
+export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string; icon?: ReactNode }[]; onChange: (v: T) => void }) {
 	return (
 		<div className="flex rounded-lg border border-ink-700 bg-ink-950/60 p-0.5">
 			{options.map((o) => (
@@ -458,7 +461,7 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 	);
 }
 
-function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
 	return (
 		<button
 			type="button"
@@ -930,6 +933,7 @@ const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; loca
 		{ id: "account", icon: UserRound },
 		{ id: "gateways", icon: Network },
 		{ id: "voice", icon: Mic, plugin: "voice" },
+		{ id: "pet", icon: PawPrint, plugin: "pet" },
 		{ id: "channels", icon: MessageCircle, plugin: "assistant" },
 	],
 	[
@@ -1021,6 +1025,7 @@ export function SettingsView() {
 				{tab === "skills" && <SkillsView />}
 				{tab === "market" && <MarketView />}
 				{tab === "voice" && <VoiceSettings />}
+				{tab === "pet" && <PetSettings />}
 				{tab === "channels" && <ChannelsSettings />}
 				{tab === "network" && <NetworkSettings />}
 				{tab === "shares" && <SharesSettings />}
