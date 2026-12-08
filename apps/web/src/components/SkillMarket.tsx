@@ -132,9 +132,9 @@ export function SkillMarket({ onClose, onInstalled }: { onClose: () => void; onI
 			<div className="flex gap-2">
 				<div className="relative min-w-0 flex-1">
 					<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-500" />
-					<Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("search")} className="pl-9" />
+					<Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("search")} className="pl-9!" />
 				</div>
-				<Select value={filter} onChange={(e) => setFilter(e.target.value)} className="w-48 shrink-0" aria-label={t("source")}>
+				<Select value={filter} onChange={(e) => setFilter(e.target.value)} className="w-48! shrink-0" aria-label={t("source")}>
 					<option value="">{t("allSources")}</option>
 					{sources.map((src) => (
 						<option key={src} value={src}>
