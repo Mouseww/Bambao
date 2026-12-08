@@ -5,9 +5,10 @@ import { PetBrain } from "../lib/petBrain.ts";
 import { petCall, type PetLive, usePetLive } from "../lib/petLive.ts";
 import { PetPlayer, type PetStateDef } from "../lib/petPlayer.ts";
 import { loadSizeIndex, PET_SIZES, petDims, saveSizeIndex, saveWinPos } from "../lib/petPrefs.ts";
-import { openSession } from "../lib/store.ts";
+import { openSession, openSettings } from "../lib/store.ts";
 import { RigPuppet, type RigData } from "../lib/petRig.ts";
 import { CARD_W, PetCard } from "./PetCard.tsx";
+import { PetMenu } from "./PetMenu.tsx";
 
 const SKIN = "/pet/bambao-girl";
 const RIG = "/pet/rig";
@@ -72,11 +73,13 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 	const rigCanvas = useRef<HTMLCanvasElement>(null);
 	const spriteCanvas = useRef<HTMLCanvasElement>(null);
 	const box = useRef<HTMLDivElement>(null);
-	const api = useRef<{ click: () => void; dnd: () => void; wheel: () => void; hover: () => void; sync: (live: PetLive) => void }>({ click() {}, dnd() {}, wheel() {}, hover() {}, sync() {} });
+	const api = useRef<{ click: () => void; dnd: () => boolean; size: (i: number) => void; wheel: () => void; hover: () => void; sync: (live: PetLive) => void }>({ click() {}, dnd: () => false, size() {}, wheel() {}, hover() {}, sync() {} });
 	const dimsRef = useRef({ w: 0, h: 0 });
 	const [client, setClient] = useState<BambaoClient | null>(null);
 	const live = usePetLive(client);
 	const [askOpen, setAskOpen] = useState(false);
+	const [menuOpen, setMenuOpen] = useState(false);
+	const [dnd, setDnd] = useState(false);
 	const [cardH, setCardH] = useState(0);
 	const [pos, setPos] = useState<{ right: number; bottom: number }>(() => {
 		try {
@@ -153,7 +156,16 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 			};
 			api.current = {
 				click: () => brain.click(performance.now()),
-				dnd: () => brain.toggleDnd(performance.now()),
+				dnd: () => {
+					brain.toggleDnd(performance.now());
+					return brain.dnd;
+				},
+				size: (next) => {
+					saveSizeIndex(next);
+					setSizeIdx(next);
+					scale = PET_SIZES[next] ?? 0.6;
+					fit();
+				},
 				hover: react,
 				wheel: () => {
 					const next = (loadSizeIndex() + 1) % PET_SIZES.length;
@@ -308,7 +320,30 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 			className="flex flex-col items-center justify-end"
 			style={{ position: floating ? "fixed" : "relative", width: winW, height: winH, ...(floating ? { right: pos.right, bottom: pos.bottom, zIndex: 60 } : {}) }}
 		>
-			<PetCard live={live} askOpen={askOpen} onHeight={onHeight} onDecide={decide} onAsk={ask} onStop={stop} onOpenMain={openChat} onClose={() => setAskOpen(false)} />
+			<PetCard
+				menu={
+					menuOpen ? (
+						<PetMenu
+							live={live}
+							dnd={dnd}
+							sizeIdx={sizeIdx}
+							onClose={() => setMenuOpen(false)}
+							onAsk={() => setAskOpen(true)}
+							onDnd={() => setDnd(api.current.dnd())}
+							onSize={(i) => api.current.size(i)}
+							onFocus={(m) => void petCall(client, m ? "focus.start" : "focus.stop", { minutes: m }).catch(() => undefined)}
+							onPatrol={() => void petCall(client, "jarvis.patrol").catch(() => undefined)}
+							onOpenMain={() => void openMain()}
+							onSettings={() => {
+								localStorage.setItem("bambao.pet.openSettings", String(Date.now()));
+								if (floating) openSettings("pet");
+								else void openMain();
+							}}
+						/>
+					) : null
+				}
+				live={live}
+				askOpen={askOpen} onHeight={onHeight} onDecide={decide} onAsk={ask} onStop={stop} onOpenMain={openChat} onClose={() => setAskOpen(false)} />
 			<div
 				ref={box}
 				style={{ position: "relative", flex: "none", width: dims.w, height: dims.h, cursor: "grab", touchAction: "none", userSelect: "none" }}
@@ -319,7 +354,7 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 				onDoubleClick={() => setAskOpen((v) => !v)}
 				onContextMenu={(e) => {
 					e.preventDefault();
-					api.current.dnd();
+					setMenuOpen((v) => !v);
 				}}
 				onWheel={() => api.current.wheel()}
 				title={live?.name ?? "Bambao"}

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { AppWindow, Check, Loader2, Send, ShieldAlert, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import type { PetApproval, PetJob, PetLive } from "../lib/petLive.ts";
 
@@ -56,6 +56,8 @@ export const bubbleMs = (text: string) => Math.min(14_000, Math.max(BUBBLE_MIN_M
 interface Props {
 	live: PetLive | null;
 	askOpen: boolean;
+	/** The right-click menu, shown in the same stack above her. */
+	menu?: ReactNode;
 	/** Height reported to the window so it can grow to fit. */
 	onHeight: (h: number) => void;
 	onDecide: (id: string, ok: boolean) => void;
@@ -69,7 +71,7 @@ interface Props {
  * Everything the pet says or asks, as one card above her: a decision she needs (device actions wait here), what she
  * is doing, her latest line, and a one-line box to ask her something. Drawn like the app's menus and dialogs.
  */
-export function PetCard({ live, askOpen, onHeight, onDecide, onAsk, onStop, onOpenMain, onClose }: Props) {
+export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop, onOpenMain, onClose }: Props) {
 	const t = useT(M);
 	const root = useRef<HTMLDivElement>(null);
 	const name = live?.name ?? "Bambao";
@@ -96,7 +98,7 @@ export function PetCard({ live, askOpen, onHeight, onDecide, onAsk, onStop, onOp
 
 	const busy = live && (live.state === "thinking" || live.state === "working") && !approval;
 	const showJob = job && (job.status === "running" || Date.now() - job.at < 60_000) && askOpen;
-	const visible = Boolean(approval || line || askOpen || busy);
+	const visible = Boolean(approval || line || askOpen || busy || menu);
 
 	useEffect(() => {
 		const el = root.current;
@@ -126,6 +128,7 @@ export function PetCard({ live, askOpen, onHeight, onDecide, onAsk, onStop, onOp
 							{live?.state === "working" && live.tool ? t("tool", { tool: live.tool }) : t("thinking")}
 						</div>
 					)}
+					{menu}
 					{askOpen && <AskBox name={name} onAsk={onAsk} onOpenMain={onOpenMain} onClose={onClose} busy={job?.status === "running"} />}
 				</>
 			)}

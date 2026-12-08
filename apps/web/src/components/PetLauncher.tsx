@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { loadSizeIndex, loadWinPos, PET_SIZES, petDims } from "../lib/petPrefs.ts";
-import { openSession, pluginActive, useStore } from "../lib/store.ts";
+import { openSession, openSettings, pluginActive, useStore } from "../lib/store.ts";
 import { PetApp } from "./PetApp.tsx";
 
 const LABEL = "pet";
@@ -13,6 +13,7 @@ export function PetLauncher() {
 	useEffect(() => {
 		if (!desktop) return;
 		const onStorage = (e: StorageEvent) => {
+			if (e.key === "bambao.pet.openSettings") return openSettings("pet");
 			const id = e.key === "bambao.pet.openSession" ? e.newValue?.split(":")[0] : undefined;
 			if (id) void openSession(id);
 		};
