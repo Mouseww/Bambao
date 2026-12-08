@@ -1,0 +1,2714 @@
+{
+  "id": "bambao-girl",
+  "displayName": "Bambao",
+  "description": "A sleepy chibi girl in a panda onesie. Original art for Bambao.",
+  "spriteVersionNumber": 2,
+  "spritesheetPath": "spritesheet.webp",
+  "bambao": {
+    "extraRows": {
+      "sleep": {
+        "row": 9,
+        "frames": 8,
+        "durationMs": 2200
+      },
+      "ask": {
+        "row": 10,
+        "frames": 8,
+        "durationMs": 1400
+      }
+    },
+    "stateMap": {
+      "idle": "idle",
+      "working": "running",
+      "ask": "ask",
+      "done": "jumping",
+      "error": "failed",
+      "sleep": "sleep"
+    },
+    "transitions": {
+      "spritesheetPath": "extras.webp",
+      "frameMs": 36,
+      "cutMs": 0,
+      "frames": {
+        "sit_down_1": [
+          0,
+          4
+        ],
+        "sit_down_2": [
+          1,
+          4
+        ],
+        "sit_down_3": [
+          2,
+          4
+        ],
+        "sit_down_4": [
+          3,
+          4
+        ],
+        "squat_1": [
+          4,
+          4
+        ],
+        "squat_2": [
+          5,
+          4
+        ],
+        "fall_asleep_1": [
+          6,
+          4
+        ],
+        "fall_asleep_2": [
+          7,
+          4
+        ],
+        "ask_1": [
+          0,
+          5
+        ],
+        "ask_2": [
+          1,
+          5
+        ],
+        "fail_1": [
+          2,
+          5
+        ],
+        "joy_1": [
+          3,
+          5
+        ],
+        "joy_2": [
+          4,
+          5
+        ],
+        "wave_1": [
+          5,
+          5
+        ],
+        "review_1": [
+          6,
+          5
+        ],
+        "doze_working": [
+          7,
+          5
+        ],
+        "sit_b": [
+          0,
+          6
+        ],
+        "sit_c": [
+          1,
+          6
+        ],
+        "squat_a": [
+          2,
+          6
+        ],
+        "doze_a": [
+          3,
+          6
+        ],
+        "yawn_laptop": [
+          4,
+          6
+        ],
+        "ask_mid": [
+          5,
+          6
+        ],
+        "joy_mid": [
+          6,
+          6
+        ],
+        "crouch_half": [
+          7,
+          6
+        ],
+        "jump_ready": [
+          0,
+          7
+        ],
+        "sleep_sink": [
+          1,
+          7
+        ],
+        "squat_chin": [
+          2,
+          7
+        ],
+        "@idle~sit_down_1~1": [
+          3,
+          7
+        ],
+        "@idle~sit_down_1~2": [
+          4,
+          7
+        ],
+        "@idle~sit_down_1~3": [
+          5,
+          7
+        ],
+        "crouch_half~sit_down_1~1": [
+          6,
+          7
+        ],
+        "crouch_half~sit_down_1~2": [
+          7,
+          7
+        ],
+        "crouch_half~sit_down_1~3": [
+          0,
+          8
+        ],
+        "sit_b~sit_down_2~1": [
+          1,
+          8
+        ],
+        "sit_b~sit_down_2~2": [
+          2,
+          8
+        ],
+        "sit_b~sit_down_2~3": [
+          3,
+          8
+        ],
+        "sit_b~sit_down_3~1": [
+          4,
+          8
+        ],
+        "sit_b~sit_down_3~2": [
+          5,
+          8
+        ],
+        "sit_b~sit_down_3~3": [
+          6,
+          8
+        ],
+        "sit_c~sit_down_3~1": [
+          7,
+          8
+        ],
+        "sit_c~sit_down_3~2": [
+          0,
+          9
+        ],
+        "sit_c~sit_down_3~3": [
+          1,
+          9
+        ],
+        "sit_c~sit_down_4~1": [
+          2,
+          9
+        ],
+        "sit_c~sit_down_4~2": [
+          3,
+          9
+        ],
+        "sit_c~sit_down_4~3": [
+          4,
+          9
+        ],
+        "@running~sit_down_4~1": [
+          5,
+          9
+        ],
+        "@running~sit_down_4~2": [
+          6,
+          9
+        ],
+        "@running~sit_down_4~3": [
+          7,
+          9
+        ],
+        "@idle~squat_a~1": [
+          0,
+          10
+        ],
+        "@idle~squat_a~2": [
+          1,
+          10
+        ],
+        "@idle~squat_a~3": [
+          2,
+          10
+        ],
+        "squat_1~squat_a~1": [
+          3,
+          10
+        ],
+        "squat_1~squat_a~2": [
+          4,
+          10
+        ],
+        "squat_1~squat_a~3": [
+          5,
+          10
+        ],
+        "squat_1~squat_2~1": [
+          6,
+          10
+        ],
+        "squat_1~squat_2~2": [
+          7,
+          10
+        ],
+        "squat_1~squat_2~3": [
+          0,
+          11
+        ],
+        "squat_2~squat_chin~1": [
+          1,
+          11
+        ],
+        "squat_2~squat_chin~2": [
+          2,
+          11
+        ],
+        "squat_2~squat_chin~3": [
+          3,
+          11
+        ],
+        "@waiting~squat_chin~1": [
+          4,
+          11
+        ],
+        "@waiting~squat_chin~2": [
+          5,
+          11
+        ],
+        "@waiting~squat_chin~3": [
+          6,
+          11
+        ],
+        "doze_a~squat_2~1": [
+          7,
+          11
+        ],
+        "doze_a~squat_2~2": [
+          0,
+          12
+        ],
+        "doze_a~squat_2~3": [
+          1,
+          12
+        ],
+        "doze_a~fall_asleep_1~1": [
+          2,
+          12
+        ],
+        "doze_a~fall_asleep_1~2": [
+          3,
+          12
+        ],
+        "doze_a~fall_asleep_1~3": [
+          4,
+          12
+        ],
+        "fall_asleep_1~fall_asleep_2~1": [
+          5,
+          12
+        ],
+        "fall_asleep_1~fall_asleep_2~2": [
+          6,
+          12
+        ],
+        "fall_asleep_1~fall_asleep_2~3": [
+          7,
+          12
+        ],
+        "fall_asleep_2~sleep_sink~1": [
+          0,
+          13
+        ],
+        "fall_asleep_2~sleep_sink~2": [
+          1,
+          13
+        ],
+        "fall_asleep_2~sleep_sink~3": [
+          2,
+          13
+        ],
+        "@sleep~sleep_sink~1": [
+          3,
+          13
+        ],
+        "@sleep~sleep_sink~2": [
+          4,
+          13
+        ],
+        "@sleep~sleep_sink~3": [
+          5,
+          13
+        ],
+        "@idle~ask_1~1": [
+          6,
+          13
+        ],
+        "@idle~ask_1~2": [
+          7,
+          13
+        ],
+        "@idle~ask_1~3": [
+          0,
+          14
+        ],
+        "ask_1~ask_2~1": [
+          1,
+          14
+        ],
+        "ask_1~ask_2~2": [
+          2,
+          14
+        ],
+        "ask_1~ask_2~3": [
+          3,
+          14
+        ],
+        "ask_2~ask_mid~1": [
+          4,
+          14
+        ],
+        "ask_2~ask_mid~2": [
+          5,
+          14
+        ],
+        "ask_2~ask_mid~3": [
+          6,
+          14
+        ],
+        "@ask~ask_mid~1": [
+          7,
+          14
+        ],
+        "@ask~ask_mid~2": [
+          0,
+          15
+        ],
+        "@ask~ask_mid~3": [
+          1,
+          15
+        ],
+        "@idle~fail_1~1": [
+          2,
+          15
+        ],
+        "@idle~fail_1~2": [
+          3,
+          15
+        ],
+        "@idle~fail_1~3": [
+          4,
+          15
+        ],
+        "@failed~fail_1~1": [
+          5,
+          15
+        ],
+        "@failed~fail_1~2": [
+          6,
+          15
+        ],
+        "@failed~fail_1~3": [
+          7,
+          15
+        ],
+        "@idle~jump_ready~1": [
+          0,
+          16
+        ],
+        "@idle~jump_ready~2": [
+          1,
+          16
+        ],
+        "@idle~jump_ready~3": [
+          2,
+          16
+        ],
+        "joy_1~jump_ready~1": [
+          3,
+          16
+        ],
+        "joy_1~jump_ready~2": [
+          4,
+          16
+        ],
+        "joy_1~jump_ready~3": [
+          5,
+          16
+        ],
+        "joy_2~joy_mid~1": [
+          6,
+          16
+        ],
+        "joy_2~joy_mid~2": [
+          7,
+          16
+        ],
+        "joy_2~joy_mid~3": [
+          0,
+          17
+        ],
+        "@jumping~joy_2~1": [
+          1,
+          17
+        ],
+        "@jumping~joy_2~2": [
+          2,
+          17
+        ],
+        "@jumping~joy_2~3": [
+          3,
+          17
+        ],
+        "@idle~wave_1~1": [
+          4,
+          17
+        ],
+        "@idle~wave_1~2": [
+          5,
+          17
+        ],
+        "@idle~wave_1~3": [
+          6,
+          17
+        ],
+        "@waving~wave_1~1": [
+          7,
+          17
+        ],
+        "@waving~wave_1~2": [
+          0,
+          18
+        ],
+        "@waving~wave_1~3": [
+          1,
+          18
+        ],
+        "@idle~review_1~1": [
+          2,
+          18
+        ],
+        "@idle~review_1~2": [
+          3,
+          18
+        ],
+        "@idle~review_1~3": [
+          4,
+          18
+        ],
+        "@review~review_1~1": [
+          5,
+          18
+        ],
+        "@review~review_1~2": [
+          6,
+          18
+        ],
+        "@review~review_1~3": [
+          7,
+          18
+        ],
+        "@running~doze_working~1": [
+          0,
+          19
+        ],
+        "@running~doze_working~2": [
+          1,
+          19
+        ],
+        "@running~doze_working~3": [
+          2,
+          19
+        ],
+        "doze_working~yawn_laptop~1": [
+          3,
+          19
+        ],
+        "doze_working~yawn_laptop~2": [
+          4,
+          19
+        ],
+        "doze_working~yawn_laptop~3": [
+          5,
+          19
+        ],
+        "doze_a~yawn_laptop~1": [
+          6,
+          19
+        ],
+        "doze_a~yawn_laptop~2": [
+          7,
+          19
+        ],
+        "doze_a~yawn_laptop~3": [
+          0,
+          20
+        ],
+        "ask_1~sit_down_1~1": [
+          1,
+          20
+        ],
+        "ask_1~sit_down_1~2": [
+          2,
+          20
+        ],
+        "ask_1~sit_down_1~3": [
+          3,
+          20
+        ],
+        "fail_1~sit_down_1~1": [
+          4,
+          20
+        ],
+        "fail_1~sit_down_1~2": [
+          5,
+          20
+        ],
+        "fail_1~sit_down_1~3": [
+          6,
+          20
+        ],
+        "jump_ready~sit_down_1~1": [
+          7,
+          20
+        ],
+        "jump_ready~sit_down_1~2": [
+          0,
+          21
+        ],
+        "jump_ready~sit_down_1~3": [
+          1,
+          21
+        ],
+        "sit_down_1~wave_1~1": [
+          2,
+          21
+        ],
+        "sit_down_1~wave_1~2": [
+          3,
+          21
+        ],
+        "sit_down_1~wave_1~3": [
+          4,
+          21
+        ],
+        "review_1~sit_down_1~1": [
+          5,
+          21
+        ],
+        "review_1~sit_down_1~2": [
+          6,
+          21
+        ],
+        "review_1~sit_down_1~3": [
+          7,
+          21
+        ],
+        "doze_a~squat_chin~1": [
+          0,
+          22
+        ],
+        "doze_a~squat_chin~2": [
+          1,
+          22
+        ],
+        "doze_a~squat_chin~3": [
+          2,
+          22
+        ],
+        "ask_1~squat_a~1": [
+          3,
+          22
+        ],
+        "ask_1~squat_a~2": [
+          4,
+          22
+        ],
+        "ask_1~squat_a~3": [
+          5,
+          22
+        ],
+        "fail_1~squat_a~1": [
+          6,
+          22
+        ],
+        "fail_1~squat_a~2": [
+          7,
+          22
+        ],
+        "fail_1~squat_a~3": [
+          0,
+          23
+        ],
+        "jump_ready~squat_a~1": [
+          1,
+          23
+        ],
+        "jump_ready~squat_a~2": [
+          2,
+          23
+        ],
+        "jump_ready~squat_a~3": [
+          3,
+          23
+        ],
+        "squat_a~wave_1~1": [
+          4,
+          23
+        ],
+        "squat_a~wave_1~2": [
+          5,
+          23
+        ],
+        "squat_a~wave_1~3": [
+          6,
+          23
+        ],
+        "review_1~squat_a~1": [
+          7,
+          23
+        ],
+        "review_1~squat_a~2": [
+          0,
+          24
+        ],
+        "review_1~squat_a~3": [
+          1,
+          24
+        ],
+        "fall_asleep_1~sleep_sink~1": [
+          2,
+          24
+        ],
+        "fall_asleep_1~sleep_sink~2": [
+          3,
+          24
+        ],
+        "fall_asleep_1~sleep_sink~3": [
+          4,
+          24
+        ],
+        "sit_c~yawn_laptop~1": [
+          5,
+          24
+        ],
+        "sit_c~yawn_laptop~2": [
+          6,
+          24
+        ],
+        "sit_c~yawn_laptop~3": [
+          7,
+          24
+        ],
+        "@running~sit_c~1": [
+          0,
+          25
+        ],
+        "@running~sit_c~2": [
+          1,
+          25
+        ],
+        "@running~sit_c~3": [
+          2,
+          25
+        ],
+        "ask_1~fail_1~1": [
+          3,
+          25
+        ],
+        "ask_1~fail_1~2": [
+          4,
+          25
+        ],
+        "ask_1~fail_1~3": [
+          5,
+          25
+        ],
+        "ask_1~jump_ready~1": [
+          6,
+          25
+        ],
+        "ask_1~jump_ready~2": [
+          7,
+          25
+        ],
+        "ask_1~jump_ready~3": [
+          0,
+          26
+        ],
+        "ask_1~wave_1~1": [
+          1,
+          26
+        ],
+        "ask_1~wave_1~2": [
+          2,
+          26
+        ],
+        "ask_1~wave_1~3": [
+          3,
+          26
+        ],
+        "ask_1~review_1~1": [
+          4,
+          26
+        ],
+        "ask_1~review_1~2": [
+          5,
+          26
+        ],
+        "ask_1~review_1~3": [
+          6,
+          26
+        ],
+        "fail_1~jump_ready~1": [
+          7,
+          26
+        ],
+        "fail_1~jump_ready~2": [
+          0,
+          27
+        ],
+        "fail_1~jump_ready~3": [
+          1,
+          27
+        ],
+        "fail_1~wave_1~1": [
+          2,
+          27
+        ],
+        "fail_1~wave_1~2": [
+          3,
+          27
+        ],
+        "fail_1~wave_1~3": [
+          4,
+          27
+        ],
+        "fail_1~review_1~1": [
+          5,
+          27
+        ],
+        "fail_1~review_1~2": [
+          6,
+          27
+        ],
+        "fail_1~review_1~3": [
+          7,
+          27
+        ],
+        "joy_2~jump_ready~1": [
+          0,
+          28
+        ],
+        "joy_2~jump_ready~2": [
+          1,
+          28
+        ],
+        "joy_2~jump_ready~3": [
+          2,
+          28
+        ],
+        "joy_2~sit_down_1~1": [
+          3,
+          28
+        ],
+        "joy_2~sit_down_1~2": [
+          4,
+          28
+        ],
+        "joy_2~sit_down_1~3": [
+          5,
+          28
+        ],
+        "joy_2~squat_a~1": [
+          6,
+          28
+        ],
+        "joy_2~squat_a~2": [
+          7,
+          28
+        ],
+        "joy_2~squat_a~3": [
+          0,
+          29
+        ],
+        "ask_1~joy_2~1": [
+          1,
+          29
+        ],
+        "ask_1~joy_2~2": [
+          2,
+          29
+        ],
+        "ask_1~joy_2~3": [
+          3,
+          29
+        ],
+        "fail_1~joy_2~1": [
+          4,
+          29
+        ],
+        "fail_1~joy_2~2": [
+          5,
+          29
+        ],
+        "fail_1~joy_2~3": [
+          6,
+          29
+        ],
+        "joy_2~wave_1~1": [
+          7,
+          29
+        ],
+        "joy_2~wave_1~2": [
+          0,
+          30
+        ],
+        "joy_2~wave_1~3": [
+          1,
+          30
+        ],
+        "joy_2~review_1~1": [
+          2,
+          30
+        ],
+        "joy_2~review_1~2": [
+          3,
+          30
+        ],
+        "joy_2~review_1~3": [
+          4,
+          30
+        ],
+        "jump_ready~wave_1~1": [
+          5,
+          30
+        ],
+        "jump_ready~wave_1~2": [
+          6,
+          30
+        ],
+        "jump_ready~wave_1~3": [
+          7,
+          30
+        ],
+        "review_1~wave_1~1": [
+          0,
+          31
+        ],
+        "review_1~wave_1~2": [
+          1,
+          31
+        ],
+        "review_1~wave_1~3": [
+          2,
+          31
+        ],
+        "jump_ready~review_1~1": [
+          3,
+          31
+        ],
+        "jump_ready~review_1~2": [
+          4,
+          31
+        ],
+        "jump_ready~review_1~3": [
+          5,
+          31
+        ]
+      },
+      "sequences": {
+        "idle>running": [
+          "@idle~sit_down_1~1",
+          "@idle~sit_down_1~2",
+          "@idle~sit_down_1~3",
+          "sit_down_1",
+          "crouch_half~sit_down_1~3",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~1",
+          "crouch_half",
+          "sit_down_2",
+          "sit_b~sit_down_2~3",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~1",
+          "sit_b",
+          "sit_b~sit_down_3~1",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~3",
+          "sit_down_3",
+          "sit_c~sit_down_3~3",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~1",
+          "sit_c",
+          "sit_c~sit_down_4~1",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~3",
+          "sit_down_4",
+          "@running~sit_down_4~3",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~1"
+        ],
+        "idle>waiting": [
+          "@idle~squat_a~1",
+          "@idle~squat_a~2",
+          "@idle~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "squat_2~squat_chin~1",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~3",
+          "squat_chin",
+          "@waiting~squat_chin~3",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~1"
+        ],
+        "idle>sleep": [
+          "@idle~squat_a~1",
+          "@idle~squat_a~2",
+          "@idle~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "doze_a~squat_2~3",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "idle>ask": [
+          "@idle~ask_1~1",
+          "@idle~ask_1~2",
+          "@idle~ask_1~3",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "idle>failed": [
+          "@idle~fail_1~1",
+          "@idle~fail_1~2",
+          "@idle~fail_1~3",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "idle>jumping": [
+          "@idle~jump_ready~1",
+          "@idle~jump_ready~2",
+          "@idle~jump_ready~3",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "idle>waving": [
+          "@idle~wave_1~1",
+          "@idle~wave_1~2",
+          "@idle~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ],
+        "idle>review": [
+          "@idle~review_1~1",
+          "@idle~review_1~2",
+          "@idle~review_1~3",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "running>idle": [
+          "@running~sit_down_4~1",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~3",
+          "sit_down_4",
+          "sit_c~sit_down_4~3",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~1",
+          "sit_c",
+          "sit_c~sit_down_3~1",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~3",
+          "sit_down_3",
+          "sit_b~sit_down_3~3",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~1",
+          "sit_b",
+          "sit_b~sit_down_2~1",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~3",
+          "sit_down_2",
+          "crouch_half",
+          "crouch_half~sit_down_1~1",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~3",
+          "sit_down_1",
+          "@idle~sit_down_1~3",
+          "@idle~sit_down_1~2",
+          "@idle~sit_down_1~1"
+        ],
+        "running>sleep": [
+          "@running~doze_working~1",
+          "@running~doze_working~2",
+          "@running~doze_working~3",
+          "doze_working",
+          "doze_working~yawn_laptop~1",
+          "doze_working~yawn_laptop~2",
+          "doze_working~yawn_laptop~3",
+          "yawn_laptop",
+          "doze_a~yawn_laptop~3",
+          "doze_a~yawn_laptop~2",
+          "doze_a~yawn_laptop~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "running>ask": [
+          "@running~sit_down_4~1",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~3",
+          "sit_down_4",
+          "sit_c~sit_down_4~3",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~1",
+          "sit_c",
+          "sit_c~sit_down_3~1",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~3",
+          "sit_down_3",
+          "sit_b~sit_down_3~3",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~1",
+          "sit_b",
+          "sit_b~sit_down_2~1",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~3",
+          "sit_down_2",
+          "crouch_half",
+          "crouch_half~sit_down_1~1",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~3",
+          "sit_down_1",
+          "ask_1~sit_down_1~3",
+          "ask_1~sit_down_1~2",
+          "ask_1~sit_down_1~1",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "running>failed": [
+          "@running~sit_down_4~1",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~3",
+          "sit_down_4",
+          "sit_c~sit_down_4~3",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~1",
+          "sit_c",
+          "sit_c~sit_down_3~1",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~3",
+          "sit_down_3",
+          "sit_b~sit_down_3~3",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~1",
+          "sit_b",
+          "sit_b~sit_down_2~1",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~3",
+          "sit_down_2",
+          "crouch_half",
+          "crouch_half~sit_down_1~1",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~3",
+          "sit_down_1",
+          "fail_1~sit_down_1~3",
+          "fail_1~sit_down_1~2",
+          "fail_1~sit_down_1~1",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "running>jumping": [
+          "@running~sit_down_4~1",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~3",
+          "sit_down_4",
+          "sit_c~sit_down_4~3",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~1",
+          "sit_c",
+          "sit_c~sit_down_3~1",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~3",
+          "sit_down_3",
+          "sit_b~sit_down_3~3",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~1",
+          "sit_b",
+          "sit_b~sit_down_2~1",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~3",
+          "sit_down_2",
+          "crouch_half",
+          "crouch_half~sit_down_1~1",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~3",
+          "sit_down_1",
+          "jump_ready~sit_down_1~3",
+          "jump_ready~sit_down_1~2",
+          "jump_ready~sit_down_1~1",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "running>waving": [
+          "@running~sit_down_4~1",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~3",
+          "sit_down_4",
+          "sit_c~sit_down_4~3",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~1",
+          "sit_c",
+          "sit_c~sit_down_3~1",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~3",
+          "sit_down_3",
+          "sit_b~sit_down_3~3",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~1",
+          "sit_b",
+          "sit_b~sit_down_2~1",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~3",
+          "sit_down_2",
+          "crouch_half",
+          "crouch_half~sit_down_1~1",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~3",
+          "sit_down_1",
+          "sit_down_1~wave_1~1",
+          "sit_down_1~wave_1~2",
+          "sit_down_1~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ],
+        "running>review": [
+          "@running~sit_down_4~1",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~3",
+          "sit_down_4",
+          "sit_c~sit_down_4~3",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~1",
+          "sit_c",
+          "sit_c~sit_down_3~1",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~3",
+          "sit_down_3",
+          "sit_b~sit_down_3~3",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~1",
+          "sit_b",
+          "sit_b~sit_down_2~1",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~3",
+          "sit_down_2",
+          "crouch_half",
+          "crouch_half~sit_down_1~1",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~3",
+          "sit_down_1",
+          "review_1~sit_down_1~3",
+          "review_1~sit_down_1~2",
+          "review_1~sit_down_1~1",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "waiting>idle": [
+          "@waiting~squat_chin~1",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~3",
+          "squat_chin",
+          "squat_2~squat_chin~3",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~1",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "@idle~squat_a~3",
+          "@idle~squat_a~2",
+          "@idle~squat_a~1"
+        ],
+        "waiting>sleep": [
+          "@waiting~squat_chin~1",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~3",
+          "squat_chin",
+          "doze_a~squat_chin~3",
+          "doze_a~squat_chin~2",
+          "doze_a~squat_chin~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "waiting>ask": [
+          "@waiting~squat_chin~1",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~3",
+          "squat_chin",
+          "squat_2~squat_chin~3",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~1",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "ask_1~squat_a~3",
+          "ask_1~squat_a~2",
+          "ask_1~squat_a~1",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "waiting>failed": [
+          "@waiting~squat_chin~1",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~3",
+          "squat_chin",
+          "squat_2~squat_chin~3",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~1",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "fail_1~squat_a~3",
+          "fail_1~squat_a~2",
+          "fail_1~squat_a~1",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "waiting>jumping": [
+          "@waiting~squat_chin~1",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~3",
+          "squat_chin",
+          "squat_2~squat_chin~3",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~1",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "jump_ready~squat_a~3",
+          "jump_ready~squat_a~2",
+          "jump_ready~squat_a~1",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "waiting>waving": [
+          "@waiting~squat_chin~1",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~3",
+          "squat_chin",
+          "squat_2~squat_chin~3",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~1",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "squat_a~wave_1~1",
+          "squat_a~wave_1~2",
+          "squat_a~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ],
+        "waiting>review": [
+          "@waiting~squat_chin~1",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~3",
+          "squat_chin",
+          "squat_2~squat_chin~3",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~1",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "review_1~squat_a~3",
+          "review_1~squat_a~2",
+          "review_1~squat_a~1",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "sleep>idle": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_2~sleep_sink~3",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~squat_2~1",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~3",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "@idle~squat_a~3",
+          "@idle~squat_a~2",
+          "@idle~squat_a~1"
+        ],
+        "sleep>running": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_1~sleep_sink~3",
+          "fall_asleep_1~sleep_sink~2",
+          "fall_asleep_1~sleep_sink~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~yawn_laptop~1",
+          "doze_a~yawn_laptop~2",
+          "doze_a~yawn_laptop~3",
+          "yawn_laptop",
+          "sit_c~yawn_laptop~3",
+          "sit_c~yawn_laptop~2",
+          "sit_c~yawn_laptop~1",
+          "sit_c",
+          "@running~sit_c~3",
+          "@running~sit_c~2",
+          "@running~sit_c~1"
+        ],
+        "sleep>waiting": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_1~sleep_sink~3",
+          "fall_asleep_1~sleep_sink~2",
+          "fall_asleep_1~sleep_sink~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~squat_chin~1",
+          "doze_a~squat_chin~2",
+          "doze_a~squat_chin~3",
+          "squat_chin",
+          "@waiting~squat_chin~3",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~1"
+        ],
+        "sleep>ask": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_2~sleep_sink~3",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~squat_2~1",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~3",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "ask_1~squat_a~3",
+          "ask_1~squat_a~2",
+          "ask_1~squat_a~1",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "sleep>failed": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_2~sleep_sink~3",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~squat_2~1",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~3",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "fail_1~squat_a~3",
+          "fail_1~squat_a~2",
+          "fail_1~squat_a~1",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "sleep>jumping": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_2~sleep_sink~3",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~squat_2~1",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~3",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "jump_ready~squat_a~3",
+          "jump_ready~squat_a~2",
+          "jump_ready~squat_a~1",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "sleep>waving": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_2~sleep_sink~3",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~squat_2~1",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~3",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "squat_a~wave_1~1",
+          "squat_a~wave_1~2",
+          "squat_a~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ],
+        "sleep>review": [
+          "@sleep~sleep_sink~1",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~3",
+          "sleep_sink",
+          "fall_asleep_2~sleep_sink~3",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1",
+          "doze_a~fall_asleep_1~3",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~1",
+          "doze_a",
+          "doze_a~squat_2~1",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~3",
+          "squat_2",
+          "squat_1~squat_2~3",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~1",
+          "squat_1",
+          "squat_1~squat_a~1",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~3",
+          "squat_a",
+          "review_1~squat_a~3",
+          "review_1~squat_a~2",
+          "review_1~squat_a~1",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "ask>idle": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "@idle~ask_1~3",
+          "@idle~ask_1~2",
+          "@idle~ask_1~1"
+        ],
+        "ask>running": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "ask_1~sit_down_1~1",
+          "ask_1~sit_down_1~2",
+          "ask_1~sit_down_1~3",
+          "sit_down_1",
+          "crouch_half~sit_down_1~3",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~1",
+          "crouch_half",
+          "sit_down_2",
+          "sit_b~sit_down_2~3",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~1",
+          "sit_b",
+          "sit_b~sit_down_3~1",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~3",
+          "sit_down_3",
+          "sit_c~sit_down_3~3",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~1",
+          "sit_c",
+          "sit_c~sit_down_4~1",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~3",
+          "sit_down_4",
+          "@running~sit_down_4~3",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~1"
+        ],
+        "ask>waiting": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "ask_1~squat_a~1",
+          "ask_1~squat_a~2",
+          "ask_1~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "squat_2~squat_chin~1",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~3",
+          "squat_chin",
+          "@waiting~squat_chin~3",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~1"
+        ],
+        "ask>sleep": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "ask_1~squat_a~1",
+          "ask_1~squat_a~2",
+          "ask_1~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "doze_a~squat_2~3",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "ask>failed": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "ask_1~fail_1~1",
+          "ask_1~fail_1~2",
+          "ask_1~fail_1~3",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "ask>jumping": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "ask_1~jump_ready~1",
+          "ask_1~jump_ready~2",
+          "ask_1~jump_ready~3",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "ask>waving": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "ask_1~wave_1~1",
+          "ask_1~wave_1~2",
+          "ask_1~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ],
+        "ask>review": [
+          "@ask~ask_mid~1",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~3",
+          "ask_mid",
+          "ask_2~ask_mid~3",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~1",
+          "ask_2",
+          "ask_1~ask_2~3",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~1",
+          "ask_1",
+          "ask_1~review_1~1",
+          "ask_1~review_1~2",
+          "ask_1~review_1~3",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "failed>idle": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "@idle~fail_1~3",
+          "@idle~fail_1~2",
+          "@idle~fail_1~1"
+        ],
+        "failed>running": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "fail_1~sit_down_1~1",
+          "fail_1~sit_down_1~2",
+          "fail_1~sit_down_1~3",
+          "sit_down_1",
+          "crouch_half~sit_down_1~3",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~1",
+          "crouch_half",
+          "sit_down_2",
+          "sit_b~sit_down_2~3",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~1",
+          "sit_b",
+          "sit_b~sit_down_3~1",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~3",
+          "sit_down_3",
+          "sit_c~sit_down_3~3",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~1",
+          "sit_c",
+          "sit_c~sit_down_4~1",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~3",
+          "sit_down_4",
+          "@running~sit_down_4~3",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~1"
+        ],
+        "failed>waiting": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "fail_1~squat_a~1",
+          "fail_1~squat_a~2",
+          "fail_1~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "squat_2~squat_chin~1",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~3",
+          "squat_chin",
+          "@waiting~squat_chin~3",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~1"
+        ],
+        "failed>sleep": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "fail_1~squat_a~1",
+          "fail_1~squat_a~2",
+          "fail_1~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "doze_a~squat_2~3",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "failed>ask": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "ask_1~fail_1~3",
+          "ask_1~fail_1~2",
+          "ask_1~fail_1~1",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "failed>jumping": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "fail_1~jump_ready~1",
+          "fail_1~jump_ready~2",
+          "fail_1~jump_ready~3",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "failed>waving": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "fail_1~wave_1~1",
+          "fail_1~wave_1~2",
+          "fail_1~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ],
+        "failed>review": [
+          "@failed~fail_1~1",
+          "@failed~fail_1~2",
+          "@failed~fail_1~3",
+          "fail_1",
+          "fail_1~review_1~1",
+          "fail_1~review_1~2",
+          "fail_1~review_1~3",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "jumping>idle": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "joy_2~jump_ready~1",
+          "joy_2~jump_ready~2",
+          "joy_2~jump_ready~3",
+          "jump_ready",
+          "@idle~jump_ready~3",
+          "@idle~jump_ready~2",
+          "@idle~jump_ready~1"
+        ],
+        "jumping>running": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "joy_2~sit_down_1~1",
+          "joy_2~sit_down_1~2",
+          "joy_2~sit_down_1~3",
+          "sit_down_1",
+          "crouch_half~sit_down_1~3",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~1",
+          "crouch_half",
+          "sit_down_2",
+          "sit_b~sit_down_2~3",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~1",
+          "sit_b",
+          "sit_b~sit_down_3~1",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~3",
+          "sit_down_3",
+          "sit_c~sit_down_3~3",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~1",
+          "sit_c",
+          "sit_c~sit_down_4~1",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~3",
+          "sit_down_4",
+          "@running~sit_down_4~3",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~1"
+        ],
+        "jumping>waiting": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "joy_2~squat_a~1",
+          "joy_2~squat_a~2",
+          "joy_2~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "squat_2~squat_chin~1",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~3",
+          "squat_chin",
+          "@waiting~squat_chin~3",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~1"
+        ],
+        "jumping>sleep": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "joy_2~squat_a~1",
+          "joy_2~squat_a~2",
+          "joy_2~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "doze_a~squat_2~3",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "jumping>ask": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "ask_1~joy_2~3",
+          "ask_1~joy_2~2",
+          "ask_1~joy_2~1",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "jumping>failed": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "fail_1~joy_2~3",
+          "fail_1~joy_2~2",
+          "fail_1~joy_2~1",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "jumping>waving": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "joy_2~wave_1~1",
+          "joy_2~wave_1~2",
+          "joy_2~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ],
+        "jumping>review": [
+          "@jumping~joy_2~1",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~3",
+          "joy_2",
+          "joy_2~review_1~1",
+          "joy_2~review_1~2",
+          "joy_2~review_1~3",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "waving>idle": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "@idle~wave_1~3",
+          "@idle~wave_1~2",
+          "@idle~wave_1~1"
+        ],
+        "waving>running": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "sit_down_1~wave_1~3",
+          "sit_down_1~wave_1~2",
+          "sit_down_1~wave_1~1",
+          "sit_down_1",
+          "crouch_half~sit_down_1~3",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~1",
+          "crouch_half",
+          "sit_down_2",
+          "sit_b~sit_down_2~3",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~1",
+          "sit_b",
+          "sit_b~sit_down_3~1",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~3",
+          "sit_down_3",
+          "sit_c~sit_down_3~3",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~1",
+          "sit_c",
+          "sit_c~sit_down_4~1",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~3",
+          "sit_down_4",
+          "@running~sit_down_4~3",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~1"
+        ],
+        "waving>waiting": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "squat_a~wave_1~3",
+          "squat_a~wave_1~2",
+          "squat_a~wave_1~1",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "squat_2~squat_chin~1",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~3",
+          "squat_chin",
+          "@waiting~squat_chin~3",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~1"
+        ],
+        "waving>sleep": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "squat_a~wave_1~3",
+          "squat_a~wave_1~2",
+          "squat_a~wave_1~1",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "doze_a~squat_2~3",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "waving>ask": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "ask_1~wave_1~3",
+          "ask_1~wave_1~2",
+          "ask_1~wave_1~1",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "waving>failed": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "fail_1~wave_1~3",
+          "fail_1~wave_1~2",
+          "fail_1~wave_1~1",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "waving>jumping": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "jump_ready~wave_1~3",
+          "jump_ready~wave_1~2",
+          "jump_ready~wave_1~1",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "waving>review": [
+          "@waving~wave_1~1",
+          "@waving~wave_1~2",
+          "@waving~wave_1~3",
+          "wave_1",
+          "review_1~wave_1~3",
+          "review_1~wave_1~2",
+          "review_1~wave_1~1",
+          "review_1",
+          "@review~review_1~3",
+          "@review~review_1~2",
+          "@review~review_1~1"
+        ],
+        "review>idle": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "@idle~review_1~3",
+          "@idle~review_1~2",
+          "@idle~review_1~1"
+        ],
+        "review>running": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "review_1~sit_down_1~1",
+          "review_1~sit_down_1~2",
+          "review_1~sit_down_1~3",
+          "sit_down_1",
+          "crouch_half~sit_down_1~3",
+          "crouch_half~sit_down_1~2",
+          "crouch_half~sit_down_1~1",
+          "crouch_half",
+          "sit_down_2",
+          "sit_b~sit_down_2~3",
+          "sit_b~sit_down_2~2",
+          "sit_b~sit_down_2~1",
+          "sit_b",
+          "sit_b~sit_down_3~1",
+          "sit_b~sit_down_3~2",
+          "sit_b~sit_down_3~3",
+          "sit_down_3",
+          "sit_c~sit_down_3~3",
+          "sit_c~sit_down_3~2",
+          "sit_c~sit_down_3~1",
+          "sit_c",
+          "sit_c~sit_down_4~1",
+          "sit_c~sit_down_4~2",
+          "sit_c~sit_down_4~3",
+          "sit_down_4",
+          "@running~sit_down_4~3",
+          "@running~sit_down_4~2",
+          "@running~sit_down_4~1"
+        ],
+        "review>waiting": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "review_1~squat_a~1",
+          "review_1~squat_a~2",
+          "review_1~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "squat_2~squat_chin~1",
+          "squat_2~squat_chin~2",
+          "squat_2~squat_chin~3",
+          "squat_chin",
+          "@waiting~squat_chin~3",
+          "@waiting~squat_chin~2",
+          "@waiting~squat_chin~1"
+        ],
+        "review>sleep": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "review_1~squat_a~1",
+          "review_1~squat_a~2",
+          "review_1~squat_a~3",
+          "squat_a",
+          "squat_1~squat_a~3",
+          "squat_1~squat_a~2",
+          "squat_1~squat_a~1",
+          "squat_1",
+          "squat_1~squat_2~1",
+          "squat_1~squat_2~2",
+          "squat_1~squat_2~3",
+          "squat_2",
+          "doze_a~squat_2~3",
+          "doze_a~squat_2~2",
+          "doze_a~squat_2~1",
+          "doze_a",
+          "doze_a~fall_asleep_1~1",
+          "doze_a~fall_asleep_1~2",
+          "doze_a~fall_asleep_1~3",
+          "fall_asleep_1",
+          "fall_asleep_1~fall_asleep_2~1",
+          "fall_asleep_1~fall_asleep_2~2",
+          "fall_asleep_1~fall_asleep_2~3",
+          "fall_asleep_2",
+          "fall_asleep_2~sleep_sink~1",
+          "fall_asleep_2~sleep_sink~2",
+          "fall_asleep_2~sleep_sink~3",
+          "sleep_sink",
+          "@sleep~sleep_sink~3",
+          "@sleep~sleep_sink~2",
+          "@sleep~sleep_sink~1"
+        ],
+        "review>ask": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "ask_1~review_1~3",
+          "ask_1~review_1~2",
+          "ask_1~review_1~1",
+          "ask_1",
+          "ask_1~ask_2~1",
+          "ask_1~ask_2~2",
+          "ask_1~ask_2~3",
+          "ask_2",
+          "ask_2~ask_mid~1",
+          "ask_2~ask_mid~2",
+          "ask_2~ask_mid~3",
+          "ask_mid",
+          "@ask~ask_mid~3",
+          "@ask~ask_mid~2",
+          "@ask~ask_mid~1"
+        ],
+        "review>failed": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "fail_1~review_1~3",
+          "fail_1~review_1~2",
+          "fail_1~review_1~1",
+          "fail_1",
+          "@failed~fail_1~3",
+          "@failed~fail_1~2",
+          "@failed~fail_1~1"
+        ],
+        "review>jumping": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "jump_ready~review_1~3",
+          "jump_ready~review_1~2",
+          "jump_ready~review_1~1",
+          "jump_ready",
+          "joy_1~jump_ready~3",
+          "joy_1~jump_ready~2",
+          "joy_1~jump_ready~1",
+          "joy_1",
+          "joy_mid",
+          "joy_2~joy_mid~3",
+          "joy_2~joy_mid~2",
+          "joy_2~joy_mid~1",
+          "joy_2",
+          "@jumping~joy_2~3",
+          "@jumping~joy_2~2",
+          "@jumping~joy_2~1"
+        ],
+        "review>waving": [
+          "@review~review_1~1",
+          "@review~review_1~2",
+          "@review~review_1~3",
+          "review_1",
+          "review_1~wave_1~1",
+          "review_1~wave_1~2",
+          "review_1~wave_1~3",
+          "wave_1",
+          "@waving~wave_1~3",
+          "@waving~wave_1~2",
+          "@waving~wave_1~1"
+        ]
+      },
+      "blinkRows": {
+        "idle": 0,
+        "waiting": 1,
+        "ask": 2,
+        "running": 3
+      }
+    }
+  }
+}

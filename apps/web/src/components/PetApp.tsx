@@ -1,0 +1,275 @@
+import { useEffect, useRef, useState } from "react";
+import { discoverBackend } from "../lib/backend.ts";
+import { BambaoClient } from "../lib/client.ts";
+import { PetBrain } from "../lib/petBrain.ts";
+import { PetPlayer, type PetStateDef } from "../lib/petPlayer.ts";
+import { loadSizeIndex, PET_SIZES, petDims, saveSizeIndex, saveWinPos } from "../lib/petPrefs.ts";
+import { RigPuppet, type RigData } from "../lib/petRig.ts";
+
+const SKIN = "/pet/bambao-girl";
+const RIG = "/pet/rig";
+const RIG_STILL_H = 999; // height of the standing figure in still pixels
+const CLICK_SLOP = 4; // px the pointer may move and still count as a click
+const NEAR_PX = 140; // logical px around the window that count as "close"
+const LOOK_PX = 320; // distance at which she looks fully to the side
+
+interface PetJson {
+	bambao: {
+		extraRows: Record<string, { row: number; frames: number; durationMs: number }>;
+		transitions: { blinkRows: Record<string, number> };
+	};
+}
+
+// Petdex rows 0-8 as built by scripts/pet/build_skin.py; the extra rows come from pet.json.
+const BASE_ROWS: Record<string, PetStateDef> = {
+	running: { row: 7, frames: 6, ms: 820, posture: "sit" },
+	waiting: { row: 6, frames: 6, ms: 1010, posture: "sit" },
+	idle: { row: 0, frames: 6, ms: 1100, posture: "stand" },
+};
+
+function load(src: string): Promise<HTMLImageElement> {
+	return new Promise((resolve, reject) => {
+		const img = new Image();
+		img.onload = () => resolve(img);
+		img.onerror = () => reject(new Error(`cannot load ${src}`));
+		img.src = src;
+	});
+}
+
+async function tauriWindow() {
+	return import("@tauri-apps/api/window");
+}
+
+async function openMain(): Promise<void> {
+	const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+	const main = await WebviewWindow.getByLabel("main");
+	await main?.show();
+	await main?.unminimize();
+	await main?.setFocus();
+}
+
+/** Keep the feet where they are when the window changes size. */
+async function resizeWindow(w: number, h: number): Promise<void> {
+	const { getCurrentWindow } = await tauriWindow();
+	const { LogicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
+	const win = getCurrentWindow();
+	const [pos, size, f] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
+	await win.setSize(new LogicalSize(w, h));
+	await win.setPosition(new PhysicalPosition(Math.round(pos.x + (size.width - w * f) / 2), Math.round(pos.y + size.height - h * f)));
+}
+
+/**
+ * The desktop pet. Two stacked canvases: the layered standing girl (idle, greeting, cheering) and the sheet rows (sitting at
+ * work, sleeping); only one is visible at a time, switched with a hard cut. Reacts to the pointer, to clicks, and to what the agent is doing.
+ * `floating` is the web version: no extra window, so it floats in a corner of the page instead.
+ */
+export function PetApp({ floating = false }: { floating?: boolean }) {
+	const rigCanvas = useRef<HTMLCanvasElement>(null);
+	const spriteCanvas = useRef<HTMLCanvasElement>(null);
+	const box = useRef<HTMLDivElement>(null);
+	const api = useRef<{ click: () => void; dnd: () => void; wheel: () => void; hover: () => void }>({ click() {}, dnd() {}, wheel() {}, hover() {} });
+	const [pos, setPos] = useState<{ right: number; bottom: number }>(() => {
+		try {
+			const v = JSON.parse(localStorage.getItem("bambao.pet.pos") ?? "null") as { right: number; bottom: number } | null;
+			if (v && Number.isFinite(v.right) && Number.isFinite(v.bottom)) return v;
+		} catch {
+			/* default corner */
+		}
+		return { right: 24, bottom: 16 };
+	});
+	const [sizeIdx, setSizeIdx] = useState(loadSizeIndex);
+	const dims = petDims(PET_SIZES[sizeIdx] ?? 0.6);
+
+	useEffect(() => {
+		let dead = false;
+		let client: BambaoClient | undefined;
+		let raf = 0;
+		let poll: number | undefined;
+		const undo: Array<() => void> = [];
+		void (async () => {
+			const [pet, sheet, extrasSheet, atlas, rigData] = await Promise.all([
+				fetch(`${SKIN}/pet.json`).then((r) => r.json() as Promise<PetJson>),
+				load(`${SKIN}/spritesheet.webp`),
+				load(`${SKIN}/extras.webp`),
+				load(`${RIG}/parts.webp`),
+				fetch(`${RIG}/rig.json`).then((r) => r.json() as Promise<RigData>),
+			]);
+			const rc = rigCanvas.current?.getContext("2d");
+			const sc = spriteCanvas.current?.getContext("2d");
+			if (dead || !rc || !sc || !rigCanvas.current || !spriteCanvas.current) return;
+			const states: Record<string, PetStateDef> = { ...BASE_ROWS };
+			for (const [name, r] of Object.entries(pet.bambao.extraRows)) states[name] = { row: r.row, frames: r.frames, ms: r.durationMs, posture: name === "sleep" ? "curl" : "stand" };
+			const dpr = window.devicePixelRatio || 1;
+			const sprite = new PetPlayer(sc, sheet, states, { frameMs: 0, frames: {}, sequences: {}, sheet: extrasSheet, blinkRows: pet.bambao.transitions.blinkRows }, {});
+			sprite.transitions = false;
+			const rig = new RigPuppet(rc, atlas, rigData);
+			const brain = new PetBrain(performance.now());
+
+			let scale = PET_SIZES[loadSizeIndex()] ?? 0.6;
+			const fit = () => {
+				const { w, h } = petDims(scale);
+				for (const c of [rigCanvas.current, spriteCanvas.current]) {
+					if (!c) continue;
+					c.width = Math.round(w * dpr);
+					c.height = Math.round(h * dpr);
+				}
+				sprite.scale = scale * dpr;
+				rig.scale = ((scale * 188) / RIG_STILL_H) * dpr;
+				rig.pad = 4 * scale * dpr;
+			};
+			fit();
+
+			let shown = "";
+			const show = (now: number) => {
+				const v = brain.view();
+				const key = v.renderer === "rig" ? "rig" : `sprite:${v.state}`;
+				if (v.renderer === "rig") rig.setMood(v.mood, now);
+				else sprite.setState(v.state, now);
+				if (key === shown) return;
+				shown = key;
+				if (rigCanvas.current) rigCanvas.current.style.opacity = v.renderer === "rig" ? "1" : "0";
+				if (spriteCanvas.current) spriteCanvas.current.style.opacity = v.renderer === "sprite" ? "1" : "0";
+			};
+			const react = () => {
+				const now = performance.now();
+				const r = brain.near(now);
+				if (r === "blink") {
+					rig.blink(now);
+					sprite.blinkNow(now);
+				}
+			};
+			api.current = {
+				click: () => brain.click(performance.now()),
+				dnd: () => brain.toggleDnd(performance.now()),
+				hover: react,
+				wheel: () => {
+					const next = (loadSizeIndex() + 1) % PET_SIZES.length;
+					saveSizeIndex(next);
+					setSizeIdx(next);
+					scale = PET_SIZES[next] ?? 0.6;
+					fit();
+					if (!floating) {
+						const { w, h } = petDims(scale);
+						void resizeWindow(w, h).catch(() => undefined);
+					}
+				},
+			};
+
+			// where the pointer is, relative to the pet: she looks at it and reacts when it comes close
+			const aim = (px: number, py: number, rect: { left: number; top: number; width: number; height: number }) => {
+				const hx = rect.left + rect.width / 2;
+				const hy = rect.top + rect.height * 0.3;
+				rig.look((px - hx) / LOOK_PX, (py - hy) / LOOK_PX);
+				const dx = Math.max(rect.left - px, 0, px - (rect.left + rect.width));
+				const dy = Math.max(rect.top - py, 0, py - (rect.top + rect.height));
+				return Math.hypot(dx, dy) < NEAR_PX;
+			};
+			let wasNear = false;
+			const note = (near: boolean) => {
+				if (near && !wasNear) react();
+				wasNear = near;
+			};
+			if (floating) {
+				const onMove = (e: MouseEvent) => {
+					const r = box.current?.getBoundingClientRect();
+					if (r) note(aim(e.clientX, e.clientY, r));
+				};
+				window.addEventListener("mousemove", onMove);
+				undo.push(() => window.removeEventListener("mousemove", onMove));
+			} else {
+				const { getCurrentWindow, cursorPosition } = await tauriWindow();
+				const win = getCurrentWindow();
+				void win.onMoved(({ payload }) => saveWinPos({ x: payload.x, y: payload.y })).then((off) => (dead ? off() : undo.push(off)));
+				poll = window.setInterval(() => {
+					void Promise.all([cursorPosition(), win.outerPosition(), win.outerSize()])
+						.then(([c, p, s]) => note(aim(c.x, c.y, { left: p.x, top: p.y, width: s.width, height: s.height })))
+						.catch(() => undefined);
+				}, 80);
+			}
+
+			const refresh = () =>
+				void client
+					?.rpc("session.list", {})
+					.then((list) => !dead && brain.setRunning(list.filter((s) => s.running).length, performance.now()))
+					.catch(() => undefined);
+			discoverBackend()
+				.then((target) => {
+					if (dead || !target) return;
+					client = new BambaoClient(target);
+					client.onFrame((f) => f.type === "sessions.changed" && refresh());
+					client.onState((s) => s === "open" && refresh());
+					client.connect();
+				})
+				.catch(() => undefined);
+
+			const tick = (t: number) => {
+				brain.tick(t);
+				show(t);
+				rig.draw(t);
+				sprite.draw(t);
+				raf = requestAnimationFrame(tick);
+			};
+			raf = requestAnimationFrame(tick);
+		})().catch((e) => console.error("[pet] cannot start", e));
+		return () => {
+			dead = true;
+			cancelAnimationFrame(raf);
+			window.clearInterval(poll);
+			for (const off of undo) off();
+			client?.close();
+		};
+	}, [floating]);
+
+	// A press that moves becomes a drag of the window; a press that stays is a click.
+	const down = useRef<{ x: number; y: number; right: number; bottom: number; dragging: boolean } | null>(null);
+	const onPointerDown = (e: React.PointerEvent) => {
+		if (e.button !== 0) return;
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		down.current = { x: e.clientX, y: e.clientY, right: pos.right, bottom: pos.bottom, dragging: false };
+	};
+	const onPointerMove = (e: React.PointerEvent) => {
+		const d = down.current;
+		if (!d) return;
+		const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+		if (!d.dragging && moved < CLICK_SLOP) return;
+		d.dragging = true;
+		if (floating) {
+			setPos({
+				right: Math.min(window.innerWidth - dims.w, Math.max(0, d.right - (e.clientX - d.x))),
+				bottom: Math.min(window.innerHeight - dims.h, Math.max(0, d.bottom - (e.clientY - d.y))),
+			});
+		} else {
+			down.current = null;
+			void tauriWindow().then(({ getCurrentWindow }) => getCurrentWindow().startDragging());
+		}
+	};
+	const onPointerUp = () => {
+		const d = down.current;
+		down.current = null;
+		if (!d) return;
+		if (!d.dragging) api.current.click();
+		else if (floating) localStorage.setItem("bambao.pet.pos", JSON.stringify(pos));
+	};
+
+	const canvasStyle: React.CSSProperties = { position: "absolute", inset: 0, width: dims.w, height: dims.h, pointerEvents: "none" };
+	return (
+		<div
+			ref={box}
+			style={{ position: floating ? "fixed" : "relative", width: dims.w, height: dims.h, cursor: "grab", touchAction: "none", userSelect: "none", ...(floating ? { right: pos.right, bottom: pos.bottom, zIndex: 60 } : {}) }}
+			onPointerDown={onPointerDown}
+			onPointerMove={onPointerMove}
+			onPointerUp={onPointerUp}
+			onPointerEnter={() => api.current.hover()}
+			onDoubleClick={() => !floating && void openMain()}
+			onContextMenu={(e) => {
+				e.preventDefault();
+				api.current.dnd();
+			}}
+			onWheel={() => api.current.wheel()}
+			title="Bambao"
+		>
+			<canvas ref={rigCanvas} style={canvasStyle} />
+			<canvas ref={spriteCanvas} style={{ ...canvasStyle, opacity: 0 }} />
+		</div>
+	);
+}

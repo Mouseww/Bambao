@@ -23,3 +23,14 @@ docs/mockups/accent/shots/
 docs/images/v2/*/_parts/
 docs/promo/video/*/clips/
 docs/promo/video/*/_work/
+
+# Desktop pet art pipeline: regenerable intermediates (see scripts/pet and docs/desktop-pet.md). The sources, parts and app assets are kept.
+docs/images/pet/transitions/film/
+docs/images/pet/transitions/*.png
+docs/images/pet/transitions/blink_cells/
+docs/images/pet/parts/cut/
+docs/mockups/pet-skin/bambao-girl/preview.html
+docs/mockups/pet-skin/bambao-girl/*.png
+docs/mockups/pet-skin/bambao-girl/extras.webp
+__pycache__/
+docs/mockups/pet-skin/rig/parts.png

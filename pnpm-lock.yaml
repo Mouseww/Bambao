@@ -321,6 +321,9 @@ importers:
       '@bambao/plugin-packages':
         specifier: workspace:*
         version: link:../packages
+      '@bambao/plugin-pet':
+        specifier: workspace:*
+        version: link:../pet
       '@bambao/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -501,6 +504,12 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: ^1.7.0
         version: 1.7.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+
+  plugins/pet:
+    dependencies:
+      '@bambao/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
 
   plugins/skills:
     dependencies:

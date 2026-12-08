@@ -1,0 +1,38 @@
+{
+  "id": "bambao-girl",
+  "displayName": "Bambao",
+  "description": "A sleepy chibi girl in a panda onesie. Original art for Bambao.",
+  "spriteVersionNumber": 2,
+  "spritesheetPath": "spritesheet.webp",
+  "bambao": {
+    "extraRows": {
+      "sleep": {
+        "row": 9,
+        "frames": 8,
+        "durationMs": 2200
+      },
+      "ask": {
+        "row": 10,
+        "frames": 8,
+        "durationMs": 1400
+      }
+    },
+    "stateMap": {
+      "idle": "idle",
+      "working": "running",
+      "ask": "ask",
+      "done": "jumping",
+      "error": "failed",
+      "sleep": "sleep"
+    },
+    "transitions": {
+      "spritesheetPath": "extras.webp",
+      "blinkRows": {
+        "idle": 0,
+        "waiting": 1,
+        "ask": 2,
+        "running": 3
+      }
+    }
+  }
+}

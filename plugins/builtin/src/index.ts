@@ -11,6 +11,7 @@ import groups from "@bambao/plugin-groups";
 import logs from "@bambao/plugin-logs";
 import mcp from "@bambao/plugin-mcp";
 import memory from "@bambao/plugin-memory";
+import pet from "@bambao/plugin-pet";
 import packages from "@bambao/plugin-packages";
 import modes from "@bambao/plugin-modes";
 import type { BambaoPlugin } from "@bambao/plugin-sdk";
@@ -46,6 +47,7 @@ export const builtinPlugins: BambaoPlugin[] = [
 	// Chat behaviour
 	todos,
 	suggestions,
+	pet,
 	subagents,
 	voice,
 	veil,

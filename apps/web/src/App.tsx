@@ -4,6 +4,7 @@ import { LoaderCircle } from "lucide-react";
 import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyView, preloadViewsWhenIdle } from "./lib/lazyView.ts";
 import { usePanelWidth } from "./lib/panelWidth.ts";
+import { PetLauncher } from "./components/PetLauncher.tsx";
 import { ResizeHandle } from "./components/ResizeHandle.tsx";
 import { ChatView } from "./components/ChatView.tsx";
 import { ProfileHost } from "./components/Profile.tsx";
@@ -558,6 +559,7 @@ export function App() {
 	);
 	return (
 		<div className={split ? "forge-bg flex h-full" : "forge-bg flex h-full flex-col"}>
+			<PetLauncher />
 			{split ? (
 				<>
 					<div className="relative flex shrink-0 animate-slide-in flex-col" style={{ width: sb.width ?? DEFAULT_SIDEBAR_WIDTH }}>
