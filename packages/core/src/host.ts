@@ -1938,6 +1938,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			await this.center.setGatewayHidden(hidden);
 			return null;
 		},
+		"center.notificationsDelete": ({ ids }) => this.center.deleteNotices(ids),
 		"center.logout": async () => {
 			await this.center.logout();
 			return null;

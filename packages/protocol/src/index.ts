@@ -1823,6 +1823,8 @@ export interface RpcMethods {
 	/** Show or hide the default Bambao gateway in the model list. Shown by default, also when signed out. */
 	"center.setGatewayHidden": { params: { hidden: boolean }; result: null };
 	"center.logout": { params: Record<string, never>; result: null };
+	/** Delete personal messages by id. Announcements are public and are dismissed on the device only. */
+	"center.notificationsDelete": { params: { ids: string[] }; result: { unread: number } };
 	"center.checkin": { params: Record<string, never>; result: { reward: number; streak: number; balance: number } };
 	"center.redeem": { params: { code: string }; result: { points: number; balance: number } };
 	/** The invite link, rules and results. Needs sign-in. */

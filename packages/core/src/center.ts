@@ -420,6 +420,13 @@ export class CenterService {
 		return { unread: num(r.unread) ?? 0 };
 	}
 
+	async deleteNotices(ids: string[]): Promise<{ unread: number }> {
+		// Deleted one by one; a message that is already gone is the outcome we wanted. The client re-reads the list afterwards.
+		await Promise.allSettled(ids.map((id) => this.authed("DELETE", `/api/v1/notifications/${encodeURIComponent(id)}`)));
+		const r = asObj(await this.authed("GET", "/api/v1/notifications", undefined));
+		return { unread: num(r.unread) ?? 0 };
+	}
+
 	private async announcements(): Promise<CenterAnnouncement[] | undefined> {
 		try {
 			const r = asObj(await this.http("GET", "/api/v1/announcements", { query: { platform: process.platform } }));

@@ -1,11 +1,11 @@
 import clsx from "clsx";
-import { Bell, Check, LogOut, Monitor, Server, Settings, Settings2 } from "lucide-react";
+import { Bell, Check, LogOut, Monitor, Server, Settings, Settings2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { clearSession, isTauri, localSupported, saveMode, saveRemote } from "../lib/backend.ts";
 import type { BackendTarget } from "../lib/client.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { loadPlatforms, PLATFORMS_CHANGED, platformName, samePlatform, switchLocal, switchPlatform } from "../lib/platforms.ts";
-import { isUnread, markNoticesRead, useNoticePolling, useNotices, useUnreadCount } from "../lib/notices.ts";
+import { deleteNotices, isUnread, markNoticesRead, useNoticePolling, useNotices, useUnreadCount } from "../lib/notices.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { openSettings, useStore } from "../lib/store.ts";
 import { Avatar, openProfile } from "./Profile.tsx";
@@ -24,6 +24,8 @@ const M = defineMessages({
 		notices: "通知",
 		noNotices: "暂无通知",
 		markAll: "全部已读",
+		clearAll: "清空",
+		delete: "删除",
 	},
 	en: {
 		local: "This device",
@@ -37,6 +39,8 @@ const M = defineMessages({
 		notices: "Notifications",
 		noNotices: "Nothing yet",
 		markAll: "Mark all read",
+		clearAll: "Clear all",
+		delete: "Delete",
 	},
 });
 
@@ -135,22 +139,40 @@ function NoticeBell() {
 				<div role="dialog" aria-label={t("notices")} className="absolute right-0 bottom-full z-40 mb-2 w-72 animate-rise rounded-xl border border-ink-700 bg-pop p-1 shadow-[0_12px_32px_rgb(0_0_0/0.14)]">
 					<div className="flex items-center justify-between px-2.5 py-1.5 text-xs text-ink-500">
 						<span>{t("notices")}</span>
+						<span className="flex items-center gap-3">
 						{unread > 0 && (
 							<button type="button" onClick={() => void markNoticesRead()} className="hover:text-ink-200">
 								{t("markAll")}
 							</button>
 						)}
+							{items.length > 0 && (
+								<button type="button" onClick={() => void deleteNotices()} className="hover:text-rose-400">
+									{t("clearAll")}
+								</button>
+							)}
+						</span>
 					</div>
 					<div className="max-h-80 overflow-y-auto">
 						{items.length === 0 && <div className="px-2.5 py-6 text-center text-sm text-ink-500">{t("noNotices")}</div>}
 						{items.map((n) => (
-							<button key={`${n.source}:${n.id}`} type="button" onClick={() => void markNoticesRead([n.id])} className={clsx(row, "items-start")}>
-								<span className={clsx("mt-1.5 size-2 shrink-0 rounded-full", isUnread(n, read) ? LEVEL_DOT[n.level] : "bg-transparent ring-1 ring-ink-700")} />
-								<span className="min-w-0 flex-1">
-									<span className={clsx("block truncate", isUnread(n, read) ? "font-medium text-ink-100" : "text-ink-400")}>{n.title}</span>
-									{n.body && <span className="line-clamp-2 text-xs text-ink-500">{n.body}</span>}
-								</span>
-							</button>
+							<div key={`${n.source}:${n.id}`} className="group relative">
+								<button type="button" onClick={() => void markNoticesRead([n.id])} className={clsx(row, "items-start pr-9")}>
+									<span className={clsx("mt-1.5 size-2 shrink-0 rounded-full", isUnread(n, read) ? LEVEL_DOT[n.level] : "bg-transparent ring-1 ring-ink-700")} />
+									<span className="min-w-0 flex-1">
+										<span className={clsx("block truncate", isUnread(n, read) ? "font-medium text-ink-100" : "text-ink-400")}>{n.title}</span>
+										{n.body && <span className="line-clamp-2 text-xs text-ink-500">{n.body}</span>}
+									</span>
+								</button>
+								<button
+									type="button"
+									onClick={() => void deleteNotices([n.id])}
+									title={t("delete")}
+									aria-label={t("delete")}
+									className="absolute top-1 right-1 grid size-7 place-items-center rounded-md text-ink-500 opacity-0 transition-opacity hover:text-rose-400 focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-100"
+								>
+									<Trash2 className="size-3.5" />
+								</button>
+							</div>
 						))}
 					</div>
 				</div>
