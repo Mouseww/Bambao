@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { AppWindow, Check, Loader2, Send, ShieldAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Markdown } from "./Markdown.tsx";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import type { PetApproval, PetJob, PetLive } from "../lib/petLive.ts";
 
@@ -97,7 +98,8 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 	}, [approval?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	const busy = live && (live.state === "thinking" || live.state === "working") && !approval;
-	const showJob = job && (job.status === "running" || Date.now() - job.at < 60_000) && askOpen;
+	const [hiddenJob, setHiddenJob] = useState("");
+	const showJob = job && job.id !== hiddenJob && (job.status === "running" || Date.now() - job.at < 600_000) && askOpen;
 	const visible = Boolean(approval || line || askOpen || busy || menu);
 
 	useEffect(() => {
@@ -116,7 +118,7 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 				<ApprovalCard a={approval} name={name} onDecide={onDecide} />
 			) : (
 				<>
-					{showJob && job && <JobCard job={job} onStop={onStop} />}
+					{showJob && job && <JobCard job={job} onStop={onStop} onHide={() => setHiddenJob(job.id)} />}
 					{line && !showJob && (
 						<div className={clsx("animate-pop relative rounded-xl border bg-pop px-3 py-2 text-sm leading-relaxed text-ink-100 sheen", line.mood === "error" ? "border-rose-400/40" : "border-ink-700")}>
 							{line.text}
@@ -169,7 +171,7 @@ function ApprovalCard({ a, name, onDecide }: { a: PetApproval; name: string; onD
 	);
 }
 
-function JobCard({ job, onStop }: { job: PetJob; onStop: (id: string) => void }) {
+function JobCard({ job, onStop, onHide }: { job: PetJob; onStop: (id: string) => void; onHide: () => void }) {
 	const t = useT(M);
 	const running = job.status === "running";
 	return (
@@ -182,8 +184,13 @@ function JobCard({ job, onStop }: { job: PetJob; onStop: (id: string) => void })
 						{t("stop")}
 					</button>
 				)}
+				<button type="button" onClick={onHide} title={t("close")} className="rounded-md p-1 text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100">
+					<X className="size-3.5" />
+				</button>
 			</div>
-			{(job.text || !running) && <p className="mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap leading-relaxed text-ink-100 [overflow-wrap:anywhere]">{job.text || (job.status === "aborted" ? t("stopped") : t("failed"))}</p>}
+			{(job.text || !running) && <div className="mt-1.5 max-h-56 overflow-y-auto text-sm leading-relaxed text-ink-100 [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_pre]:text-xs">
+					{job.text ? <Markdown text={job.text} live={running} /> : <p>{job.status === "aborted" ? t("stopped") : t("failed")}</p>}
+				</div>}
 		</div>
 	);
 }
