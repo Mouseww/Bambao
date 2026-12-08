@@ -48,7 +48,7 @@ export function BotTile({ bot, size = "lg", live, badge = true, className }: Bot
 	);
 }
 
-/** Overlapping faces of several members. */
+/** Faces of several members, side by side. */
 export function BotFaces({ bots, max = 5, size = "md" }: { bots: readonly Pick<Bot, "name" | "hue" | "image" | "runtime">[]; max?: number; size?: TileSize }) {
 	return (
 		<span className="bot-faces flex">

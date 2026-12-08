@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>群组优化 mockup：层级、文件、权限</title>
+<style>
+:root{
+ --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+ --mono:"SF Mono","JetBrains Mono Variable",ui-monospace,Consolas,monospace;
+ --xs:12px;--sm:13px;--base:14px;--lg:16px;
+ --hair:0 0 0;--hair-a:.08;
+ --ink-950:#fff;--ink-900:#f7f7f8;--ink-850:#f4f4f5;--ink-800:#ececef;--ink-700:#dcdce0;--ink-600:#c2c2c8;--ink-500:#8e8e93;--ink-400:#5d5d63;--ink-300:#46464b;--ink-200:#2a2a2e;--ink-100:#0d0d0f;
+ --ember-500:#ff5a1f;--ember-300:#c2410c;--moss:#3f8a2b;--rose:#d23a42;--amber:#b45309;--green:#16a34a;
+ --tile-l:36%;--tile-bg:.13;--tile-ring:.22;
+}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:var(--base)/1.6 var(--font);color:var(--ink-100);background:#e4e4e8;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+code{font:var(--xs) var(--mono);background:var(--ink-850);padding:1px 5px;border-radius:4px}
+/* mockup chrome */
+.mk{display:flex;align-items:center;gap:10px;padding:10px 16px;font-size:13px;color:#333;border-bottom:1px solid #d0d0d6;flex-wrap:wrap}
+.mk .tabs{display:flex;gap:2px;background:rgba(127,127,127,.14);padding:2px;border-radius:8px}
+.mk .tabs button{padding:4px 12px;border-radius:6px}
+.mk .tabs button[aria-pressed=true]{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.note{padding:10px 16px;font-size:13px;color:#444;background:#efeff2;border-bottom:1px solid #d0d0d6;line-height:1.7}
+.note b{color:var(--ember-300)}
+.stage{flex:1;min-height:0;display:flex;justify-content:center;padding:16px}
+.win{width:min(1440px,100%);height:100%;min-height:680px;background:#fff;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.08);display:flex;overflow:hidden;position:relative}
+.new{outline:1.5px dashed var(--ember-500);outline-offset:3px;border-radius:8px}
+.tag{position:absolute;font-size:11px;line-height:16px;padding:0 6px;border-radius:99px;background:var(--ember-500);color:#fff;white-space:nowrap;z-index:5}
+.screen{display:none;width:100%}.screen.on{display:flex}
+
+/* tiles */
+.tile{--h:30;width:var(--s,28px);height:var(--s,28px);flex:none;position:relative;display:grid;place-items:center;border-radius:30%;font-weight:600;font-size:calc(var(--s,28px)*.46);line-height:1;color:hsl(var(--h) 72% var(--tile-l));background:linear-gradient(160deg,hsl(var(--h) 60% 55%/calc(var(--tile-bg) + .06)),hsl(var(--h) 55% 45%/var(--tile-bg)));box-shadow:inset 0 0 0 1px hsl(var(--h) 60% 62%/var(--tile-ring))}
+.tile.sm{--s:22px}.tile.lg{--s:32px}
+.st{position:absolute;right:-2px;bottom:-2px;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 2px #fff}
+.st.work{background:var(--ember-500)}.st.wait{background:var(--amber)}.st.idle{background:var(--ink-600)}
+.faces{display:flex;gap:3px}
+
+/* app sidebar */
+.rail{width:288px;flex:none;border-right:1px solid rgb(var(--hair)/var(--hair-a));display:flex;flex-direction:column;padding:10px 8px;gap:2px;font-size:var(--sm)}
+.brand{display:flex;align-items:center;gap:8px;padding:4px 8px 10px;font-weight:600}
+.nav{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:8px;color:var(--ink-300)}
+.nav .k{margin-left:auto;font:var(--xs) var(--mono);color:var(--ink-500)}
+.nav.on{background:var(--ink-800);color:var(--ink-100)}
+.nav.old-on{box-shadow:inset 0 0 0 2px var(--ink-100)}
+.sec{padding:14px 10px 4px;font-size:var(--xs);color:var(--ink-500)}
+.srow{display:flex;justify-content:space-between;padding:6px 10px 6px 26px;color:var(--ink-300);border-radius:8px}
+.srow span:last-child{color:var(--ink-500);font-size:var(--xs)}
+.railft{margin-top:auto;display:flex;align-items:center;gap:10px;padding:8px 10px;border-top:1px solid rgb(var(--hair)/var(--hair-a))}
+.av{width:30px;height:30px;border-radius:50%;background:#15803d;color:#fff;display:grid;place-items:center;font-weight:600}
+
+/* middle column */
+.mid{width:288px;flex:none;border-right:1px solid rgb(var(--hair)/var(--hair-a));display:flex;flex-direction:column;font-size:var(--sm)}
+.midh{height:52px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid rgb(var(--hair)/var(--hair-a))}
+.midh b{font-weight:600}.midh .n{color:var(--ink-500);font-size:var(--xs)}
+.midh .sp{flex:1}
+.ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--ink-400)}.ic:hover{background:var(--ink-800)}
+.search{margin:10px 12px 4px;display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:8px;background:var(--ink-850);color:var(--ink-500)}
+.grp{display:flex;gap:10px;padding:9px 10px;margin:2px 8px;border-radius:10px;align-items:flex-start}
+.grp.on{background:var(--ink-800)}
+.grp .meta{min-width:0;flex:1}
+.grp .t{display:flex;justify-content:space-between;gap:6px}.grp .t b{font-weight:500}.grp .t span{font-size:var(--xs);color:var(--ink-500)}
+.grp .p{font-size:var(--xs);color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gico{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;font-weight:600;color:#fff}
+.badge{min-width:18px;height:18px;border-radius:9px;background:var(--ember-500);color:#fff;font-size:11px;display:grid;place-items:center;padding:0 5px}
+.midft{margin-top:auto;display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid rgb(var(--hair)/var(--hair-a));color:var(--ink-300)}
+.midft .faces{margin-left:auto}
+
+/* chat */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.head{height:52px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px}
+.head .ti b{display:block;font-weight:600;line-height:1.3}.head .ti span{display:block;font-size:var(--xs);color:var(--ink-500);line-height:1.3}
+.head .sp{flex:1}
+.who{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 6px;border-radius:99px;border:1px solid rgb(var(--hair)/.1);font-size:var(--xs);color:var(--ink-400);position:relative}
+.tabs2{display:flex;gap:22px;padding:0 20px;border-bottom:1px solid rgb(var(--hair)/var(--hair-a));font-size:var(--sm);color:var(--ink-400)}
+.tabs2>span{padding:6px 2px 9px;position:relative;display:flex;gap:5px;align-items:center}
+.tabs2>.on{color:var(--ink-100);font-weight:500}
+.tabs2>.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--green);border-radius:2px}
+.dotn{width:6px;height:6px;border-radius:50%;background:var(--ember-500)}
+.scroll{flex:1;min-height:0;overflow:auto;padding:18px 24px}
+.col{max-width:760px;margin:0 auto}
+.me{display:flex;justify-content:flex-end;margin:10px 0 14px}
+.me div{background:var(--ink-800);padding:8px 16px;border-radius:18px 18px 6px 18px}
+.bot{display:flex;gap:12px;margin-bottom:14px}
+.bot .b{flex:1;min-width:0}
+.nm{display:flex;align-items:center;gap:8px;font-size:var(--xs);color:var(--ink-500);margin-bottom:2px}
+.nm b{font-size:var(--sm);color:var(--ink-100);font-weight:600}
+.nm .go{margin-left:auto}
+.bot p{margin:0 0 8px}
+.fold{font-size:var(--xs);color:var(--ink-500);display:inline-flex;gap:4px;align-items:center}
+.fcard{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid rgb(var(--hair)/.1);border-radius:10px;margin:6px 0;max-width:420px;background:#fff}
+.fcard .fi{width:30px;height:30px;border-radius:7px;background:var(--ink-850);display:grid;place-items:center;color:var(--ink-400)}
+.fcard .fm{flex:1;min-width:0}.fcard .fm b{display:block;font-weight:500;font-size:var(--sm)}.fcard .fm span{font-size:var(--xs);color:var(--ink-500)}
+.chip{font-size:11px;padding:0 6px;border-radius:99px;line-height:17px}
+.chip.new2{background:rgb(255 90 31/.12);color:var(--ember-300)}
+.chip.mod{background:rgb(22 163 74/.12);color:var(--green)}
+.fstack{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+/* composer */
+.cwrap{padding:0 24px 16px}
+.cwrap .col{position:relative}
+.composer{border:1px solid rgb(var(--hair)/.12);border-radius:16px;padding:10px 12px 8px;background:#fff}
+.composer .ph{color:var(--ink-500);padding:2px 4px 10px}
+.composer .bar{display:flex;align-items:center;gap:4px;color:var(--ink-500)}
+.composer .bar .sp{flex:1}
+.send{width:30px;height:30px;border-radius:50%;background:var(--ink-700);display:grid;place-items:center;color:#fff}
+.perm{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:8px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;font-size:var(--sm)}
+.perm .tx{flex:1}.perm .tx span{display:block;font-size:var(--xs);color:var(--ink-400)}
+.btn{height:28px;padding:0 12px;border-radius:8px;font-size:var(--sm);border:1px solid rgb(var(--hair)/.12);background:#fff}
+.btn.pri{background:var(--ink-100);color:#fff;border-color:var(--ink-100)}
+.inline-err{display:flex;align-items:center;gap:8px;font-size:var(--xs);color:var(--rose);padding:0 4px 8px}
+.sys{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:12px;background:var(--ink-900);border:1px solid rgb(var(--hair)/.08);font-size:var(--sm);margin:6px 0 10px;max-width:560px}
+.sys .tx span{display:block;color:var(--ink-500);font-size:var(--xs)}
+/* files page */
+.fpage{flex:1;min-width:0;overflow:auto;padding:20px 24px}
+.ftool{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:var(--sm);color:var(--ink-500)}
+.ftool .sp{flex:1}
+.live{display:inline-flex;align-items:center;gap:6px}.live i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.ftable{border:1px solid rgb(var(--hair)/.1);border-radius:12px;overflow:hidden;font-size:var(--sm)}
+.ftr{display:grid;grid-template-columns:1fr 120px 110px 90px;gap:10px;padding:9px 14px;border-top:1px solid rgb(var(--hair)/.06);align-items:center}
+.ftr:first-child{border-top:0;background:var(--ink-900);color:var(--ink-500);font-size:var(--xs)}
+.ftr .n{display:flex;align-items:center;gap:8px}
+.ftr .m{color:var(--ink-500);font-size:var(--xs)}
+.ftr.hi{background:rgb(255 90 31/.04)}
+.preview{width:300px;flex:none;border-left:1px solid rgb(var(--hair)/var(--hair-a));padding:16px;font-size:var(--sm);overflow:auto}
+.preview h4{margin:0 0 4px;font-size:var(--base)}
+.preview .pm{color:var(--ink-500);font-size:var(--xs);margin-bottom:12px}
+.preview p{margin:0 0 8px;color:var(--ink-300)}
+/* members popover */
+.pop{position:absolute;top:44px;right:56px;width:300px;background:#fff;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.16),0 0 0 1px rgba(0,0,0,.06);padding:8px;z-index:4;font-size:var(--sm)}
+.pop .h{display:flex;justify-content:space-between;padding:4px 8px 8px;color:var(--ink-500);font-size:var(--xs)}
+.mrow{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px}
+.mrow .d{flex:1}.mrow .d span{display:block;font-size:var(--xs);color:var(--ink-500)}
+.mrow .s{font-size:var(--xs);color:var(--ink-500)}
+.pop .add{display:flex;align-items:center;gap:8px;padding:8px;color:var(--ink-400);border-top:1px solid rgb(var(--hair)/.06);margin-top:4px}
+.spage{flex:1;overflow:auto;padding:20px 24px}
+.spage .col{max-width:680px}
+.sgrp{margin-bottom:22px}
+.sgrp h5{margin:0 0 8px;font-size:var(--sm);font-weight:600;display:flex;align-items:center;gap:8px}
+.sgrp h5 span{font-weight:400;font-size:var(--xs);color:var(--ink-500)}
+.card{border:1px solid rgb(var(--hair)/.1);border-radius:12px;overflow:hidden}
+.fr{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid rgb(var(--hair)/.06);font-size:var(--sm)}
+.fr:first-child{border-top:0}
+.fr .l{flex:1;min-width:0}.fr .l span{display:block;font-size:var(--xs);color:var(--ink-500)}
+.inp{height:30px;border:1px solid rgb(var(--hair)/.12);border-radius:8px;padding:0 10px;display:flex;align-items:center;min-width:220px;color:var(--ink-200)}
+.segc{display:flex;background:var(--ink-850);border-radius:8px;padding:2px}
+.segc b{font-weight:400;padding:3px 10px;border-radius:6px;font-size:var(--xs);color:var(--ink-400)}
+.segc b.on{background:#fff;color:var(--ink-100);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.sw{width:32px;height:18px;border-radius:9px;background:var(--ink-700);position:relative;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.sw.on{background:var(--green)}.sw.on::after{left:16px}
+.saved{font-size:var(--xs);color:var(--green);display:inline-flex;gap:4px;align-items:center}
+.danger{color:var(--rose)}
+details.adv summary{cursor:pointer;font-size:var(--sm);font-weight:600;list-style:none;display:flex;gap:6px;align-items:center;margin-bottom:8px}
+</style>
+</head>
+<body>
+<div class="mk">
+ <b>群组优化 mockup</b>
+ <div class="tabs" id="tabs">
+  <button data-s="1" aria-pressed="true">1 · 中间栏只放群</button>
+  <button data-s="2" aria-pressed="false">2 · 文件看得见</button>
+  <button data-s="3" aria-pressed="false">3 · 权限变成按钮</button>
+  <button data-s="4" aria-pressed="false">4 · 设置做成标签</button>
+ </div>
+ <span style="color:#777">橙色虚线框 = 新增或改动的部分</span>
+</div>
+<div class="note" id="note"></div>
+
+<div class="stage"><div class="win">
+
+<!-- ============ shared sidebar is duplicated per screen for simplicity ============ -->
+
+<!-- SCREEN 1: hierarchy -->
+<section class="screen on" data-s="1">
+ <aside class="rail">
+  <div class="brand">Bambao</div>
+  <div class="nav">新对话<span class="k">Ctrl N</span></div>
+  <div class="nav">搜索<span class="k">Ctrl K</span></div>
+  <div class="nav on new" style="position:relative">群组<span class="tag" style="right:-4px;top:-10px">灰底选中，去掉黑框</span></div>
+  <div class="nav">知识库</div>
+  <div class="nav">更多</div>
+  <div class="sec">工作区</div>
+  <div class="srow" style="padding-left:10px"><span>Bambao</span><span>44</span></div>
+  <div class="srow"><span>新会话</span><span>3分钟前</span></div>
+  <div class="srow"><span>当前项目docker部署的话…</span><span>1小时前</span></div>
+  <div class="srow"><span>PI 内置可更新无按钮原因</span><span>3小时前</span></div>
+  <div class="srow" style="padding-left:10px"><span>agentplatform</span><span>30</span></div>
+  <div class="railft"><div class="av">W</div><div>Webber<div style="font-size:12px;color:var(--ink-500)">本机 · 已连接</div></div></div>
+ </aside>
+ <aside class="mid">
+  <div class="midh new" style="position:relative;margin:4px;border-radius:8px"><b>群组</b><span class="n">3</span><span class="sp"></span>
+   <span class="ic" title="导入">⤒</span><span class="ic" title="新建群">＋</span>
+   <span class="tag" style="left:8px;bottom:-10px">标题只出现一次，去掉返回箭头</span></div>
+  <div class="search">⌕ 搜索群</div>
+  <div class="grp on new" style="position:relative">
+   <div class="gico" style="background:#7c6cd6">写</div>
+   <div class="meta"><div class="t"><b>写作工作室</b><span>15:42</span></div>
+    <div class="p">主持人：README 已更新，文件在"文件"里</div>
+    <div class="faces" style="margin-top:6px"><span class="tile sm" style="--h:240">主</span><span class="tile sm" style="--h:160">写</span><span class="tile sm" style="--h:290">评</span></div></div>
+   <span class="tag" style="right:6px;bottom:-10px">群有自己的颜色和首字，下面是成员</span>
+  </div>
+  <div class="grp"><div class="gico" style="background:#d97706">调</div>
+   <div class="meta"><div class="t"><b>市场调研</b><span>昨天</span></div><div class="p">研究员：竞品表补完了 12 家</div></div><span class="badge">2</span></div>
+  <div class="grp"><div class="gico" style="background:#0e9f6e">周</div>
+   <div class="meta"><div class="t"><b>周报小组</b><span>周一</span></div><div class="p">导演：本周周报已出终稿</div></div></div>
+  <div class="midft new" style="position:relative;margin:4px;border-radius:8px">成员库
+   <div class="faces"><span class="tile sm" style="--h:240">主</span><span class="tile sm" style="--h:160">写</span><span class="tile sm" style="--h:290">评</span><span class="tile sm" style="--h:320">研</span><span class="tile sm" style="--h:280">画</span><span class="tile sm" style="--h:35">导</span></div>
+   <span class="tag" style="left:8px;top:-12px">6 个成员收进这里，不再占列表上半部分</span></div>
+ </aside>
+ <main class="main">
+  <div class="head"><div class="ti"><b>写作工作室</b><span>写稿、改稿、出终稿</span></div><span class="sp"></span>
+   <button class="who new"><span class="faces"><span class="tile sm" style="--h:240">主<i class="st work"></i></span><span class="tile sm" style="--h:160">写<i class="st idle"></i></span><span class="tile sm" style="--h:290">评<i class="st wait"></i></span></span>3 位成员 ▾</button>
+   <span class="ic">⋯</span></div>
+  <div class="pop new">
+   <div class="h"><span>本群成员</span><span>点头像可 @ 或查看过程</span></div>
+   <div class="mrow"><span class="tile" style="--h:240">主<i class="st work"></i></span><div class="d">主持人<span>分配任务、汇总结论</span></div><span class="s" style="color:var(--ember-300)">正在回复</span></div>
+   <div class="mrow"><span class="tile" style="--h:160">写<i class="st idle"></i></span><div class="d">写手<span>写稿、改稿</span></div><span class="s">空闲</span></div>
+   <div class="mrow"><span class="tile" style="--h:290">评<i class="st wait"></i></span><div class="d">评审<span>审稿、给意见</span></div><span class="s" style="color:var(--amber)">等你确认</span></div>
+   <div class="add">＋ 从成员库添加</div>
+  </div>
+  <div class="tabs2"><span class="on">消息</span><span>话题</span><span>任务</span><span>文件</span></div>
+  <div class="scroll"><div class="col">
+   <div class="me"><div>怎么我在群组里没看到</div></div>
+   <div class="bot"><span class="tile lg" style="--h:240">主</span><div class="b">
+    <div class="nm"><b>主持人</b><span>15:42</span><span class="go">过程 ›</span></div>
+    <p>README 已经写进群文件夹，打开"文件"就能看到。</p></div></div>
+  </div></div>
+  <div class="cwrap"><div class="col"><div class="composer"><div class="ph">给 #写作工作室 发消息，@ 点名成员</div><div class="bar">＋ ＠<span class="sp"></span><span class="send">↑</span></div></div></div></div>
+ </main>
+</section>
+
+<!-- SCREEN 2: files -->
+<section class="screen" data-s="2">
+ <aside class="mid">
+  <div class="midh"><b>群组</b><span class="n">3</span><span class="sp"></span><span class="ic">＋</span></div>
+  <div class="search">⌕ 搜索群</div>
+  <div class="grp on"><div class="gico" style="background:#7c6cd6">写</div><div class="meta"><div class="t"><b>写作工作室</b><span>15:42</span></div><div class="p">主持人：README 已更新</div></div></div>
+  <div class="grp"><div class="gico" style="background:#d97706">调</div><div class="meta"><div class="t"><b>市场调研</b><span>昨天</span></div><div class="p">研究员：竞品表补完了</div></div></div>
+ </aside>
+ <main class="main">
+  <div class="head"><div class="ti"><b>写作工作室</b><span>写稿、改稿、出终稿</span></div><span class="sp"></span><span class="ic">⋯</span></div>
+  <div class="tabs2"><span>消息</span><span>话题</span><span>任务</span><span class="on new" style="position:relative">文件 <i class="dotn"></i><span class="tag" style="left:44px;top:4px">有新文件时亮点</span></span></div>
+  <div style="flex:1;min-height:0;display:flex">
+   <div class="fpage">
+    <div class="ftool"><span class="live new" style="position:relative"><i></i>自动同步，成员一写入就出现<span class="tag" style="left:0;top:-18px">不用切标签或重进群</span></span><span class="sp"></span><button class="btn">在文件管理器中打开</button></div>
+    <div class="ftable">
+     <div class="ftr"><span>名称</span><span>谁改的</span><span>时间</span><span></span></div>
+     <div class="ftr hi new"><span class="n">📄 README.md <span class="chip mod">刚更新</span></span><span class="m">主持人</span><span class="m">15:41</span><span class="m">2.1 KB</span></div>
+     <div class="ftr hi"><span class="n">📄 评审意见_第二稿确认清单.md <span class="chip new2">新</span></span><span class="m">评审</span><span class="m">15:20</span><span class="m">4.8 KB</span></div>
+     <div class="ftr"><span class="n">📄 神豪_前三章_草稿.md</span><span class="m">写手</span><span class="m">14:55</span><span class="m">22 KB</span></div>
+     <div class="ftr"><span class="n">📄 评审意见.md</span><span class="m">评审</span><span class="m">13:10</span><span class="m">3.2 KB</span></div>
+    </div>
+    <p style="font-size:12px;color:var(--ink-500);margin-top:10px">按修改时间排，最新的在上面。点一行在右侧预览。</p>
+    <div class="sec" style="padding:20px 0 6px">同时，消息里提到文件时是这样</div>
+    <div class="bot"><span class="tile lg" style="--h:240">主</span><div class="b">
+     <div class="nm"><b>主持人</b><span>15:42</span></div>
+     <p>README 已经写进群文件夹，第四章接点单独列了一节。</p>
+     <div class="fcard new"><span class="fi">📄</span><div class="fm"><b>README.md</b><span>刚更新 · 2.1 KB · 点开在右侧预览</span></div><span class="chip mod">已保存</span></div>
+     <p style="font-size:12px;color:var(--ink-500)">不再贴 <code>C:\Users\…\.prometheus\…</code> 这种路径。</p>
+    </div></div>
+   </div>
+   <aside class="preview new">
+    <h4>README.md</h4><div class="pm">主持人 · 15:41 更新 · 7709 字</div>
+    <p><b>写作约定</b>：钱要早出现、金额前后要一致、评审要顺手算账、改稿不扩范围。</p>
+    <p><b>已知遗留问题</b>：第二十天差额偏保守、第三章信息密度偏高。</p>
+    <p><b>留给后续的钩子（第四章接点）</b>：判决书、周经理"我当年算了两年"……</p>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn">在消息里引用</button><button class="btn">打开文件夹</button></div>
+   </aside>
+  </div>
+ </main>
+</section>
+
+<!-- SCREEN 3: permission -->
+<section class="screen" data-s="3">
+ <aside class="mid">
+  <div class="midh"><b>群组</b><span class="n">3</span><span class="sp"></span><span class="ic">＋</span></div>
+  <div class="search">⌕ 搜索群</div>
+  <div class="grp on"><div class="gico" style="background:#7c6cd6">写</div><div class="meta"><div class="t"><b>写作工作室</b><span>15:42</span></div><div class="p">主持人想运行一条命令</div></div></div>
+  <div class="grp"><div class="gico" style="background:#d97706">调</div><div class="meta"><div class="t"><b>市场调研</b><span>昨天</span></div><div class="p">研究员：竞品表补完了</div></div></div>
+ </aside>
+ <main class="main">
+  <div class="head"><div class="ti"><b>写作工作室</b><span>写稿、改稿、出终稿</span></div><span class="sp"></span>
+   <span class="who"><span class="faces"><span class="tile sm" style="--h:240">主<i class="st wait"></i></span><span class="tile sm" style="--h:160">写<i class="st idle"></i></span><span class="tile sm" style="--h:290">评<i class="st idle"></i></span></span>3 位成员</span><span class="ic">⋯</span></div>
+  <div class="tabs2"><span class="on">消息</span><span>话题</span><span>任务</span><span>文件</span></div>
+  <div class="scroll"><div class="col">
+   <div class="me"><div>帮我核对一下 README 的字数</div></div>
+   <div class="bot"><span class="tile lg" style="--h:240">主<i class="st wait"></i></span><div class="b">
+    <div class="nm"><b>主持人</b><span>15:42</span><span class="go">过程 ›</span></div>
+    <p>我需要运行一条命令来统计字数，等你允许。</p>
+    <div class="sys new" style="position:relative"><span>🔒</span><div class="tx">主持人想运行 <code>wc -m README.md</code><span>这个群目前只允许读写文件，不允许运行命令</span></div>
+     <span class="tag" style="right:6px;top:-10px">系统给出，不靠 agent 用文字解释</span></div>
+    <p style="font-size:12px;color:var(--ink-500)">允许后结果会接在这条消息下面。</p>
+   </div></div>
+  </div></div>
+  <div class="cwrap"><div class="col">
+   <div class="perm new" style="position:relative"><span>⚠</span><div class="tx"><b>主持人</b>想运行一条命令<span>wc -m README.md · 只读取，不会改文件</span></div>
+    <button class="btn">拒绝</button><button class="btn">允许这一次</button><button class="btn pri">本群一直允许</button>
+    <span class="tag" style="left:12px;top:-10px">审批条放在输入框上方，和单聊一致</span></div>
+   <div class="inline-err new" style="position:relative">⚠ 图片 截图.heic 读不了：格式不支持，请转成 PNG 或 JPG 再发 <a style="margin-left:6px;color:var(--ink-400);text-decoration:underline">移除</a>
+    <span class="tag" style="right:0;top:-12px">报错跟着附件走，不再盖住发送按钮</span></div>
+   <div class="composer"><div class="ph">给 #写作工作室 发消息，@ 点名成员</div><div class="bar">＋ ＠<span class="sp"></span><span class="send">↑</span></div></div>
+  </div></div>
+ </main>
+</section>
+
+<!-- SCREEN 4: settings tab -->
+<section class="screen" data-s="4">
+ <aside class="mid">
+  <div class="midh"><b>群组</b><span class="n">3</span><span class="sp"></span><span class="ic">＋</span></div>
+  <div class="search">⌕ 搜索群</div>
+  <div class="grp on"><div class="gico" style="background:#7c6cd6">写</div><div class="meta"><div class="t"><b>写作工作室</b><span>15:42</span></div><div class="p">主持人：README 已更新</div></div></div>
+  <div class="grp"><div class="gico" style="background:#d97706">调</div><div class="meta"><div class="t"><b>市场调研</b><span>昨天</span></div><div class="p">研究员：竞品表补完了</div></div></div>
+ </aside>
+ <main class="main">
+  <div class="head new" style="position:relative;margin:2px;border-radius:8px"><div class="ti"><b>写作工作室</b><span>写稿、改稿、出终稿</span></div><span class="sp"></span>
+   <span class="who"><span class="faces"><span class="tile sm" style="--h:240">主</span><span class="tile sm" style="--h:160">写</span><span class="tile sm" style="--h:290">评</span></span>3 位成员</span><span class="ic">⋯</span>
+   <span class="tag" style="right:8px;bottom:-10px">右上角的滑块图标去掉</span></div>
+  <div class="tabs2"><span>消息</span><span>话题</span><span>任务</span><span>文件</span><span class="on new" style="position:relative">设置<span class="tag" style="left:40px;top:4px">排在文件右边</span></span></div>
+  <div class="spage"><div class="col">
+   <div style="display:flex;justify-content:flex-end;margin-bottom:8px"><span class="saved new">✓ 改动已自动保存</span></div>
+
+   <div class="sgrp"><h5>基本信息</h5><div class="card">
+    <div class="fr"><div class="l">群名</div><div class="inp">写作工作室</div></div>
+    <div class="fr"><div class="l">这个群做什么<span>成员会按这句话理解自己的工作</span></div><div class="inp">写稿、改稿、出终稿</div></div>
+   </div></div>
+
+   <div class="sgrp"><h5>成员 <span>3 位，点右上角"3 位成员"也能管理</span></h5><div class="card">
+    <div class="fr"><span class="tile" style="--h:240">主</span><div class="l">主持人<span>分配任务、汇总结论</span></div><span class="m" style="font-size:12px;color:var(--ink-500)">移出</span></div>
+    <div class="fr"><span class="tile" style="--h:160">写</span><div class="l">写手<span>写稿、改稿</span></div><span style="font-size:12px;color:var(--ink-500)">移出</span></div>
+    <div class="fr"><span class="tile" style="--h:290">评</span><div class="l">评审<span>审稿、给意见</span></div><span style="font-size:12px;color:var(--ink-500)">移出</span></div>
+    <div class="fr" style="color:var(--ink-400)">＋ 从成员库添加</div>
+   </div></div>
+
+   <div class="sgrp"><h5>谁来回答</h5><div class="card">
+    <div class="fr"><div class="l">发消息后<span>主持人先看，再决定叫谁</span></div><div class="segc"><b class="on">主持人分配</b><b>大家都答</b><b>只答被 @ 的</b></div></div>
+   </div></div>
+
+   <div class="sgrp new" id="perm-anchor" style="position:relative"><h5>成员能做什么 <span>第 3 屏的"本群一直允许"会改这里</span></h5><div class="card">
+    <div class="fr"><div class="l">文件<span>群文件夹之外的文件只读</span></div><div class="segc"><b>只看</b><b class="on">可以改</b></div></div>
+    <div class="fr"><div class="l">运行命令<span>比如统计字数、跑脚本</span></div><div class="segc"><b>不允许</b><b class="on">每次问我</b><b>直接运行</b></div></div>
+    <div class="fr"><div class="l">上网查资料</div><span class="sw on"></span></div>
+    <div class="fr"><div class="l">使用已连接的工具<span>GitHub、Jira 等</span></div><span class="sw"></span></div>
+    <div class="fr"><div class="l">可以读的项目<span>勾选后成员能看这些项目的文件</span></div><span style="font-size:12px;color:var(--ink-400)">Bambao、home ›</span></div>
+   </div><span class="tag" style="right:8px;top:-8px">原来的"只读 / 可编辑 / 完全"拆成能看懂的几项</span></div>
+
+   <details class="adv"><summary>▸ 高级</summary></details>
+   <div class="card" style="margin-bottom:22px;opacity:.75">
+    <div class="fr"><div class="l">成员之间最多接力几次<span>防止来回聊停不下来</span></div><div class="inp" style="min-width:70px">8</div></div>
+    <div class="fr"><div class="l">同时干活的成员数</div><div class="inp" style="min-width:70px">3</div></div>
+    <div class="fr"><div class="l">群文件夹</div><span style="font-size:12px;color:var(--ink-400)">在文件管理器中打开 ›</span></div>
+   </div>
+
+   <div class="sgrp"><div class="card">
+    <div class="fr"><div class="l">归档这个群<span>从列表移走，消息和文件都保留</span></div><button class="btn">归档</button></div>
+    <div class="fr"><div class="l danger">删除这个群<span>消息和文件都会删除，不能恢复</span></div><button class="btn danger">删除</button></div>
+   </div></div>
+  </div></div>
+ </main>
+</section>
+
+</div></div>
+
+<script>
+const notes={
+ 1:'<b>改了什么：</b>中间栏只放群，3 个群就是 3 行，每行带颜色首字、最后一句话和成员头像。原来的 6 个成员收到底部"成员库"。本群有谁、谁在忙，点右上角"3 位成员"看，头像上的小点表示状态：橙色在干活，黄色等你，灰色空闲。顶栏的"群组"标题和返回箭头去掉；左侧选中样式从黑框改成灰底。',
+ 2:'<b>改了什么：</b>"文件"标签自动同步（现在只在切换时才刷新，所以你没看到 README）。按修改时间排，标出谁改的、刚更新还是新文件，有新文件时标签上亮点。点一行在右侧预览。消息里提到的文件变成可点的卡片，不再贴本地路径。',
+ 4:'<b>改了什么：</b>设置从弹窗变成"文件"右边的一个标签，右上角的滑块图标去掉。改完自动保存，不再有保存按钮。内容按你关心的程度排：基本信息、成员、谁来回答、成员能做什么；接力次数、并发数、文件夹收进"高级"；归档和删除放最底下。原来的"只读 / 可编辑 / 完全"三档拆成文件、运行命令、上网、工具几项，一眼能看懂。',
+ 3:'<b>改了什么：</b>成员被权限挡住时，系统在消息里放一张说明卡，并在输入框上方给出"拒绝 / 允许这一次 / 本群一直允许"，跟单聊的审批条一样。agent 不用再写两段话解释 edits 和 full。顺带：附件报错贴在输入框上方，说清是哪个文件、为什么、怎么办。'
+};
+const tabs=document.querySelectorAll('#tabs button');
+function show(s){
+ tabs.forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));
+ document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('on',x.dataset.s===s));
+ document.getElementById('note').innerHTML=notes[s];
+}
+tabs.forEach(b=>b.onclick=()=>show(b.dataset.s));
+show('1');
+</script>
+</body>
+</html>

@@ -67,6 +67,17 @@ export interface GroupMessage {
 	files?: string[];
 	sessionId?: string;
 	status?: "error" | "aborted";
+	/** On a system notice: actions the group's access refused, and the level that would allow them. */
+	blocked?: { botId: string; tools: string[]; need: "edits" | "full" };
+}
+
+/** One file in the group folder. */
+export interface GroupFile {
+	path: string;
+	size: number;
+	mtime: number;
+	/** The member that last reported changing it. */
+	by?: string;
 }
 
 export type TaskStatus = "open" | "doing" | "blocked" | "review" | "done" | "cancelled";
@@ -160,6 +171,7 @@ export const groupsApi = {
 	threads: (id: string) => pluginCall<{ threads: ThreadSummary[] }>(PLUGIN, "threads", { id }),
 	thread: (id: string, root: number) => pluginCall<{ root: number; messages: GroupMessage[] }>(PLUGIN, "thread", { id, root }),
 	readme: (id: string) => pluginCall<{ text: string }>(PLUGIN, "readme", { id }),
+	files: (id: string) => pluginCall<{ files: GroupFile[] }>(PLUGIN, "files", { id }),
 	createTask: (id: string, input: { title: string; goal?: string; assignee?: string; reviewer?: string }) => pluginCall<{ task: Task }>(PLUGIN, "task.create", { id, ...input }),
 	updateTask: (id: string, taskId: string, patch: Partial<{ title: string; goal: string; assignee: string; reviewer: string; status: TaskStatus; note: string; result: string }>) => pluginCall<{ task: Task }>(PLUGIN, "task.update", { id, taskId, patch }),
 	decideProposal: (id: string, proposalId: string, allow: boolean) => pluginCall<{ proposal: Proposal }>(PLUGIN, "proposal.decide", { id, proposalId, allow }),

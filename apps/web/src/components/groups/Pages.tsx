@@ -1,10 +1,8 @@
 import clsx from "clsx";
-import { ClipboardList, FolderOpen, MessageSquareReply, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ClipboardList, MessageSquareReply, Plus } from "lucide-react";
+import { useState } from "react";
 import { useT } from "../../lib/i18n.ts";
-import { call, toast } from "../../lib/store.ts";
-import { FolderView } from "../FolderView.tsx";
-import { Markdown } from "../Markdown.tsx";
+import { toast } from "../../lib/store.ts";
 import { Button, Dialog, Empty, Field, Input, Select, Textarea } from "../ui.tsx";
 import { type Bot, groupsApi, type Task, type ThreadSummary, useGroupsData } from "./api.ts";
 import { BotFaces } from "./BotTile.tsx";
@@ -274,48 +272,6 @@ export function TasksPage({ groupId, tasks, bots, members }: TasksPageProps) {
 				)}
 			</div>
 			{creating && <NewTask groupId={groupId} members={members} onClose={() => setCreating(false)} />}
-		</div>
-	);
-}
-
-interface FilesPageProps {
-	groupId: string;
-	dir: string;
-	/** Changes when files may have changed, to re-read the README. */
-	refreshKey: number;
-}
-
-/** The group folder: README.md as the front door, then the files themselves. */
-export function FilesPage({ groupId, dir, refreshKey }: FilesPageProps) {
-	const c = useT(C);
-	const [readme, setReadme] = useState("");
-	useEffect(() => {
-		let live = true;
-		void groupsApi.readme(groupId).then((r) => {
-			if (live) setReadme(r?.text ?? "");
-		});
-		return () => {
-			live = false;
-		};
-	}, [groupId, refreshKey]);
-	return (
-		<div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-			<div className="mx-auto max-w-4xl space-y-4">
-				{readme ? (
-					<div className="rounded-[14px] border border-[rgb(var(--hair)/0.12)] bg-ink-900 px-5 py-4 text-base text-ink-200">
-						<Markdown text={readme} />
-					</div>
-				) : (
-					<p className="rounded-xl border border-dashed border-ink-700 px-4 py-3 text-sm text-ink-500">{c("noReadme")}</p>
-				)}
-				<FolderView cwd={dir} />
-				<div className="flex justify-end">
-					<Button variant="ghost" onClick={() => void call((cl) => cl.rpc("system.openIn", { app: "files", path: dir }))}>
-						<FolderOpen className="size-3.5" />
-						{c("openFiles")}
-					</Button>
-				</div>
-			</div>
 		</div>
 	);
 }

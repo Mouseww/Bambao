@@ -1,5 +1,5 @@
 import type { AgentRunOptions, AgentRunResult } from "@bambao/plugin-sdk";
-import { CHIME_RELEVANCE, DEFAULT_CONCURRENCY, MAX_CONCURRENCY, type ActiveTurn, type Bot, type Group, type GroupMessage, type RunningState } from "./types.ts";
+import { CHIME_RELEVANCE, DEFAULT_CONCURRENCY, MAX_CONCURRENCY, type ActiveTurn, type BlockedNotice, type Bot, type Group, type GroupMessage, type RunningState } from "./types.ts";
 import { changedFiles, MAX_LISTED } from "./files.ts";
 import { cursorOf, followUpTarget, scopeOf, sessionOf, withBookkeeping } from "./threads.ts";
 import { cleanReply, extendQueue, extractSummary, eagerMembers, groupSection, handoffs, isPass, memberMentions, parseRelevance, planRound, relevancePrompt, turnPrompt } from "./turns.ts";
@@ -18,6 +18,20 @@ export const COLLAB_TOOLS = ["task_list", "task_create", "task_update", "member_
 
 export function allowedTools(group: Pick<Group, "network" | "mcp" | "projects" | "kind">): string[] {
 	return [...(group.network === false ? [] : NETWORK_TOOLS), ...(group.mcp ? ["mcp__*"] : []), ...(group.projects?.length ? PROJECT_TOOLS : []), ...(group.kind === "direct" ? [] : COLLAB_TOOLS)];
+}
+
+const NEED_LABEL: Record<BlockedNotice["need"], string> = { edits: "可改文件", full: "完全访问" };
+
+/** The system notice for refused actions: plain words for the record, and the structured part the UI turns into a card. */
+export function blockedNotice(bot: Pick<Bot, "id" | "name">, calls: readonly { tool: string; reason: string }[]): Omit<GroupMessage, "id" | "seq" | "at"> {
+	const tools = [...new Set(calls.map((b) => b.tool))];
+	// The permission gate words every refusal that only full access lifts as `needs "full"`; the rest only need edits.
+	const need: BlockedNotice["need"] = calls.some((b) => b.reason.includes('"full"')) ? "full" : "edits";
+	return {
+		from: { kind: "system" },
+		text: `${bot.name} 有 ${calls.length} 个操作因为群权限不够被拒绝（${tools.join("、")}）。需要的话把群权限改成「${NEED_LABEL[need]}」。`,
+		blocked: { botId: bot.id, tools, need },
+	};
 }
 
 /** One bot turn may take this long before it is stopped. */
@@ -215,10 +229,7 @@ ${base0}` : base0;
 			await put({ ...base, text: text || `出错了：${result.error ?? "未知错误"}`, status: "error" });
 			return null;
 		}
-		if (result.blocked?.length) {
-			const tools = [...new Set(result.blocked.map((b) => b.tool))].join("、");
-			await put({ from: { kind: "system" }, text: `${bot.name} 有 ${result.blocked.length} 个操作因为群权限不够被拒绝（${tools}）。需要的话在群设置里把权限改成「可改文件」。` });
-		}
+		if (result.blocked?.length) await put(blockedNotice(bot, result.blocked));
 		if (isPass(text)) {
 			out.pass = true;
 			return null;

@@ -704,7 +704,7 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 
 	const mod = /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘" : "Ctrl";
 	const navClass = (on: boolean) =>
-		clsx("flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors max-md:min-h-11", on ? "bg-[rgb(var(--hair)/0.08)] text-ink-100" : "text-ink-200 hover:bg-[rgb(var(--hair)/0.05)]");
+		clsx("flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember-500/35 max-md:min-h-11", on ? "bg-[rgb(var(--hair)/0.08)] text-ink-100" : "text-ink-200 hover:bg-[rgb(var(--hair)/0.05)]");
 	// Plugin-backed entries come and go as plugins are switched on and off, with no restart.
 	const tools = [
 		...(space === "personal" ? [{ view: "home" as const, label: t("home"), icon: Home }] : []),

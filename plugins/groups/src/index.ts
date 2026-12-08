@@ -4,7 +4,7 @@ import { createRooms } from "./room.ts";
 import { access, createGroupsStore, hops, InputError, memberIdsFrom, mode, validId } from "./store.ts";
 import { groupSection } from "./turns.ts";
 import { readHistory } from "./history.ts";
-import { snapshotDir } from "./files.ts";
+import { filesWithAuthors, listFiles, snapshotDir } from "./files.ts";
 import { groupProjects, pickProject, readInProject, taskAccess } from "./projects.ts";
 import { exportJson, exportMarkdown, forwardText, parseImport } from "./transfer.ts";
 import { createCollab, resolveMember } from "./collab.ts";
@@ -304,6 +304,15 @@ export default definePlugin({
 				const group = await requireGroup(p);
 				const text = await readFile(join(store.roomDir(group.id), "README.md"), "utf8").catch(() => "");
 				return { text: text.slice(0, 20_000) };
+			}),
+		);
+
+		// Every file in the group folder, newest first, with who changed it when a member reported it.
+		ctx.rpc(
+			"files",
+			handle(async (p) => {
+				const group = await requireGroup(p);
+				return { files: filesWithAuthors(await listFiles(store.roomDir(group.id)), await store.allMessages(group.id)) };
 			}),
 		);
 

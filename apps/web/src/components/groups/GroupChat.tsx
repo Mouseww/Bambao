@@ -1,19 +1,22 @@
 import clsx from "clsx";
-import { ArrowLeft, Ellipsis, Settings2 } from "lucide-react";
+import { ArrowLeft, Ellipsis } from "lucide-react";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../lib/i18n.ts";
 import { showContextMenu } from "../../lib/contextMenu.ts";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { toast } from "../../lib/store.ts";
 import { Button, Dialog } from "../ui.tsx";
-import { type Bot, botById, downloadText, type GroupDetail, type GroupMessage, groupsApi, type GroupSummary } from "./api.ts";
+import { type Bot, botById, downloadText, type GroupAccess, type GroupDetail, type GroupMessage, groupsApi, type GroupSummary } from "./api.ts";
 import { BotTile } from "./BotTile.tsx";
 import { Composer } from "./Composer.tsx";
 import { C } from "./copy.ts";
-import { GroupSettings } from "./GroupSettings.tsx";
+import { P } from "./copy-polish.ts";
+import { FilesPage, filesSeenAt } from "./FilesPage.tsx";
+import { SettingsPage } from "./GroupSettings.tsx";
+import { MembersMenu } from "./MembersMenu.tsx";
 import { M } from "./messages.ts";
 import { MessageRow, Preparing, Working } from "./MessageRow.tsx";
-import { FilesPage, TasksPage, ThreadsPage } from "./Pages.tsx";
+import { TasksPage, ThreadsPage } from "./Pages.tsx";
 import { mainStream, threadInfos } from "./thread-utils.ts";
 import { ThreadPane } from "./ThreadPane.tsx";
 
@@ -24,17 +27,17 @@ interface GroupChatProps {
 	onBack?: () => void;
 }
 
-type Tab = "messages" | "threads" | "tasks" | "files";
+type Tab = "messages" | "threads" | "tasks" | "files" | "settings";
 
 /** One conversation: header with tabs, the stream, an optional thread beside it, and the box to say something. */
 export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 	const t = useT(M);
 	const c = useT(C);
+	const p = useT(P);
 	const { group, messages, running } = detail;
 	const direct = group.kind === "direct";
 	const members = useMemo(() => group.members.map((id) => botById(bots, id)).filter((b): b is Bot => Boolean(b)), [group.members, bots]);
 	const [tab, setTab] = useState<Tab>("messages");
-	const [settings, setSettings] = useState(false);
 	const [forwarding, setForwarding] = useState<GroupMessage | null>(null);
 	const [openRoot, setOpenRoot] = useState<number | null>(null);
 	const scroller = useRef<HTMLDivElement>(null);
@@ -95,12 +98,28 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 		{ key: "threads", label: c("tabThreads"), count: infos.size },
 		{ key: "tasks", label: c("tabTasks"), count: detail.tasks.filter((x) => x.status !== "done" && x.status !== "cancelled").length },
 		{ key: "files", label: c("tabFiles") },
+		{ key: "settings", label: p("tabSettings") },
 	];
 	const open = (root: number) => {
 		setOpenRoot(root);
 		setTab("messages");
 	};
-	const lastFiles = messages.reduce((n, m) => (m.files?.length ? m.seq : n), 0);
+	// A member reported new files since the files tab was last opened: light a dot on the tab.
+	const lastFilesAt = messages.reduce((n, m) => (m.files?.length ? Math.max(n, m.at) : n), 0);
+	const filesDot = tab !== "files" && lastFilesAt > filesSeenAt(group.id);
+	const lastSeq = messages.reduce((n, m) => Math.max(n, m.seq), 0);
+	const openAccess = () => {
+		setTab("settings");
+		requestAnimationFrame(() => document.getElementById("group-access")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+	};
+	const access = {
+		level: group.access,
+		onRetry: async (level: GroupAccess, m: GroupMessage) => {
+			if (level !== group.access && !(await groupsApi.update(group.id, { access: level }))) return void toast(t("failedAction"), "error");
+			resend(m);
+		},
+		onOpen: openAccess,
+	};
 
 	return (
 		<div className="flex h-full min-h-0">
@@ -116,18 +135,9 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 						<div className="truncate text-base leading-tight font-semibold text-ink-100">{direct ? (members[0]?.name ?? group.name) : group.name}</div>
 						<div className="truncate text-xs text-ink-500">{direct ? members[0]?.intro : group.topic || c("membersN", { n: members.length })}</div>
 					</div>
-					{!direct && (
-						<span className="flex items-center gap-1.5 max-sm:hidden" title={members.map((m) => m.name).join("、")}>
-							{members.slice(0, 6).map((m) => (
-								<BotTile key={m.id} bot={m} size="md" badge={false} />
-							))}
-						</span>
-					)}
+					{!direct && <MembersMenu members={members} running={running} onManage={() => setTab("settings")} />}
 					<button type="button" onClick={openMore} aria-label={c("groupMore")} title={c("groupMore")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
 						<Ellipsis className="size-4" />
-					</button>
-					<button type="button" onClick={() => setSettings(true)} aria-label={t("settings")} title={t("settings")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
-						<Settings2 className="size-4" />
 					</button>
 				</header>
 				<nav className="flex h-9 shrink-0 items-stretch gap-1 border-b hairline px-3">
@@ -142,6 +152,7 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 							>
 								{x.label}
 								{x.count ? <span className="ml-1.5 text-xs text-ink-500">{x.count}</span> : null}
+								{x.key === "files" && filesDot && <span className="ml-1.5 size-1.5 rounded-full bg-ember-500" aria-hidden />}
 							</button>
 						))}
 				</nav>
@@ -182,6 +193,7 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 										onOpenThread={() => open(m.seq)}
 										onResend={canResend(m) ? () => resend(m) : undefined}
 										onRecall={m.from.kind === "system" || m.taskId || m.proposalId || running ? undefined : () => void recall(m)}
+										access={m.blocked ? { level: access.level, onRetry: (level) => access.onRetry(level, m), onOpen: access.onOpen } : undefined}
 									/>
 								))}
 								{running?.pending && running.threadRoot === undefined && turns.length === 0 && <Preparing queue={running.queue} bots={bots} />}
@@ -201,7 +213,8 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 				)}
 				{tab === "threads" && <ThreadsPage groupId={group.id} bots={bots} onOpen={open} />}
 				{tab === "tasks" && <TasksPage groupId={group.id} tasks={detail.tasks} bots={bots} members={members} />}
-				{tab === "files" && <FilesPage groupId={group.id} dir={detail.dir} refreshKey={lastFiles} />}
+				{tab === "files" && <FilesPage groupId={group.id} dir={detail.dir} bots={bots} refreshKey={String(lastSeq)} live={Boolean(running)} />}
+				{tab === "settings" && !direct && <SettingsPage group={group} bots={bots} dir={detail.dir} />}
 			</div>
 
 			{openRoot !== null && tab === "messages" && (
@@ -223,15 +236,6 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 			)}
 
 			{forwarding && <ForwardDialog from={group.id} message={forwarding} groups={groups.filter((g) => g.id !== group.id && !g.archived && g.kind !== "direct")} onClose={() => setForwarding(null)} />}
-			{settings && direct && (
-				<Dialog title={t("settings")} onClose={() => setSettings(false)}>
-					<p className="text-sm text-ink-300">{c("directNoSettings")}</p>
-					<div className="flex justify-end">
-						<Button onClick={() => setSettings(false)}>{t("cancel")}</Button>
-					</div>
-				</Dialog>
-			)}
-			{settings && !direct && <GroupSettings group={group} bots={bots} dir={detail.dir} onClose={() => setSettings(false)} />}
 		</div>
 	);
 }

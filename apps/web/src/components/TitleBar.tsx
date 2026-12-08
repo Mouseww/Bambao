@@ -540,9 +540,12 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 				)}
 				{!onGroups && session?.isStreaming && <span className="size-2 shrink-0 animate-breathe rounded-full bg-ember-500 shadow-[0_0_0_3px_rgb(var(--glow)/0.15)]" title={t("running")} data-tauri-drag-region />}
 				{/* No 40vw cap on a phone: there the title is the only thing left in this row. */}
-				<span className="max-w-[min(26rem,40vw)] truncate font-semibold text-ink-100 max-sm:max-w-none" title={name} data-tauri-drag-region>
-					{name}
-				</span>
+				{/* The groups page names itself at the top of its own list; saying it again up here only repeats it. */}
+				{!onGroups && (
+					<span className="max-w-[min(26rem,40vw)] truncate font-semibold text-ink-100 max-sm:max-w-none" title={name} data-tauri-drag-region>
+						{name}
+					</span>
+				)}
 				{/* On a phone the branch is picked from the run settings under the composer, like the branch chip below hides. */}
 				{plain && (
 					<span className="contents max-sm:hidden">

@@ -1,19 +1,20 @@
 import clsx from "clsx";
-import { Archive, ArrowLeft, Bot as BotIcon, Ellipsis, Plus, Upload, Users } from "lucide-react";
+import { Archive, Ellipsis, Plus, Upload, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { relativeTime, useT } from "../../lib/i18n.ts";
 import { showContextMenu } from "../../lib/contextMenu.ts";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { usePrefs } from "../../lib/prefs.ts";
 import { useIsMobile } from "../../lib/viewport.ts";
-import { setView, toast } from "../../lib/store.ts";
+import { toast } from "../../lib/store.ts";
 import { Button, Dialog, Empty } from "../ui.tsx";
 import { BotEditor } from "./BotEditor.tsx";
 import { type Bot, botById, groupsApi, type GroupSummary, useGroupsData } from "./api.ts";
-import { BotTile } from "./BotTile.tsx";
+import { BotTile, hueOf } from "./BotTile.tsx";
 import { C } from "./copy.ts";
 import { GroupChat } from "./GroupChat.tsx";
 import { M } from "./messages.ts";
+import { MemberLibrary } from "./MemberLibrary.tsx";
 import { NewGroup } from "./NewGroup.tsx";
 
 const LAST_KEY = "bambao.group";
@@ -21,7 +22,6 @@ const LAST_KEY = "bambao.group";
 /** The groups page: the list of groups on the left, the open group's conversation on the right. */
 export function GroupsView() {
 	const t = useT(M);
-	const c = useT(C);
 	const isMobile = useIsMobile();
 	const { data: list } = useGroupsData(() => groupsApi.list(), []);
 	const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(LAST_KEY));
@@ -49,7 +49,6 @@ export function GroupsView() {
 	};
 	// A remembered group that was deleted elsewhere falls back to the newest one (on wide screens).
 	const current = all.find((g) => g.id === openId) ?? (isMobile ? undefined : groups[0]);
-	const directOf = (botId: string) => all.find((g) => g.kind === "direct" && g.members[0] === botId);
 
 	function open(id: string | null) {
 		setOpenId(id);
@@ -60,11 +59,9 @@ export function GroupsView() {
 	const listPane = (
 		<aside className={clsx("flex min-h-0 flex-col border-r hairline", isMobile ? "w-full" : "w-72 shrink-0")}>
 			<div className="flex h-12 shrink-0 items-center justify-between border-b hairline px-4">
-				<span className="flex min-w-0 items-center gap-1">
-					<button type="button" onClick={() => setView("chat")} title={t("backToChat")} aria-label={t("backToChat")} className="-ml-1.5 rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
-						<ArrowLeft className="size-4" />
-					</button>
+				<span className="flex min-w-0 items-baseline gap-1.5">
 					<span className="text-sm font-semibold text-ink-100">{t("title")}</span>
+					{groups.length > 0 && <span className="text-xs text-ink-500">{groups.length}</span>}
 				</span>
 				<span className="flex items-center gap-0.5">
 					<input
@@ -85,25 +82,7 @@ export function GroupsView() {
 					</button>
 				</span>
 			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-				<div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-xs font-medium tracking-wide text-ink-500">{c("members")}</div>
-				{bots.map((b) => {
-					const d = directOf(b.id);
-					const busy = all.some((g) => g.running && g.members.includes(b.id) && (g.kind === "direct" || g.id === current?.id));
-					return (
-						<button
-							key={b.id}
-							type="button"
-							onClick={() => void openMember(b.id)}
-							className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors max-md:min-h-11", d && d.id === current?.id ? "bg-[rgb(var(--hair)/0.08)]" : "hover:bg-[rgb(var(--hair)/0.05)]")}
-					>
-							<BotTile bot={b} size="md" live={busy} />
-							<span className="min-w-0 flex-1 truncate text-sm text-ink-100">{b.name}</span>
-							{busy && <span className="size-1.5 shrink-0 animate-breathe rounded-full bg-ember-400" />}
-						</button>
-					);
-				})}
-				<div className="px-2.5 pt-4 pb-1 text-xs font-medium tracking-wide text-ink-500">{c("groups")}</div>
+			<div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-2">
 				{list && groups.length === 0 && archived.length === 0 && (
 					<div className="px-2 py-4 text-center">
 						<p className="text-sm text-ink-300">{t("noGroups")}</p>
@@ -128,11 +107,7 @@ export function GroupsView() {
 				)}
 			</div>
 			<div className="shrink-0 border-t hairline p-2">
-				<button type="button" onClick={() => setBotsOpen(true)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-ink-300 hover:bg-[rgb(var(--hair)/0.05)] max-md:min-h-11">
-					<BotIcon className="size-4 text-ink-400" />
-					<span className="flex-1 text-left">{c("memberLib")}</span>
-					<span className="font-mono text-xs text-ink-500">{bots.length}</span>
-				</button>
+				<MemberLibrary bots={bots} busy={(id) => all.some((g) => g.running && g.members.includes(id) && (g.kind === "direct" || g.id === current?.id))} activeId={current?.kind === "direct" ? current.members[0] : undefined} onChat={(id) => void openMember(id)} onEdit={() => setBotsOpen(true)} />
 			</div>
 		</aside>
 	);
@@ -199,7 +174,9 @@ function GroupRow({ g, bots, active, onOpen, onRemoved }: { g: GroupSummary; bot
 				onClick={onOpen}
 				className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors max-md:min-h-14", active ? "bg-[rgb(var(--hair)/0.08)]" : "hover:bg-[rgb(var(--hair)/0.05)]")}
 			>
-				<span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink-850 font-mono text-sm text-ink-400">#</span>
+				<span className="grid size-8 shrink-0 place-items-center self-start rounded-[10px] text-sm font-semibold text-white" style={{ background: `hsl(${hueOf({ name: g.name })} 52% 52%)` }} aria-hidden>
+					{[...g.name][0] ?? "#"}
+				</span>
 				<span className="min-w-0 flex-1">
 					<span className="flex items-center gap-1.5">
 						<span className="truncate text-sm text-ink-100">{g.name}</span>
@@ -207,7 +184,14 @@ function GroupRow({ g, bots, active, onOpen, onRemoved }: { g: GroupSummary; bot
 						{g.last && <span className="ml-auto shrink-0 text-xs text-ink-500 group-hover/row:invisible max-md:hidden">{relativeTime(new Date(g.last.at).toISOString(), lang)}</span>}
 					</span>
 					<span className="block truncate text-xs text-ink-500">{g.last ? `${who}: ${g.last.text}` : g.topic || t("membersN", { n: g.members.length })}</span>
-				</span>
+						{active && g.members.length > 0 && (
+							<span className="mt-1.5 flex gap-[3px]">
+								{g.members.slice(0, 6).map((id) => (
+									<BotTile key={id} bot={botById(bots, id)} size="xs" badge={false} />
+								))}
+							</span>
+						)}
+					</span>
 			</button>
 			<button
 				type="button"

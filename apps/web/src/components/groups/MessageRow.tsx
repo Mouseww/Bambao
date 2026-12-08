@@ -6,14 +6,15 @@ import { copyToClipboard } from "../../lib/clipboard.ts";
 import { openFile, openSession } from "../../lib/store.ts";
 import { Markdown } from "../Markdown.tsx";
 import { Badge } from "../ui.tsx";
-import { type ActiveTurn, type Bot, botById, type GroupMessage, type Proposal, type Task } from "./api.ts";
-import { BotFaces, BotTile, RUNTIME_LABEL } from "./BotTile.tsx";
+import { type ActiveTurn, type Bot, botById, type GroupAccess, type GroupMessage, type Proposal, type Task } from "./api.ts";
+import { BlockedCard } from "./BlockedCard.tsx";
+import { BotFaces, BotTile } from "./BotTile.tsx";
 import { ProposalCard, TaskCard } from "./Cards.tsx";
 import { C } from "./copy.ts";
 import { M } from "./messages.ts";
 import { toolKey, W } from "./words.ts";
 
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 /** A member's next message within this long joins the previous one under the same face. */
 const RUN_MS = 5 * 60_000;
 /** Replies longer than this fold to the author's summary (when it wrote one). */
@@ -73,10 +74,12 @@ export interface MessageRowProps {
 	/** Take the message out of the record. */
 	onRecall?: () => void;
 	onOpenThread?: () => void;
+	/** For refusal notices: the group's access and what to do about it. */
+	access?: { level: GroupAccess; onRetry: (level: GroupAccess) => Promise<void>; onOpen: () => void };
 }
 
 /** One message: the user's bubble, a member's words under its face, or a quiet line from the system. */
-export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, fresh, onForward, onReply, onResend, onRecall, onOpenThread }: MessageRowProps) {
+export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, fresh, onForward, onReply, onResend, onRecall, onOpenThread, access }: MessageRowProps) {
 	const t = useT(M);
 	const c = useT(C);
 	const [full, setFull] = useState(false);
@@ -89,6 +92,13 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 	const task = m.taskId ? tasks.find((x) => x.id === m.taskId) : undefined;
 	const proposal = m.proposalId ? proposals.find((x) => x.id === m.proposalId) : undefined;
 
+	if (m.from.kind === "system" && m.blocked && access) {
+		return (
+			<div className={clsx(fresh && "animate-rise")}>
+				<BlockedCard notice={m.blocked} bots={bots} access={access.level} onRetry={access.onRetry} onOpenAccess={access.onOpen} />
+			</div>
+		);
+	}
 	if (m.from.kind === "system") {
 		return (
 			<div className={clsx("my-3 flex items-center gap-3 text-xs", fresh && "animate-fade", m.status === "error" ? "text-rose-400" : "text-ink-500")}>
@@ -158,13 +168,12 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 	const folded = !full && Boolean(m.summary) && m.text.length > FOLD_AT;
 	return (
 		<div className={clsx("group/msg flex gap-3", cont ? "pt-0.5" : "pt-3", fresh && "animate-rise")}>
-			<div className="w-8 shrink-0">{!cont && (m.from.kind === "bot" ? <BotTile bot={speaker} size="lg" /> : null)}</div>
+			<div className="w-8 shrink-0">{!cont && (m.from.kind === "bot" ? <BotTile bot={speaker} size="lg" badge={false} /> : null)}</div>
 			<div className="relative min-w-0 flex-1">
 				{cont && <span className="absolute top-0 right-0">{actions}</span>}
 				{!cont && (
 					<div className="mb-0.5 flex h-5 items-center gap-2">
 						<span className="text-sm font-semibold text-ink-100">{m.from.kind === "user" ? c("taskYou") : (speaker?.name ?? t("removedBot"))}</span>
-						{speaker && <span className="font-mono text-xs text-ink-500">{RUNTIME_LABEL[speaker.runtime ?? "pi"]}</span>}
 						<span className="text-xs text-ink-500">{time(m.at)}</span>
 						{m.status === "aborted" && <Badge>{t("aborted")}</Badge>}
 						{m.status === "error" && <Badge tone="rose">{t("failed")}</Badge>}
@@ -223,7 +232,7 @@ export function Working({ turn, queue, bots }: { turn: ActiveTurn; queue: string
 	return (
 		<div className="animate-fade pt-3">
 			<div className="flex items-center gap-3">
-				<BotTile bot={bot} size="lg" live />
+				<BotTile bot={bot} size="lg" live badge={false} />
 				<span className="flex min-w-0 items-center gap-2 text-sm text-ink-400">
 					<LoaderCircle className="size-3.5 shrink-0 animate-spin text-ember-400" />
 					<span className="truncate">{tool ? <><b className="font-medium text-ink-200">{bot?.name}</b> {doing}</> : doing}</span>
@@ -246,7 +255,7 @@ export function Preparing({ queue, bots }: { queue: string[]; bots: Bot[] }) {
 	return (
 		<div className="animate-fade pt-3">
 			<div className="flex items-center gap-3">
-				{bot ? <BotTile bot={bot} size="lg" live /> : <span className="size-8 shrink-0" />}
+				{bot ? <BotTile bot={bot} size="lg" live badge={false} /> : <span className="size-8 shrink-0" />}
 				<span className="flex min-w-0 items-center gap-2 text-sm text-ink-400">
 					<span className="typing-dots" aria-hidden>
 						<i />

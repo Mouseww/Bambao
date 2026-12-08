@@ -97,6 +97,16 @@ export interface GroupMessage {
 	/** The bot's session for this turn, so the UI can open it and show the tool calls. */
 	sessionId?: string;
 	status?: "error" | "aborted";
+	/** On a system notice: a member's actions the group's access level refused, and the level that would allow them. */
+	blocked?: BlockedNotice;
+}
+
+export interface BlockedNotice {
+	botId: string;
+	/** Distinct tool names that were refused. */
+	tools: string[];
+	/** The access level that would have let them run. */
+	need: "edits" | "full";
 }
 
 /** What the group is doing right now; null when idle. */

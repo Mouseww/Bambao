@@ -1,128 +1,192 @@
 import clsx from "clsx";
-import { Crown, Pencil, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { Check, Crown, FolderOpen, LoaderCircle, Pencil, Plus, X } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useT } from "../../lib/i18n.ts";
-import { toast, useStore } from "../../lib/store.ts";
-import { Button, Dialog, Field, Input } from "../ui.tsx";
+import { confirmDialog } from "../../lib/dialogs.ts";
+import { call, useStore } from "../../lib/store.ts";
+import { Button, Input } from "../ui.tsx";
 import { BotEditor } from "./BotEditor.tsx";
 import { type Bot, botById, type Group, type GroupAccess, type GroupMode, groupsApi } from "./api.ts";
 import { BotTile } from "./BotTile.tsx";
 import { C } from "./copy.ts";
+import { P } from "./copy-polish.ts";
 import { M } from "./messages.ts";
 
-interface GroupSettingsProps {
+type Patch = Parameters<typeof groupsApi.update>[1];
+type SaveState = "idle" | "saving" | "saved" | "failed";
+
+interface SettingsPageProps {
 	group: Group;
 	bots: Bot[];
 	dir: string;
-	onClose: () => void;
+	/** Called after the group was deleted. */
+	onRemoved?: () => void;
 }
 
-/** Name, topic, members (host first), how they take turns and what they may do. */
-export function GroupSettings({ group, bots, dir, onClose }: GroupSettingsProps) {
+/** The group's settings as a tab: every change is saved as soon as it is made, grouped by how often people need it. */
+export function SettingsPage({ group, bots, dir, onRemoved }: SettingsPageProps) {
 	const t = useT(M);
 	const c = useT(C);
-	const [name, setName] = useState(group.name);
-	const [topic, setTopic] = useState(group.topic);
-	const [members, setMembers] = useState(group.members);
-	const [mode, setMode] = useState<GroupMode>(group.mode);
-	const [access, setAccess] = useState<GroupAccess>(group.access);
-	const [maxHops, setMaxHops] = useState(group.maxHops);
-	const [concurrency, setConcurrency] = useState(group.concurrency ?? 3);
-	const [network, setNetwork] = useState(group.network !== false);
-	const [mcp, setMcp] = useState(group.mcp === true);
-	const [projects, setProjects] = useState(group.projects ?? []);
-	const workspaces = useStore((s) => s.workspaces);
+	const p = useT(P);
+	// Changes shown at once, until the refreshed group arrives from the server.
+	const [local, setLocal] = useState<Patch>({});
+	const [state, setState] = useState<SaveState>("idle");
 	const [editing, setEditing] = useState<Bot | "new" | null>(null);
-	const [busy, setBusy] = useState(false);
+	useEffect(() => setLocal({}), [group]);
+	const g = { ...group, ...local };
 
-	const outside = bots.filter((b) => !members.includes(b.id));
-	const makeHost = (id: string) => setMembers((m) => [id, ...m.filter((x) => x !== id)]);
-
-	const save = async () => {
-		setBusy(true);
-		const r = await groupsApi.update(group.id, { name, topic, members, mode, access, network, mcp, maxHops, concurrency, projects });
-		setBusy(false);
-		if (!r) return toast(t("failedAction"), "error");
-		onClose();
+	const save = async (patch: Patch) => {
+		setLocal((l) => ({ ...l, ...patch }));
+		setState("saving");
+		const r = await groupsApi.update(group.id, patch);
+		setState(r ? "saved" : "failed");
+		if (!r) setLocal({});
 	};
-	if (editing) return <BotEditor bot={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={(b) => editing === "new" && setMembers((m) => [...m, b.id])} />;
+	const remove = async () => {
+		if (!(await confirmDialog(t("removeConfirm", { name: group.name }), { danger: true }))) return;
+		if (await groupsApi.remove(group.id)) onRemoved?.();
+	};
+
+	if (editing) return <BotEditor bot={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={(b) => editing === "new" && void save({ members: [...g.members, b.id] })} />;
 
 	return (
-		<Dialog title={t("settings")} onClose={onClose}>
-			<Field label={t("groupName")}>
-				<Input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
-			</Field>
-			<Field label={t("topic")} hint={t("topicHint")}>
-				<Input value={topic} maxLength={200} onChange={(e) => setTopic(e.target.value)} />
-			</Field>
+		<div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+			<div className="mx-auto max-w-2xl space-y-6">
+				<SaveStatus state={state} />
+				<Section title={p("sBasic")}>
+					<TextRow label={t("groupName")} value={g.name} maxLength={40} onCommit={(name) => name.trim() && void save({ name: name.trim() })} />
+					<TextRow label={t("topic")} hint={t("topicHint")} value={g.topic} maxLength={200} onCommit={(topic) => void save({ topic })} />
+				</Section>
+				<MembersSection group={g} bots={bots} onChange={(members) => void save({ members })} onEdit={setEditing} />
+				<Section title={p("sReply")}>
+					<div className="p-3">
+						<Choice value={g.mode} onChange={(mode: GroupMode) => void save({ mode })} options={[{ value: "host", title: t("modeHost"), hint: t("modeHostHint") }, { value: "all", title: t("modeAll"), hint: t("modeAllHint") }, { value: "mention", title: c("modeMention"), hint: c("modeMentionHint") }]} />
+					</div>
+				</Section>
+				<AccessSection group={g} onSave={(patch) => void save(patch)} />
+				<Section title={p("sAdvanced")}>
+					<NumberRow label={t("maxHops")} hint={t("maxHopsHint")} value={g.maxHops} min={1} max={20} onCommit={(maxHops) => void save({ maxHops })} />
+					<NumberRow label={t("concurrency")} hint={t("concurrencyHint")} value={g.concurrency ?? 3} min={1} max={6} onCommit={(concurrency) => void save({ concurrency })} />
+					<Row label={t("folder")} hint={<span className="font-mono">{dir}</span>}>
+						<Button variant="ghost" onClick={() => void call((cl) => cl.rpc("system.openIn", { app: "files", path: dir }))}>
+							<FolderOpen className="size-3.5" />
+							{p("openFolder")}
+						</Button>
+					</Row>
+				</Section>
+				<Section>
+					<Row label={g.archived ? p("unarchiveGroup") : p("archiveGroup")} hint={p("archiveHint")}>
+						<Button variant="outline" onClick={() => void save({ archived: !g.archived })}>
+							{g.archived ? p("unarchiveGroup") : t("archive")}
+						</Button>
+					</Row>
+					<Row label={<span className="text-rose-400">{p("deleteGroup")}</span>} hint={p("deleteHint")}>
+						<Button variant="danger" onClick={() => void remove()}>
+							{t("remove")}
+						</Button>
+					</Row>
+				</Section>
+			</div>
+		</div>
+	);
+}
 
-			<div className="space-y-1.5">
-				<span className="text-xs font-semibold text-ink-300">{t("members")}</span>
-				{members.length === 0 && <p className="text-sm text-ink-500">{t("noMembers")}</p>}
-				<ul className="space-y-1">
-					{members.map((id, i) => {
-						const b = botById(bots, id);
-						if (!b) return null;
-						return (
-							<li key={id} className="group/row flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-ink-850">
-								<BotTile bot={b} size="lg" />
-								<span className="min-w-0 flex-1">
-									<span className="flex items-center gap-1.5 text-sm text-ink-100">
-										{b.name}
-										{i === 0 && mode === "host" && <span className="rounded bg-ink-800 px-1.5 text-xs text-ink-300">{t("host")}</span>}
-									</span>
-									<span className="block truncate text-xs text-ink-500">{b.intro}</span>
-								</span>
-								{i > 0 && mode === "host" && (
-									<button type="button" title={t("makeHost")} onClick={() => makeHost(id)} className="rounded-md p-1 text-ink-500 opacity-0 group-hover/row:opacity-100 hover:bg-ink-800 hover:text-ink-200 max-md:opacity-100">
-										<Crown className="size-3.5" />
-									</button>
-								)}
-								<button type="button" title={t("editBot")} onClick={() => setEditing(b)} className="rounded-md p-1 text-ink-500 opacity-0 group-hover/row:opacity-100 hover:bg-ink-800 hover:text-ink-200 max-md:opacity-100">
-									<Pencil className="size-3.5" />
-								</button>
-								<button type="button" title={t("removeMember")} onClick={() => setMembers((m) => m.filter((x) => x !== id))} className="rounded-md p-1 text-ink-500 hover:bg-ink-800 hover:text-ink-200">
-									<X className="size-3.5" />
-								</button>
-							</li>
-						);
-					})}
-				</ul>
-				<div className="flex flex-wrap gap-1.5 pt-1">
-					{outside.map((b) => (
-						<button key={b.id} type="button" onClick={() => setMembers((m) => [...m, b.id])} className="inline-flex items-center gap-1 rounded-full border border-ink-700 px-2.5 py-1 text-xs text-ink-300 hover:border-ink-500 hover:text-ink-100" title={b.intro}>
-							<Plus className="size-3" />
-							<BotTile bot={b} size="xs" badge={false} />{b.name}
+function SaveStatus({ state }: { state: SaveState }) {
+	const p = useT(P);
+	if (state === "idle") return null;
+	return (
+		<div className={clsx("flex items-center justify-end gap-1.5 text-xs", state === "failed" ? "text-rose-400" : state === "saved" ? "text-moss-400" : "text-ink-500")}>
+			{state === "saving" ? <LoaderCircle className="size-3.5 animate-spin" /> : state === "saved" ? <Check className="size-3.5" /> : null}
+			{state === "saving" ? p("saving") : state === "saved" ? p("saved") : p("saveFailed")}
+		</div>
+	);
+}
+
+function MembersSection({ group, bots, onChange, onEdit }: { group: Group; bots: Bot[]; onChange: (members: string[]) => void; onEdit: (b: Bot | "new") => void }) {
+	const t = useT(M);
+	const p = useT(P);
+	const members = group.members;
+	const outside = bots.filter((b) => !members.includes(b.id));
+	const iconBtn = "rounded-md p-1 text-ink-500 hover:bg-ink-800 hover:text-ink-200";
+	return (
+		<Section title={p("sMembers")}>
+			{members.length === 0 && <p className="px-4 py-3 text-sm text-ink-500">{t("noMembers")}</p>}
+			{members.map((id, i) => {
+				const b = botById(bots, id);
+				if (!b) return null;
+				return (
+					<div key={id} className="group/row flex items-center gap-3 px-4 py-2.5">
+						<BotTile bot={b} size="lg" badge={false} />
+						<span className="min-w-0 flex-1">
+							<span className="flex items-center gap-1.5 text-sm text-ink-100">
+								{b.name}
+								{i === 0 && group.mode === "host" && <span className="rounded bg-ink-800 px-1.5 text-xs text-ink-300">{t("host")}</span>}
+							</span>
+							<span className="block truncate text-xs text-ink-500">{b.intro}</span>
+						</span>
+						{i > 0 && group.mode === "host" && (
+							<button type="button" title={t("makeHost")} aria-label={t("makeHost")} onClick={() => onChange([id, ...members.filter((x) => x !== id)])} className={clsx(iconBtn, "opacity-0 group-hover/row:opacity-100 max-md:opacity-100")}>
+								<Crown className="size-3.5" />
+							</button>
+						)}
+						<button type="button" title={t("editBot")} aria-label={t("editBot")} onClick={() => onEdit(b)} className={clsx(iconBtn, "opacity-0 group-hover/row:opacity-100 max-md:opacity-100")}>
+							<Pencil className="size-3.5" />
 						</button>
-					))}
-					<button type="button" onClick={() => setEditing("new")} className="inline-flex items-center gap-1 rounded-full border border-dashed border-ink-700 px-2.5 py-1 text-xs text-ink-400 hover:border-ink-500 hover:text-ink-100">
+						<button type="button" title={t("removeMember")} aria-label={t("removeMember")} onClick={() => onChange(members.filter((x) => x !== id))} className={iconBtn}>
+							<X className="size-3.5" />
+						</button>
+					</div>
+				);
+			})}
+			<div className="flex flex-wrap gap-1.5 px-4 py-3">
+				{outside.map((b) => (
+					<button key={b.id} type="button" onClick={() => onChange([...members, b.id])} className="inline-flex items-center gap-1 rounded-full border border-ink-700 px-2.5 py-1 text-xs text-ink-300 hover:border-ink-500 hover:text-ink-100" title={b.intro}>
 						<Plus className="size-3" />
-						{t("newBot")}
+						<BotTile bot={b} size="xs" badge={false} />
+						{b.name}
 					</button>
-				</div>
+				))}
+				<button type="button" onClick={() => onEdit("new")} className="inline-flex items-center gap-1 rounded-full border border-dashed border-ink-700 px-2.5 py-1 text-xs text-ink-400 hover:border-ink-500 hover:text-ink-100">
+					<Plus className="size-3" />
+					{t("newBot")}
+				</button>
 			</div>
+		</Section>
+	);
+}
 
-			<Choice label={t("mode")} value={mode} onChange={setMode} options={[{ value: "host", title: t("modeHost"), hint: t("modeHostHint") }, { value: "all", title: t("modeAll"), hint: t("modeAllHint") }, { value: "mention", title: c("modeMention"), hint: c("modeMentionHint") }]} />
-			<Choice
-				label={t("access")}
-				value={access}
-				onChange={setAccess}
-				options={[
-					{ value: "readonly", title: t("accessReadonly"), hint: t("accessReadonlyHint") },
-					{ value: "edits", title: t("accessEdits"), hint: t("accessEditsHint") },
-					{ value: "full", title: t("accessFull"), hint: t("accessFullHint") },
-				]}
-			/>
-			<div className="space-y-1.5">
-				<Toggle label={t("network")} hint={t("networkHint")} value={network} onChange={setNetwork} />
-				<Toggle label={t("mcp")} hint={t("mcpHint")} value={mcp} onChange={setMcp} />
+function AccessSection({ group, onSave }: { group: Group; onSave: (patch: Patch) => void }) {
+	const t = useT(M);
+	const p = useT(P);
+	const workspaces = useStore((s) => s.workspaces);
+	const projects = group.projects ?? [];
+	return (
+		<Section title={p("sAccess")} id="group-access">
+			<div className="p-3">
+				<Choice
+					value={group.access}
+					onChange={(access: GroupAccess) => onSave({ access })}
+					options={[
+						{ value: "readonly", title: t("accessReadonly"), hint: t("accessReadonlyHint") },
+						{ value: "edits", title: t("accessEdits"), hint: t("accessEditsHint") },
+						{ value: "full", title: t("accessFull"), hint: t("accessFullHint") },
+					]}
+				/>
 			</div>
-			<Field label={t("projects")} hint={t("projectsHint")}>
+			<Row label={t("network")} hint={t("networkHint")}>
+				<Switch value={group.network !== false} onChange={(network) => onSave({ network })} label={t("network")} />
+			</Row>
+			<Row label={t("mcp")} hint={t("mcpHint")}>
+				<Switch value={group.mcp === true} onChange={(mcp) => onSave({ mcp })} label={t("mcp")} />
+			</Row>
+			<div className="px-4 py-3">
+				<div className="text-sm text-ink-100">{t("projects")}</div>
+				<div className="mb-2 text-xs text-ink-500">{t("projectsHint")}</div>
 				{workspaces.length ? (
-					<div className="max-h-40 space-y-1 overflow-y-auto rounded-lg bg-ink-950 p-2">
+					<div className="max-h-40 space-y-1 overflow-y-auto">
 						{workspaces.map((w) => (
 							<label key={w.id} className="flex cursor-pointer items-center gap-2 text-sm text-ink-200" title={w.path}>
-								<input type="checkbox" checked={projects.includes(w.id)} onChange={(e) => setProjects((p) => (e.target.checked ? [...p, w.id] : p.filter((x) => x !== w.id)))} />
+								<input type="checkbox" checked={projects.includes(w.id)} onChange={(e) => onSave({ projects: e.target.checked ? [...projects, w.id] : projects.filter((x) => x !== w.id) })} />
 								<span className="truncate">{w.name}</span>
 							</label>
 						))}
@@ -130,67 +194,93 @@ export function GroupSettings({ group, bots, dir, onClose }: GroupSettingsProps)
 				) : (
 					<p className="text-xs text-ink-500">{t("projectsNone")}</p>
 				)}
-			</Field>
-			<Field label={t("maxHops")} hint={t("maxHopsHint")}>
-				<Input type="number" min={1} max={20} value={maxHops} onChange={(e) => setMaxHops(Number(e.target.value) || 1)} className="w-24" />
-			</Field>
-			<Field label={t("concurrency")} hint={t("concurrencyHint")}>
-				<Input type="number" min={1} max={6} value={concurrency} onChange={(e) => setConcurrency(Math.min(6, Math.max(1, Number(e.target.value) || 1)))} className="w-24" />
-			</Field>
-			<Field label={t("folder")}>
-				<code className="block truncate rounded-lg bg-ink-950 px-3 py-2 font-mono text-xs text-ink-400" title={dir}>
-					{dir}
-				</code>
-			</Field>
-
-			<div className="flex flex-wrap items-center gap-2 pt-1">
-				<span className="flex-1" />
-				<Button onClick={onClose}>{t("cancel")}</Button>
-				<Button variant="primary" disabled={busy || !name.trim()} onClick={() => void save()}>
-					{t("save")}
-				</Button>
 			</div>
-		</Dialog>
+		</Section>
+	);
+}
+
+function Section({ title, id, children }: { title?: string; id?: string; children: ReactNode }) {
+	return (
+		<section id={id} className="scroll-mt-4">
+			{title && <h3 className="mb-2 text-sm font-semibold text-ink-100">{title}</h3>}
+			<div className="divide-y divide-[rgb(var(--hair)/0.06)] overflow-hidden rounded-xl border border-[rgb(var(--hair)/0.1)]">{children}</div>
+		</section>
+	);
+}
+
+function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
+	return (
+		<div className="flex items-center gap-3 px-4 py-3">
+			<div className="min-w-0 flex-1">
+				<div className="text-sm text-ink-100">{label}</div>
+				{hint && <div className="truncate text-xs text-ink-500">{hint}</div>}
+			</div>
+			{children}
+		</div>
+	);
+}
+
+/** A text field that saves when it loses focus or Enter is pressed, not on every key. */
+function TextRow({ label, hint, value, maxLength, onCommit }: { label: string; hint?: string; value: string; maxLength: number; onCommit: (v: string) => void }) {
+	const [draft, setDraft] = useState(value);
+	useEffect(() => setDraft(value), [value]);
+	const commit = () => draft !== value && onCommit(draft);
+	return (
+		<Row label={label} hint={hint}>
+			<div className="w-72 shrink-0 max-sm:w-40">
+				<Input value={draft} maxLength={maxLength} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+			</div>
+		</Row>
+	);
+}
+
+function NumberRow({ label, hint, value, min, max, onCommit }: { label: string; hint: string; value: number; min: number; max: number; onCommit: (v: number) => void }) {
+	const [draft, setDraft] = useState(String(value));
+	useEffect(() => setDraft(String(value)), [value]);
+	const commit = () => {
+		const n = Math.min(max, Math.max(min, Math.round(Number(draft)) || min));
+		setDraft(String(n));
+		if (n !== value) onCommit(n);
+	};
+	return (
+		<Row label={label} hint={hint}>
+			<div className="w-20 shrink-0">
+				<Input type="number" min={min} max={max} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+			</div>
+		</Row>
+	);
+}
+
+function Switch({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+	return (
+		<button type="button" role="switch" aria-checked={value} aria-label={label} onClick={() => onChange(!value)} className={clsx("relative h-[18px] w-8 shrink-0 rounded-full transition-colors", value ? "bg-moss-400" : "bg-ink-700")}>
+			<span className={clsx("absolute top-0.5 size-3.5 rounded-full bg-white shadow transition-[left]", value ? "left-4" : "left-0.5")} />
+		</button>
 	);
 }
 
 interface ChoiceProps<T extends string> {
-	label: string;
 	value: T;
 	onChange: (v: T) => void;
 	options: { value: T; title: string; hint: string }[];
 }
 
 /** Two or three side-by-side options with a line of explanation each. */
-function Choice<T extends string>({ label, value, onChange, options }: ChoiceProps<T>) {
+function Choice<T extends string>({ value, onChange, options }: ChoiceProps<T>) {
 	return (
-		<div className="space-y-1.5">
-			<span className="text-xs font-semibold text-ink-300">{label}</span>
-			<div className="grid grid-cols-3 gap-2">
-				{options.map((o) => (
-					<button
-						key={o.value}
-						type="button"
-						onClick={() => onChange(o.value)}
-						className={clsx("rounded-xl border px-3 py-2 text-left transition-colors", value === o.value ? "border-ink-400 bg-ink-850" : "border-ink-700 hover:border-ink-500")}
-					>
-						<span className="block text-sm text-ink-100">{o.title}</span>
-						<span className="block text-xs text-ink-500">{o.hint}</span>
-					</button>
-				))}
-			</div>
+		<div className="grid grid-cols-3 gap-2 max-sm:grid-cols-1">
+			{options.map((o) => (
+				<button
+					key={o.value}
+					type="button"
+					aria-pressed={value === o.value}
+					onClick={() => value !== o.value && onChange(o.value)}
+					className={clsx("rounded-xl border px-3 py-2 text-left transition-colors", value === o.value ? "border-ink-400 bg-ink-850" : "border-ink-700 hover:border-ink-500")}
+				>
+					<span className="block text-sm text-ink-100">{o.title}</span>
+					<span className="block text-xs text-ink-500">{o.hint}</span>
+				</button>
+			))}
 		</div>
-	);
-}
-
-function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
-	return (
-		<label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-ink-700 px-3 py-2 hover:border-ink-500">
-			<input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} className="mt-1" />
-			<span>
-				<span className="block text-sm text-ink-100">{label}</span>
-				<span className="block text-xs text-ink-500">{hint}</span>
-			</span>
-		</label>
 	);
 }
