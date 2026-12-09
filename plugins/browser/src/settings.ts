@@ -20,6 +20,8 @@ export interface BrowserSettings {
 	lang: string;
 	/** Let the agent run JavaScript in pages (browser_eval). */
 	allowEval: boolean;
+	/** Let the agent read pages over plain HTTP (browser_fetch), no browser needed. */
+	allowFetch: boolean;
 	/** On a phone-sized screen show pages as a phone would. */
 	mobile: boolean;
 }
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
 	downloadDir: "",
 	lang: defaultLang(),
 	allowEval: true,
+	allowFetch: true,
 	mobile: true,
 };
 
@@ -69,6 +72,7 @@ export function sanitizeSettings(raw: unknown): Partial<BrowserSettings> {
 		downloadDir: str(r.downloadDir),
 		lang: lang === undefined ? undefined : /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang) ? lang : undefined,
 		allowEval: bool(r.allowEval),
+		allowFetch: bool(r.allowFetch),
 		mobile: bool(r.mobile),
 	};
 	for (const k of Object.keys(out) as (keyof BrowserSettings)[]) if (out[k] === undefined) delete out[k];

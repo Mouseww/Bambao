@@ -38,7 +38,7 @@ export default definePlugin({
 			watchers: () => ctx.stream.watchers(TOPIC),
 			log: (m) => ctx.log.info(m),
 		});
-		const agent = new BrowserAgent(browser, () => settings().allowEval);
+		const agent = new BrowserAgent(browser, () => settings().allowEval, join(ctx.dataDir, "shots"));
 
 		let lastWatchers = 0;
 		ctx.stream.onWatch((topic, count) => {
@@ -56,7 +56,11 @@ export default definePlugin({
 			await rm(uploads, { recursive: true, force: true }).catch(() => {});
 		});
 
-		for (const tool of browserTools(browser, agent)) ctx.tools.register(tool);
+		for (const tool of browserTools(browser, agent, async () => {
+			await ready;
+			const { allowFetch, lang } = settings();
+			return { allowFetch, lang };
+		})) ctx.tools.register(tool);
 
 		// ---------- RPC for the app's browser view ----------
 

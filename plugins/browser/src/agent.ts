@@ -1,11 +1,14 @@
 // What the browser tools do: read the page as an accessibility tree, act on elements by ref, report what changed.
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { diff, treeSignature } from "@bambao/plugin-computer-use/engine/diff.ts";
 import { indexTree, type PNode, prune } from "@bambao/plugin-computer-use/engine/prune.ts";
 import { render } from "@bambao/plugin-computer-use/engine/render.ts";
 import { type BrowserCore, UserFacingError } from "./browser.ts";
 import { comboEvents, parseCombo } from "./keys.ts";
+import { CLEAR_MARKS, type MarkInput, type PlacedMark, markColor, paintScript, parseMarks } from "./marks.ts";
 import { backendIdOf, readTree } from "./snapshot.ts";
 import type { Tab } from "./tab.ts";
 
@@ -28,6 +31,8 @@ export const BROWSER_OPS = [
 	"dismiss",
 ] as const;
 export type BrowserOp = (typeof BROWSER_OPS)[number];
+/** Screenshots kept on disk for showing to the user. */
+const KEEP_SHOTS = 40;
 
 export interface Action {
 	ref: string;
@@ -62,8 +67,11 @@ export class BrowserAgent {
 	/** Per chat: the tab it works in and the last tree it saw there. */
 	private readonly sessions = new Map<string, { tab?: string; last?: Remembered }>();
 
-	constructor(browser: BrowserCore, allowEval: () => boolean) {
+	private readonly shotsDir: string;
+
+	constructor(browser: BrowserCore, allowEval: () => boolean, shotsDir: string) {
 		this.browser = browser;
+		this.shotsDir = shotsDir;
 		this.settingsAllowEval = allowEval;
 	}
 
@@ -516,7 +524,60 @@ export class BrowserAgent {
 		return out.join("\n");
 	}
 
-	async screenshot(sid: string, p: { tab?: string; fullPage?: boolean; ref?: string }): Promise<{ text: string; data: string }> {
+	/** Page-space boxes of refs, for marks that name an element instead of coordinates. */
+	private async placeMarks(tab: Tab, marks: MarkInput[], origin: { x: number; y: number }): Promise<PlacedMark[]> {
+		const m = await tab.send<{ cssVisualViewport: { pageX: number; pageY: number } }>("Page.getLayoutMetrics");
+		const placed: PlacedMark[] = [];
+		for (const mark of marks) {
+			const base = { type: mark.type, text: mark.text ?? "", color: markColor(mark.color) };
+			if (mark.ref) {
+				const { id } = await this.objectFor(tab, mark.ref);
+				const box = await tab.send<{ model: { border: number[] } }>("DOM.getBoxModel", { backendNodeId: id }).catch(() => undefined);
+				if (!box) throw new UserFacingError(`${mark.ref} 没有可见的区域，无法标记`);
+				const xs = box.model.border.filter((_, i) => i % 2 === 0);
+				const ys = box.model.border.filter((_, i) => i % 2 === 1);
+				const x = Math.min(...xs) + m.cssVisualViewport.pageX;
+				const y = Math.min(...ys) + m.cssVisualViewport.pageY;
+				const width = Math.max(...xs) - Math.min(...xs);
+				const height = Math.max(...ys) - Math.min(...ys);
+				// An arrow aimed at an element points at its top-left corner, coming from outside.
+				placed.push({ ...base, x, y, width, height, fromX: mark.fromX === undefined ? x - 80 : origin.x + mark.fromX, fromY: mark.fromY === undefined ? y - 60 : origin.y + mark.fromY });
+				continue;
+			}
+			const x = origin.x + (mark.x ?? 0);
+			const y = origin.y + (mark.y ?? 0);
+			placed.push({
+				...base,
+				x,
+				y,
+				width: mark.width ?? 0,
+				height: mark.height ?? 0,
+				fromX: mark.fromX === undefined ? x - 80 : origin.x + mark.fromX,
+				fromY: mark.fromY === undefined ? y - 60 : origin.y + mark.fromY,
+			});
+		}
+		return placed;
+	}
+
+	private async saveShot(base64: string): Promise<string> {
+		await mkdir(this.shotsDir, { recursive: true });
+		const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+		const path = join(this.shotsDir, `shot-${stamp}-${randomBytes(2).toString("hex")}.png`);
+		await writeFile(path, Buffer.from(base64, "base64"));
+		// Old shots are not needed for long: keep the newest few.
+		const names = (await readdir(this.shotsDir)).filter((n) => n.startsWith("shot-")).sort();
+		for (const n of names.slice(0, Math.max(0, names.length - KEEP_SHOTS))) await rm(join(this.shotsDir, n), { force: true }).catch(() => {});
+		return path;
+	}
+
+	async screenshot(sid: string, p: { tab?: string; fullPage?: boolean; ref?: string; show?: boolean; marks?: unknown }): Promise<{ text: string; data: string; mimeType: string; path?: string }> {
+		let marks: MarkInput[];
+		try {
+			marks = parseMarks(p.marks);
+		} catch (e) {
+			throw new UserFacingError((e as Error).message);
+		}
+		const keep = p.show === true || marks.length > 0;
 		const tab = await this.tabFor(sid, p.tab);
 		this.browser.setAgentTab(tab, "screenshot");
 		const m = await tab.send<{ cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }; cssContentSize: { width: number; height: number } }>("Page.getLayoutMetrics");
@@ -536,12 +597,24 @@ export class BrowserAgent {
 		}
 		const dpr = this.browser.headless ? this.browser.viewport().dpr : 1;
 		const scale = Math.min(1, 1280 / Math.max(1, clipRect.width * dpr));
-		const shot = await tab.send<{ data: string }>(
-			"Page.captureScreenshot",
-			{ format: "jpeg", quality: 80, clip: { ...clipRect, scale }, captureBeyondViewport: !!p.fullPage || !!p.ref },
-			30_000,
-		);
-		return { text: `${this.header(tab)}\n截图 ${Math.round(clipRect.width)}×${Math.round(clipRect.height)}${p.fullPage ? "（整页）" : p.ref ? `（${p.ref}）` : "（可视区域）"}`, data: shot.data };
+		// Shown pictures are PNG: sharp text and QR codes survive, JPEG blurs the modules a phone camera needs.
+		const format = keep ? { format: "png" } : { format: "jpeg", quality: 80 };
+		let painted = false;
+		let shot: { data: string };
+		try {
+			if (marks.length) {
+				const placed = await this.placeMarks(tab, marks, { x: clipRect.x, y: clipRect.y });
+				await tab.send("Runtime.evaluate", { expression: paintScript(placed), returnByValue: true }, 10_000);
+				painted = true;
+			}
+			shot = await tab.send<{ data: string }>("Page.captureScreenshot", { ...format, clip: { ...clipRect, scale }, captureBeyondViewport: !!p.fullPage || !!p.ref }, 30_000);
+		} finally {
+			if (painted) await tab.send("Runtime.evaluate", { expression: CLEAR_MARKS }, 5_000).catch(() => {});
+		}
+		const what = `截图 ${Math.round(clipRect.width)}×${Math.round(clipRect.height)}${p.fullPage ? "（整页）" : p.ref ? `（${p.ref}）` : "（可视区域）"}${marks.length ? `，已画 ${marks.length} 个标记` : ""}`;
+		if (!keep) return { text: `${this.header(tab)}\n${what}`, data: shot.data, mimeType: "image/jpeg" };
+		const path = await this.saveShot(shot.data);
+		return { text: `${this.header(tab)}\n${what}\n已保存：${path}\n要让用户看到这张图，在回复里写 ![说明](${encodeURI(path.replace(/\\/g, "/"))})（路径已转义，原样照抄）。`, data: shot.data, mimeType: "image/png", path };
 	}
 
 	async wait(sid: string, p: { text?: string; gone?: boolean; url?: string; timeoutMs?: number; tab?: string }, signal: AbortSignal): Promise<string> {

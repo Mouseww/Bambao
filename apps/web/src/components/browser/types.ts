@@ -113,5 +113,6 @@ export interface BrowserSettings {
 	downloadDir: string;
 	lang: string;
 	allowEval: boolean;
+	allowFetch: boolean;
 	mobile: boolean;
 }

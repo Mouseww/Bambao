@@ -119,7 +119,7 @@ src/
 ### 4.5 安全
 
 - 禁止打开 `chrome:`、`edge:`、`devtools:`、`chrome-extension:`、`javascript:` 等地址；地址栏里输入这些会变成搜索。
-- Agent 工具受权限模式约束：`browser_snapshot`、`browser_screenshot`、`browser_wait` 是只读的；导航、操作、按键、脚本在默认模式下需要确认。`browser_eval` 可在设置里关掉。
+- Agent 工具受权限模式约束：`browser_fetch`、`browser_snapshot`、`browser_screenshot`、`browser_wait` 是只读的；导航、操作、按键、脚本在默认模式下需要确认。`browser_eval` 可在设置里关掉。
 - 密码框的值不会进入快照（`password` 状态 + 掩码），快照文本还经过 computer-use 的密钥/验证码脱敏。
 - 页面内容一律视为数据（工具提示词里明确告诉模型）。
 - 去掉 headless 的自动化痕迹：不加 `--enable-automation`、`--disable-blink-features=AutomationControlled`、UA 里的 `HeadlessChrome` 改回 `Chrome`；不伪造指纹。
@@ -133,9 +133,10 @@ src/
 | `browser_snapshot` | 无障碍树：`[e123] role "name" = "value" states`；`scope` 展开子树、`query` 过滤；`mode=text` 读正文（`offset` 翻页） |
 | `browser_act` | 按 ref 执行一串操作，返回**变化**（与上次快照的 diff）而不是整页 |
 | `browser_keys` | 组合键（`ctrl+a`、`shift+arrowdown`）和任意文字 |
-| `browser_screenshot` | 可视区域、整页或单个元素的截图 |
+| `browser_screenshot` | 可视区域、整页或单个元素的截图；`show=true` 存成 PNG 并返回路径，Agent 在回复里写 `![说明](路径)`，界面直接显示（点击放大）；`marks` 在图上画框、箭头、文字、编号点（用于「请扫这个码」「点这里」），标记在页面内绘制后立即移除，不污染页面 |
 | `browser_wait` | 等文字出现/消失、URL 变化或加载完成 |
 | `browser_eval` | 在页面里执行 JS 表达式，返回 JSON |
+| `browser_fetch` | 纯 HTTP GET 读网页正文 / 链接 / JSON，不需要浏览器组件，不执行 JS |
 
 `browser_act` 的操作：`click`、`double_click`、`right_click`、`hover`、`focus`、`set_value`、`type`、`clear`、`toggle`、`select`、`expand`、`collapse`、`scroll`、`upload`、`accept`/`dismiss`（ref=dialog）。
 
@@ -179,6 +180,7 @@ src/
 | `downloadDir` | `""` | 留空为插件数据目录下的 `downloads` |
 | `lang` | 系统语言 | `Accept-Language` 与浏览器界面语言 |
 | `allowEval` | true | 是否允许 `browser_eval` |
+| `allowFetch` | true | 是否允许 `browser_fetch` |
 
 ## 8. 手机
 

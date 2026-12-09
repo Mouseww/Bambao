@@ -9,6 +9,7 @@ import { checkUrl, toUrl } from "../src/browser.ts";
 import { launchArgs } from "../src/chrome.ts";
 import { extractZip } from "../src/install.ts";
 import { comboEvents, MOD, parseCombo } from "../src/keys.ts";
+import { markColor, paintScript, parseMarks } from "../src/marks.ts";
 import { sanitizeSettings } from "../src/settings.ts";
 import { type AXNode, backendIdOf, toCUTree } from "../src/snapshot.ts";
 
@@ -230,5 +231,33 @@ describe("phone support", () => {
 		expect(args).not.toContain("--remote-debugging-pipe");
 		expect(args).not.toContain("--headless=new");
 		expect(args).toEqual(expect.arrayContaining(["--no-sandbox", "--no-zygote", "--disable-gpu", "--disable-dev-shm-usage"]));
+	});
+});
+
+describe("screenshot marks", () => {
+	it("accepts well-formed marks and rejects ones the model can fix", () => {
+		expect(parseMarks(undefined)).toEqual([]);
+		expect(parseMarks([{ type: "box", ref: "e5", text: "x" }, { type: "arrow", x: 1, y: 2 }, { type: "point", x: 1, y: 2, text: "1" }, { type: "text", x: 0, y: 0, text: "hi" }])).toHaveLength(4);
+		expect(() => parseMarks("nope")).toThrow("数组");
+		expect(() => parseMarks([{ type: "star", x: 1, y: 1 }])).toThrow("type");
+		expect(() => parseMarks([{ type: "box", x: 1, y: 1 }])).toThrow("width");
+		expect(() => parseMarks([{ type: "text", x: 1, y: 1 }])).toThrow("text");
+		expect(() => parseMarks([{ type: "point" }])).toThrow("x 和 y");
+		expect(() => parseMarks(Array.from({ length: 21 }, () => ({ type: "point", x: 1, y: 1 })))).toThrow("最多");
+	});
+
+	it("only lets known colours through", () => {
+		expect(markColor("green")).toBe("#16a34a");
+		expect(markColor("#ABCDEF")).toBe("#abcdef");
+		expect(markColor("red;background:url(x)")).toBe("#e5262b");
+		expect(markColor(5)).toBe("#e5262b");
+	});
+
+	it("passes label text as data, so a page-breaking label cannot inject code", () => {
+		const evil = '</script>");alert(1);//';
+		const script = paintScript([{ type: "text", x: 1, y: 2, width: 0, height: 0, fromX: 0, fromY: 0, text: evil, color: "#e5262b" }]);
+		expect(script).not.toContain("</script>");
+		expect(() => new Function(`return ${script}`)).not.toThrow();
+		expect(script).toContain("\\u003c/script>");
 	});
 });

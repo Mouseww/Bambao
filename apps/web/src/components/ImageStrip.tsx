@@ -33,6 +33,20 @@ function Lightbox({ image, onClose }: { image: ImageContent; onClose: () => void
 	);
 }
 
+/** One picture inside running text (a Markdown image): inline-safe markup, click to enlarge. */
+export function ImageThumb({ image }: { image: ImageContent }) {
+	const t = useT(M);
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<button type="button" onClick={() => setOpen(true)} title={t("enlarge")} className="my-1 block max-w-full overflow-hidden rounded-xl border border-ink-700 bg-ink-950 transition-colors hover:border-ink-500">
+				<img src={imageSrc(image)} alt={t("image")} loading="lazy" className="max-h-96 max-w-full object-contain" />
+			</button>
+			{open && <Lightbox image={image} onClose={() => setOpen(false)} />}
+		</>
+	);
+}
+
 /** Thumbnails of images in a message or tool result; clicking one opens it full size. */
 export function ImageStrip({ images, align = "start" }: { images: ImageContent[]; align?: "start" | "end" }) {
 	const t = useT(M);

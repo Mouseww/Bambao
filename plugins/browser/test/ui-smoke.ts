@@ -37,7 +37,7 @@ const viewer = new BrowserCore({
 	watchers: () => 0,
 	log: () => {},
 });
-const agent = new BrowserAgent(viewer, () => true);
+const agent = new BrowserAgent(viewer, () => true, join(tmpdir(), "pm-shots-smoke"));
 const signal = new AbortController().signal;
 await viewer.ensure();
 await viewer.setViewport(process.env.MOBILE ? { width: 400, height: 860, dpr: 2, mobile: true } : { width: 1500, height: 900, dpr: 1 });

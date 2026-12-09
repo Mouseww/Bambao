@@ -22,11 +22,11 @@ async function load() {
 }
 
 describe("browser plugin", () => {
-	it("registers eight runtime-neutral tools and nothing PI-only", async () => {
+	it("registers nine runtime-neutral tools and nothing PI-only", async () => {
 		const { host } = await load();
 		expect(host.list()[0]).toMatchObject({ name: "browser", status: "loaded", toggleable: true });
-		expect(host.tools.map((t) => t.tool.name)).toEqual(["browser_navigate", "browser_tabs", "browser_snapshot", "browser_act", "browser_keys", "browser_screenshot", "browser_wait", "browser_eval"]);
-		expect(host.tools.filter((t) => t.tool.annotations?.readOnlyHint).map((t) => t.tool.name)).toEqual(["browser_snapshot", "browser_screenshot", "browser_wait"]);
+		expect(host.tools.map((t) => t.tool.name)).toEqual(["browser_fetch", "browser_navigate", "browser_tabs", "browser_snapshot", "browser_act", "browser_keys", "browser_screenshot", "browser_wait", "browser_eval"]);
+		expect(host.tools.filter((t) => t.tool.annotations?.readOnlyHint).map((t) => t.tool.name)).toEqual(["browser_fetch", "browser_snapshot", "browser_screenshot", "browser_wait"]);
 		expect(await host.compatibility()).toEqual([]);
 		// Guidelines ride on the first tool only, so they appear once.
 		expect(host.tools.filter((t) => t.tool.promptGuidelines?.length)).toHaveLength(1);

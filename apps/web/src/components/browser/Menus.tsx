@@ -33,6 +33,7 @@ const M = defineMessages({
 		minutes: "{n} 分钟",
 		restore: "启动时恢复上次的标签页",
 		eval: "允许 Agent 在网页里执行脚本（browser_eval）",
+		fetch: "允许 Agent 不开浏览器、直接用 HTTP 读取网页（browser_fetch）",
 		mobile: "手机屏幕上按手机版网页显示",
 		uninstall: "卸载浏览器组件",
 		uninstallConfirm: "卸载后浏览器会关闭，需要时可以重新安装。登录状态保留在浏览数据里，不受影响。继续吗？",
@@ -72,6 +73,7 @@ const M = defineMessages({
 		minutes: "{n} minutes",
 		restore: "Reopen last tabs on start",
 		eval: "Let the agent run scripts in pages (browser_eval)",
+		fetch: "Let the agent read pages over plain HTTP without the browser (browser_fetch)",
 		mobile: "Show pages as on a phone when the screen is small",
 		uninstall: "Uninstall the browser component",
 		uninstallConfirm: "The browser will close; you can install it again later. Logins stay in the browsing data. Continue?",
@@ -206,6 +208,7 @@ export function SettingsPopover({ settings, state, onSave, onClose }: { settings
 				<Toggle checked={settings.restoreTabs} onChange={(v) => void onSave({ restoreTabs: v })} label={t("restore")} />
 				<Toggle checked={settings.mobile} onChange={(v) => void onSave({ mobile: v })} label={t("mobile")} />
 				<Toggle checked={settings.allowEval} onChange={(v) => void onSave({ allowEval: v })} label={t("eval")} />
+				<Toggle checked={settings.allowFetch} onChange={(v) => void onSave({ allowFetch: v })} label={t("fetch")} />
 				<div className="flex flex-wrap gap-2 border-t hairline pt-3">
 					{state.guest && state.nativeInstall && !state.missing && (
 						<Button

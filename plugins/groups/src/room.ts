@@ -8,7 +8,7 @@ import { cleanReply, extendQueue, extractSummary, eagerMembers, groupSection, ha
 const DRAFT_THROTTLE_MS = 150;
 
 /** Tool names the "network" switch opens up under a read-only group (canonical names, as the permission gate sees them). */
-export const NETWORK_TOOLS = ["web_search", "web_fetch", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_wait", "browser_tabs"];
+export const NETWORK_TOOLS = ["web_search", "web_fetch", "browser_fetch", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_wait", "browser_tabs"];
 
 /** Tools a group lets its bots use beyond its access level. */
 export const PROJECT_TOOLS = ["project_list", "project_read", "project_task"];

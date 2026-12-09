@@ -25,7 +25,7 @@ URL.revokeObjectURL = () => undefined;
 
 // The store reads browser globals while loading, so these are imported after they exist.
 const { useStore } = await import("../src/lib/store.ts");
-const { baseName, downloadFile, fileExists, fileLinkPath, looksLikeFilePath, MEMORY_LIMIT } = await import("../src/lib/download.ts");
+const { baseName, downloadFile, fileExists, fileLinkPath, loadPicture, looksLikeFilePath, MEMORY_LIMIT } = await import("../src/lib/download.ts");
 
 const bytes = Uint8Array.from({ length: 10_000 }, (_, i) => i % 251);
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
@@ -146,5 +146,32 @@ describe("fileLinkPath", () => {
 		for (const href of ["https://example.com/a.pdf", "http://x/y.pptx", "#section", "mailto:a@b.c", "javascript:alert(1).js", "/docs/guide", undefined, ""]) {
 			expect(fileLinkPath(href)).toBeNull();
 		}
+	});
+});
+
+describe("embedded pictures", () => {
+	it("reads a picture file once and only for picture types", async () => {
+		let calls = 0;
+		const client = { subscribe: () => undefined, unsubscribe: () => undefined, rpc: async () => (calls++, { data: "QUJD", size: 3, eof: true }) };
+		useStore.setState({ client: client as never });
+		expect(await loadPicture("s1", "/data/shots/a.PNG")).toEqual({ type: "image", data: "QUJD", mimeType: "image/png" });
+		expect(await loadPicture("s1", "/data/shots/a.PNG")).toBeDefined();
+		expect(calls).toBe(1);
+		expect(await loadPicture("s1", "/data/report.pdf")).toBeUndefined();
+		expect(calls).toBe(1);
+	});
+
+	it("gives up on a picture that does not fit in one read, and on a failed read, without remembering the failure", async () => {
+		let n = 0;
+		const client = { subscribe: () => undefined, unsubscribe: () => undefined, rpc: async () => (n++ === 0 ? { data: "QQ==", size: 9e9, eof: false } : { data: "QUJD", size: 3, eof: true }) };
+		useStore.setState({ client: client as never });
+		expect(await loadPicture("s2", "big.png")).toBeUndefined();
+		expect(await loadPicture("s2", "big.png")).toMatchObject({ mimeType: "image/png" });
+	});
+});
+
+describe("picture links", () => {
+	it("round trips the escaped path the screenshot tool hands out, spaces and non-ASCII included", () => {
+		for (const p of ["C:/Users/Jo Smith/.bambao/shots/shot-1.png", "/home/小明/shots/a b.png"]) expect(fileLinkPath(encodeURI(p))).toBe(p);
 	});
 });

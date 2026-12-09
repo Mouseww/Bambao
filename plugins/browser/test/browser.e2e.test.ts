@@ -1,4 +1,5 @@
 // Drives a real Chromium-family browser. Skipped where none is installed.
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +42,7 @@ describe.skipIf(!haveBrowser)("built-in browser (real Chromium)", () => {
 			watchers: () => watchers,
 			log: () => {},
 		});
-		agent = new BrowserAgent(core, () => true);
+		agent = new BrowserAgent(core, () => true, join(dataDir, "shots"));
 	});
 
 	afterAll(async () => {
@@ -137,6 +138,23 @@ describe.skipIf(!haveBrowser)("built-in browser (real Chromium)", () => {
 		expect(await run(() => agent.evaluate("s1", { expression: "document.getElementById('name').value" }))).toBe("ab");
 		const shot = await run(() => agent.screenshot("s1", {}));
 		expect(Buffer.from(shot.data, "base64").subarray(0, 2).toString("hex")).toBe("ffd8");
+	});
+
+	it("saves a shown screenshot as PNG, draws marks, and leaves the page clean", async () => {
+		await run((s) => agent.navigate("s1", { url: `${site.url}/form` }, s));
+		const snap = await run(() => agent.snapshot("s1", {}));
+		const plain = await run(() => agent.screenshot("s1", { show: true }));
+		expect(plain.mimeType).toBe("image/png");
+		expect(Buffer.from(plain.data, "base64").subarray(1, 4).toString()).toBe("PNG");
+		expect(plain.path && existsSync(plain.path)).toBe(true);
+		expect(plain.text).toContain("![说明](");
+		const marked = await run(() =>
+			agent.screenshot("s1", { marks: [{ type: "box", ref: refOf(snap, "textbox", "Name"), text: "填这里" }, { type: "arrow", x: 300, y: 200, text: "看这里" }, { type: "point", x: 40, y: 40, text: "1" }] }),
+		);
+		expect(marked.text).toContain("已画 3 个标记");
+		expect(marked.data).not.toBe(plain.data);
+		expect(await run(() => agent.evaluate("s1", { expression: "document.getElementById('__bambao_marks')" }))).toBe("null");
+		await expect(run(() => agent.screenshot("s1", { marks: [{ type: "box", x: 1, y: 1 }] }))).rejects.toThrow("width");
 	});
 
 	it("streams frames to watchers and takes user input", async () => {

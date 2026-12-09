@@ -91,13 +91,13 @@ const POSTER = `# 做海报 / 封面 / 图文
 
 const RESEARCH = `# 上网查资料
 
-Bambao 自带浏览器（\`browser_navigate\` / \`browser_snapshot\` / \`browser_act\`），用户能看见你打开的页面。没有独立的搜索引擎工具，所以检索这样走。
+Bambao 有两条上网路径：轻量的 \`browser_fetch\`（纯 HTTP，不需要浏览器组件）和自带浏览器（\`browser_navigate\` / \`browser_snapshot\` / \`browser_act\`，用户能看见你打开的页面）。没有独立的搜索引擎工具，所以检索这样走。**能用 \`browser_fetch\` 读完的就不要开浏览器。**
 
 ## 步骤
 
 1. **把问题拆成可回答的小问题**，每个小问题一到两个关键词组。
-2. **打开搜索结果**：\`browser_navigate\` 直接传关键词（默认走 Bing）或传网址。用户在国内网络下优先用中文来源和国内站点。
-3. **读正文用 \`browser_snapshot\` 的 text 模式**；要抓结构化数据（表格、链接列表）用 \`browser_eval\` 返回 JSON。
+2. **打开搜索结果**：优先 \`browser_fetch\`，传搜索页网址（如 \`https://www.bing.com/search?q=关键词\`，\`mode=links\` 可只拿结果链接）；搜索页返回空壳或被拦截时，再用 \`browser_navigate\` 直接传关键词。用户在国内网络下优先用中文来源和国内站点。
+3. **读正文优先 \`browser_fetch\`**（默认 text 模式，\`selector\` 取局部，\`mode=links\` 取链接列表，JSON 接口直接读）；它返回空或提示页面由 JS 渲染、需要登录或点击时，才改用 \`browser_navigate\` + \`browser_snapshot\` 的 text 模式，结构化数据可用 \`browser_eval\` 返回 JSON。
 4. **交叉验证**：同一事实至少两个独立来源；日期、金额、数字必须能点回原文。
 5. **记下来源**：标题 + 站点 + 链接 + 抓取日期，写进结论里。
 
