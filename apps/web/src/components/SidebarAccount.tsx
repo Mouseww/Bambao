@@ -134,9 +134,9 @@ function NoticeBell() {
 	const read = useNotices((s) => s.read);
 	const unread = useUnreadCount();
 	return (
-		<div ref={ref} className="relative shrink-0">
+		<div ref={ref} className="shrink-0">
 			{open && (
-				<div role="dialog" aria-label={t("notices")} className="absolute right-0 bottom-full z-40 mb-2 w-72 animate-rise rounded-xl border border-ink-700 bg-pop p-1 shadow-[0_12px_32px_rgb(0_0_0/0.14)]">
+				<div role="dialog" aria-label={t("notices")} className="absolute right-2 bottom-full left-2 z-40 mb-1 animate-rise rounded-xl border border-ink-700 bg-pop p-1 shadow-[0_12px_32px_rgb(0_0_0/0.14)]">
 					<div className="flex items-center justify-between px-2.5 py-1.5 text-xs text-ink-500">
 						<span>{t("notices")}</span>
 						<span className="flex items-center gap-3">
