@@ -1665,7 +1665,7 @@ export interface FlowRun {
 // ---------- Voice plugin ----------
 
 /** Where speech is recognised: the webview's own recogniser (free, no setup) or a transcription gateway. */
-export type VoiceEngine = "browser" | "gateway";
+export type VoiceEngine = "browser" | "gateway" | "local";
 
 export interface VoiceSettings {
 	/** Absent in settings saved before engines existed: those count as "gateway" when one was chosen, else "browser". */
@@ -1678,6 +1678,8 @@ export interface VoiceSettings {
 
 export interface VoiceState extends VoiceSettings {
 	configured: boolean;
+	/** The local engine (sherpa-onnx + SenseVoice model, desktop runtimes) is installed and can run. */
+	localReady: boolean;
 }
 
 // ---------- Network access ----------

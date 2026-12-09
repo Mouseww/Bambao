@@ -2,6 +2,7 @@ import { Mic } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { VoiceEngine, VoiceState } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { installRuntime, jobFraction, syncServerEnv, useRuntimes } from "../lib/runtimes.ts";
 import { pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
 import { Button, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
 
@@ -12,6 +13,17 @@ const M = defineMessages({
 		engine: "识别引擎",
 		engineBrowser: "浏览器自带（免费）",
 		engineGateway: "网关",
+		engineLocal: "本地离线（SenseVoice）",
+		engineLocalHint: "在本机离线识别，录音不出本机，不用网关也不用联网（首次需下载约 190 MB）。支持中文、粤语、英语、日语、韩语",
+		localDesktopOnly: "本地识别需要在桌面版里安装，当前环境不支持",
+		localInstalled: "已安装",
+		localNot: "未安装",
+		localInstalling: "安装中…",
+		localInstall: "安装本地识别",
+		localReady: "本地识别已就绪。选好语言后点「保存」即可使用",
+		localRestart: "已安装，但还没有生效，请重启应用后再试",
+		localLanguageHint: "留空则自动识别。可填 zh、en、ja、ko、yue；其他值按自动识别处理",
+		privacyLocal: "录音只在本机处理，不会发送到任何地方，也不会保存。",
 		engineBrowserHint: "使用系统浏览器内核自带的语音识别，不用配置网关。是否可用取决于当前环境，不能用时请改选「网关」",
 		engineGatewayHint: "把录音发给你选择的转写网关识别，需要选择网关和模型",
 		off: "语音插件已停用。到「Bambao 插件」里重新启用后即可使用",
@@ -35,6 +47,17 @@ const M = defineMessages({
 		engine: "Recognition engine",
 		engineBrowser: "Built-in browser (free)",
 		engineGateway: "Gateway",
+		engineLocal: "Local, offline (SenseVoice)",
+		engineLocalHint: "Recognises speech on this machine: recordings never leave it, and no gateway or internet is needed (about 190 MB to download once). Chinese, Cantonese, English, Japanese and Korean",
+		localDesktopOnly: "Local recognition has to be installed from the desktop app; this environment can't",
+		localInstalled: "Installed",
+		localNot: "Not installed",
+		localInstalling: "Installing…",
+		localInstall: "Install local recognition",
+		localReady: "Local recognition is ready. Pick a language and click Save to use it",
+		localRestart: "Installed but not active yet; restart the app and try again",
+		localLanguageHint: "Leave empty to auto-detect. Use zh, en, ja, ko or yue; anything else is auto-detected",
+		privacyLocal: "Recordings are processed on this machine only: they are sent nowhere and not kept.",
 		engineBrowserHint: "Uses the speech recognition built into the browser engine; no gateway needed. Whether it works depends on the environment: if it doesn't, choose Gateway",
 		engineGatewayHint: "Sends the recording to the transcription gateway you choose; needs a gateway and a model",
 		off: "The voice plugin is switched off. Re-enable it under Bambao Plugins",
@@ -54,6 +77,59 @@ const M = defineMessages({
 	},
 });
 
+const LOCAL_RUNTIMES = ["sherpa-onnx", "sensevoice"];
+
+/** Install status and the install button of the two runtimes the local engine is made of. */
+function LocalEngine({ ready, onChange }: { ready: boolean; onChange: () => void }) {
+	const t = useT(M);
+	const available = useRuntimes((s) => s.available);
+	const allItems = useRuntimes((s) => s.items);
+	const jobs = useRuntimes((s) => s.jobs);
+	const [busy, setBusy] = useState(false);
+	if (!available) return <p className="text-xs text-ink-400">{t("localDesktopOnly")}</p>;
+	const installed = (id: string) => Boolean(allItems.find((i) => i.id === id)?.installed);
+	const missing = LOCAL_RUNTIMES.filter((id) => !installed(id));
+	const install = async () => {
+		setBusy(true);
+		for (const id of missing) {
+			await installRuntime(id);
+			if (!useRuntimes.getState().items.find((i) => i.id === id)?.installed) break;
+		}
+		await syncServerEnv();
+		setBusy(false);
+		onChange();
+	};
+	return (
+		<div className="space-y-3 rounded-xl border hairline p-4 text-sm">
+			{LOCAL_RUNTIMES.map((id) => {
+				const item = allItems.find((i) => i.id === id);
+				const job = jobs[id];
+				const running = Boolean(job && !job.finished);
+				const fraction = job ? jobFraction(job) : null;
+				return (
+					<div key={id} className="flex items-center justify-between gap-3">
+						<div className="min-w-0">
+							<div className="text-ink-100">{item?.name ?? id}</div>
+							<div className="truncate text-xs text-ink-400">
+								{item ? `${item.sizeMb} MB` : ""}
+								{job?.finished && !job.ok && job.error ? ` · ${job.error}` : ""}
+							</div>
+						</div>
+						<span className="shrink-0 text-xs text-ink-300">{installed(id) ? t("localInstalled") : running ? (fraction !== null ? `${Math.round(fraction * 100)}%` : t("localInstalling")) : t("localNot")}</span>
+					</div>
+				);
+			})}
+			{missing.length > 0 ? (
+				<Button variant="primary" disabled={busy} onClick={() => void install()}>
+					{busy ? t("localInstalling") : t("localInstall")}
+				</Button>
+			) : (
+				<p className={ready ? "text-xs text-emerald-400" : "text-xs text-amber-400"}>{t(ready ? "localReady" : "localRestart")}</p>
+			)}
+		</div>
+	);
+}
+
 export function VoiceSettings() {
 	const t = useT(M);
 	const enabled = useStore((s) => pluginActive(s.plugins, "voice"));
@@ -61,13 +137,19 @@ export function VoiceSettings() {
 	const [form, setForm] = useState<{ engine: VoiceEngine; gatewayId: string; model: string; language: string }>({ engine: "browser", gatewayId: "", model: "", language: "" });
 	const [loaded, setLoaded] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const [localReady, setLocalReady] = useState(false);
+	const runtimesAvailable = useRuntimes((s) => s.available);
+	const reloadLocalReady = () => void pluginCall<VoiceState>("voice", "state").then((s) => s && setLocalReady(s.localReady));
 
 	useEffect(() => {
 		const client = useStore.getState().client;
 		void client?.rpc("gateway.list", {}).then((list) => setGateways(list.filter((g) => g.enabled !== false)));
 		if (!enabled) return setLoaded(true);
 		void pluginCall<VoiceState>("voice", "state").then((s) => {
-			if (s) setForm({ engine: s.engine, gatewayId: s.gatewayId, model: s.model, language: s.language });
+			if (s) {
+				setForm({ engine: s.engine, gatewayId: s.gatewayId, model: s.model, language: s.language });
+				setLocalReady(s.localReady);
+			}
 			setLoaded(true);
 		});
 	}, [enabled]);
@@ -83,10 +165,11 @@ export function VoiceSettings() {
 	};
 
 	const engineField = (
-		<Field label={t("engine")} hint={t(form.engine === "browser" ? "engineBrowserHint" : "engineGatewayHint")}>
+		<Field label={t("engine")} hint={t(form.engine === "browser" ? "engineBrowserHint" : form.engine === "local" ? "engineLocalHint" : "engineGatewayHint")}>
 			<Select value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value as VoiceEngine })}>
 				<option value="browser">{t("engineBrowser")}</option>
 				<option value="gateway">{t("engineGateway")}</option>
+				{(runtimesAvailable || form.engine === "local") && <option value="local">{t("engineLocal")}</option>}
 			</Select>
 		</Field>
 	);
@@ -124,7 +207,8 @@ export function VoiceSettings() {
 							</Field>
 							</>
 							)}
-							<Field label={t("language")} hint={t("languageHint")}>
+							{form.engine === "local" && <LocalEngine ready={localReady} onChange={reloadLocalReady} />}
+							<Field label={t("language")} hint={t(form.engine === "local" ? "localLanguageHint" : "languageHint")}>
 								<Input value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} placeholder="zh" className="w-32" />
 							</Field>
 							<Button variant="primary" disabled={busy || (form.engine === "gateway" && (!form.gatewayId || !form.model.trim()))} onClick={() => void save()}>
@@ -132,7 +216,7 @@ export function VoiceSettings() {
 							</Button>
 							<div className="space-y-1.5 rounded-xl border hairline bg-ink-900/40 p-4 text-xs leading-relaxed text-ink-400">
 								<p>{t("use")}</p>
-								<p className="text-ink-500">{t("privacy")}</p>
+								<p className="text-ink-500">{t(form.engine === "local" ? "privacyLocal" : "privacy")}</p>
 							</div>
 						</>
 					)}

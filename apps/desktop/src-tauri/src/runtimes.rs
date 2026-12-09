@@ -67,6 +67,8 @@ struct Def {
 enum Format {
     #[serde(rename = "tar.gz")]
     TarGz,
+    #[serde(rename = "tar.bz2")]
+    TarBz2,
     #[serde(rename = "zip")]
     Zip,
     /// A single installer program; it is run rather than unpacked.
@@ -379,12 +381,14 @@ impl<R: Read> Read for Counting<R> {
 
 // ---------------------------------------------------------------- extraction
 
-fn extract_tar_gz(file: &Path, out: &Path, strip: usize, em: &Emitter2, cancel: &AtomicBool) -> Result<(), String> {
+/// Unpacks a tar archive that is gzip-compressed, or bzip2-compressed when `bz2` is set.
+fn extract_tar(file: &Path, out: &Path, strip: usize, bz2: bool, em: &Emitter2, cancel: &AtomicBool) -> Result<(), String> {
     let f = File::open(file).map_err(|e| format!("无法读取安装包：{e}"))?;
     let total = f.metadata().map(|m| m.len()).unwrap_or(0);
     let read = Arc::new(AtomicU64::new(0));
-    let gz = flate2::read::GzDecoder::new(Counting { inner: BufReader::new(f), read: read.clone() });
-    let mut archive = tar::Archive::new(gz);
+    let counted = Counting { inner: BufReader::new(f), read: read.clone() };
+    let decoded: Box<dyn Read> = if bz2 { Box::new(bzip2::read::BzDecoder::new(counted)) } else { Box::new(flate2::read::GzDecoder::new(counted)) };
+    let mut archive = tar::Archive::new(decoded);
     for entry in archive.entries().map_err(|e| format!("安装包已损坏：{e}"))? {
         if cancel.load(Ordering::Relaxed) {
             return Err(CANCELLED.into());
@@ -967,13 +971,13 @@ async fn install_one(
     // 2. Unpack into a staging directory, or run the installer.
     let staging = work.join("staging");
     let result = match target.format {
-        Format::TarGz | Format::Zip => {
+        Format::TarGz | Format::TarBz2 | Format::Zip => {
             let (src, out, strip, fmt, e, c) = (source.clone(), staging.clone(), target.strip, target.format, em.clone(), cancel.clone());
             tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
                 remove_tree(&out).map_err(|e| e.to_string())?;
                 fs::create_dir_all(&out).map_err(|e| e.to_string())?;
                 e.stage("extract", "", 0, 0, 0);
-                if fmt == Format::Zip { extract_zip(&src, &out, strip, &e, &c) } else { extract_tar_gz(&src, &out, strip, &e, &c) }
+                if fmt == Format::Zip { extract_zip(&src, &out, strip, &e, &c) } else { extract_tar(&src, &out, strip, fmt == Format::TarBz2, &e, &c) }
             })
             .await
             .map_err(|e| e.to_string())?
@@ -986,7 +990,7 @@ async fn install_one(
     }
 
     match target.format {
-        Format::TarGz | Format::Zip => {
+        Format::TarGz | Format::TarBz2 | Format::Zip => {
             // Atomic-ish swap: the old tree goes away only once the new one is complete.
             if !staging.join(&target.check).exists() {
                 let _ = remove_tree(&staging);
