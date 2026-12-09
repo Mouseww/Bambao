@@ -20,6 +20,7 @@ const HOUSE = `## 通用约定（凡是产出文件都照做）
 
 const ENV = `## 环境（Bambao 桌面版）
 
+- **首选 Node 脚本包**：先读 \`office-node\` 技能，用 JSON 描述内容，一条 \`node\` 命令生成 \`.docx\` / \`.xlsx\` / \`.pptx\`，不依赖 Python，库在第一次用时自动安装。要沿用用户的模板或做精细排版时，才用下面的 Python 办法。
 - 系统里可能没有 Python。缺库时先试 \`python -m pip install python-docx python-pptx openpyxl\`（macOS/Linux 用 \`python3\`）。
 - 装不上就先装运行时：告诉用户「设置 → 运行时 → Python」，装好后重新执行命令。缺命令时界面也会自动提示安装。
 - 需要转换（\`.docx\` → PDF、\`.pptx\` → 图片预览）时用 LibreOffice：\`soffice --headless --convert-to pdf 文件\`；没装就说明，不要用截图顶替。

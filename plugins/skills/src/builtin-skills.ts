@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { CREATIVE_SKILLS } from "./builtin/creative.ts";
 import { OFFICE_SKILLS } from "./builtin/office.ts";
+import { OFFICE_KIT_SCRIPTS, OFFICE_NODE_DOC } from "./builtin/office-kit.ts";
 import { renderSkill } from "./skill-file.ts";
 
 /**
@@ -214,6 +215,12 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
 		tagline: "这个软件本身怎么用、怎么扩展",
 		category: "utility",
 		files: { "SKILL.md": OVERVIEW, "plugin-development.md": PLUGIN_DEV },
+	},
+	// The Node scripts behind the Office skills: not a card of their own, loaded by the office skills that point to it.
+	{
+		name: "office-node",
+		description: "Scripts that write real .docx / .xlsx / .pptx files with Node from a JSON description, installing their libraries on first use. Load this before writing any Word, Excel or PowerPoint file; it needs no Python.",
+		files: { "SKILL.md": OFFICE_NODE_DOC, ...OFFICE_KIT_SCRIPTS },
 	},
 	// Productivity skills, offered as cards on the personal home page: on demand, never in the prompt up front.
 	...[...OFFICE_SKILLS, ...CREATIVE_SKILLS].map((s) => ({
