@@ -15,6 +15,7 @@ import { editedPaths } from "../lib/editedPaths.ts";
 import { cacheRate, fmtClock, fmtPercent, fmtTokens } from "../lib/format.ts";
 import { speedTracker } from "../lib/speed.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { toolNote } from "../lib/toolNote.ts";
 import { imagesOf } from "../lib/images.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { deleteMessage, editMessage, fetchToolResult, forkMessage, openChangesTab, openFile, pluginActive, retryMessage, type ToolRun, toast, useStore } from "../lib/store.ts";
@@ -460,6 +461,40 @@ function Pondering() {
 	);
 }
 
+/** A call's arguments with no boxes: a command reads like a shell line, other text as written (real line breaks, no JSON escapes), the rest as JSON. */
+function InputFields({ args }: { args: unknown }) {
+	const pre = "min-w-0 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-ink-100";
+	if (!args || typeof args !== "object" || Array.isArray(args)) return <pre className={pre}>{JSON.stringify(args, null, 2)}</pre>;
+	const entries = Object.entries(args);
+	if (!entries.length) return <pre className={pre}>{"{}"}</pre>;
+	return (
+		<div className="min-w-0 space-y-1.5">
+			{entries.map(([key, value]) => {
+				const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+				if (key === "command" && typeof value === "string")
+					return (
+						<pre key={key} className={clsx(pre, "max-h-[30dvh] md:max-h-56")}>
+							<span className="text-ink-500 select-none">$ </span>
+							{value}
+						</pre>
+					);
+				const multi = typeof value === "object" ? value !== null : typeof value === "string" && (value.includes("\n") || value.length > 60);
+				return multi ? (
+					<div key={key} className="space-y-0.5">
+						<div className="font-mono text-[11px] text-ink-500">{key}</div>
+						<pre className={clsx(pre, "max-h-[30dvh] md:max-h-56")}>{text}</pre>
+					</div>
+				) : (
+					<div key={key} className="flex gap-2 font-mono text-xs">
+						<span className="shrink-0 text-ink-500">{key}</span>
+						<span className="min-w-0 break-words whitespace-pre-wrap text-ink-300">{text}</span>
+					</div>
+				);
+			})}
+		</div>
+	);
+}
+
 function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun; result?: ToolResultMessage }) {
 	const [open, setOpen] = useState(false);
 	const status = run?.status ?? (result ? (result.isError ? "error" : "done") : "running");
@@ -483,17 +518,22 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 			alive = false;
 		};
 	}, [open, pendingPictures, call.id]);
+	const lang = usePrefs((p) => p.lang);
+	const note = toolNote({ name: call.name || run?.toolName || "", args: call.arguments, text: output, isError: status === "error", cut: cut > 0, done: status !== "running" }, lang === "zh" ? "zh" : "en");
 	const viewer = useStore((s) => pluginActive(s.plugins, "workbench"));
 	const cwd = useStore((s) => s.session?.cwd ?? "");
 	const filePath = ["read", "write", "edit"].includes(call.name) && typeof call.arguments?.path === "string" ? call.arguments.path : undefined;
 	return (
 		// A row of the tool list: status and a readable description; the raw call opens underneath on demand.
 		<div className={clsx("min-w-0", status === "running" && "tool-running overflow-hidden")}>
-			<button type="button" onClick={() => setOpen(!open)} title={`${call.name || run?.toolName}  ${argSummary(call.name, call.arguments)}`} className="group/step flex w-full min-w-0 items-center gap-2.5 px-3.5 py-2 text-left transition-colors hover:bg-ink-900/60">
-				<span className={clsx("grid size-4 shrink-0 place-items-center", status === "running" ? "text-ember-400" : status === "error" ? "text-rose-400" : "text-ink-500")}>
+			<button type="button" onClick={() => setOpen(!open)} title={`${call.name || run?.toolName}  ${argSummary(call.name, call.arguments)}`} className="group/step flex w-full min-w-0 items-start gap-2.5 px-3.5 py-2 text-left transition-colors hover:bg-ink-900/60">
+				<span className={clsx("mt-0.5 grid size-4 shrink-0 place-items-center", status === "running" ? "text-ember-400" : status === "error" ? "text-rose-400" : "text-ink-500")}>
 					{status === "running" ? <LoaderCircle className="size-3.5 animate-spin" /> : status === "error" ? <CircleAlert className="icon-pop size-3.5" /> : <Check className="icon-pop size-3.5" />}
 				</span>
-				<span className={clsx("min-w-0 flex-1 truncate text-sm", status === "error" ? "text-rose-400" : status === "running" ? "thinking-shimmer" : "text-ink-400")}>{describeTool(t, call.name || run?.toolName || "", call.arguments)}</span>
+				<span className="min-w-0 flex-1">
+					<span className={clsx("block truncate text-sm", status === "error" ? "text-rose-400" : status === "running" ? "thinking-shimmer" : "text-ink-400")}>{describeTool(t, call.name || run?.toolName || "", call.arguments)}</span>
+					{note && <span className={clsx("mt-px block truncate text-xs", status === "error" ? "text-rose-400/70" : "text-ink-500")}>{note}</span>}
+				</span>
 				{filePath && status === "done" && <DownloadButton path={filePath} />}
 				{viewer && filePath && (
 					<span
@@ -510,13 +550,23 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 						<Eye className="size-3.5" />
 					</span>
 				)}
-				{run?.durationMs !== undefined && <span className="shrink-0 font-mono text-xs text-ink-600">{(run.durationMs / 1000).toFixed(1)}s</span>}
-				<ChevronRight className={clsx("size-3.5 shrink-0 text-ink-500 transition-transform", open && "rotate-90")} />
+				{run?.durationMs !== undefined && <span className="mt-0.5 shrink-0 font-mono text-xs text-ink-600">{(run.durationMs / 1000).toFixed(1)}s</span>}
+				<ChevronRight className={clsx("mt-1 size-3.5 shrink-0 text-ink-500 transition-transform", open && "rotate-90")} />
 			</button>
 			<Collapse open={open}>
-				<div className="space-y-2 px-3.5 pt-1 pb-3">
-					<pre className="max-h-[35dvh] overflow-auto rounded-lg bg-ink-950 p-2.5 font-mono text-xs text-ink-300 md:max-h-48">{JSON.stringify(call.arguments, null, 2)}</pre>
-					{output && <pre className="max-h-[45dvh] overflow-auto rounded-lg bg-ink-950 p-2.5 font-mono text-xs break-words whitespace-pre-wrap text-ink-300 md:max-h-80">{output}</pre>}
+				<div className="border-t border-ink-800">
+					<div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-2 py-2.5 pr-3.5 pl-10">
+						<div className="pt-0.5 font-mono text-[10px] font-semibold tracking-widest text-ink-500">IN</div>
+						<InputFields args={call.arguments} />
+					</div>
+					{output && (
+						<div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-2 border-t border-ink-800 py-2.5 pr-3.5 pl-10">
+							<div className={clsx("pt-0.5 font-mono text-[10px] font-semibold tracking-widest", status === "error" ? "text-rose-400" : "text-emerald-400")}>OUT</div>
+							<pre className="max-h-[45dvh] min-w-0 overflow-auto font-mono text-xs break-words whitespace-pre-wrap text-ink-300 md:max-h-80">{output}</pre>
+						</div>
+					)}
+				</div>
+				<div className="space-y-2 pr-3.5 pb-3 pl-[4.25rem] pt-2">
 					{cut > 0 && (
 						<div className="flex items-center gap-2 text-xs text-ink-500">
 							<span>{t("cut", { n: cut })}</span>

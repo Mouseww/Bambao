@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>工具卡片：方案 3 + 折叠行结论</title>
+<style>
+:root{--bg:#1b1b1d;--panel:#212124;--line:#2e2e32;--line2:#3c3c41;--mute:#74747c;--sub:#a6a6ae;--text:#c3c3ca;--hi:#f3f3f5;--ok:#4ade80;--err:#fb7185;--ember:#ffa055;--hover:#242427;--mono:"SF Mono","JetBrains Mono",ui-monospace,Consolas,monospace}
+body.light{--bg:#ffffff;--panel:#f7f7f8;--line:#ececef;--line2:#dcdce0;--mute:#8e8e93;--sub:#5d5d63;--text:#46464b;--hi:#1b1b1d;--ok:#16a34a;--err:#e11d48;--ember:#ea580c;--hover:#f7f7f8}
+*{box-sizing:border-box}
+body{margin:0;padding:28px;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+.wrap{max-width:620px;margin:0 auto}
+.bar{display:flex;gap:10px;align-items:center;margin-bottom:18px;font-size:12px;color:var(--mute)}
+.bar button{all:unset;cursor:pointer;padding:3px 10px;border:1px solid var(--line2);border-radius:6px;color:var(--sub)}
+.sum{color:var(--sub);font-size:13px;margin:0 0 10px 2px}
+.list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.item+.item{border-top:1px solid var(--line)}
+.row{display:flex;align-items:flex-start;gap:10px;padding:9px 14px;cursor:pointer}
+.row:hover{background:var(--hover)}
+.ic{width:16px;flex:none;text-align:center;color:var(--ok);margin-top:1px}
+.err .ic{color:var(--err)}
+.tx{flex:1;min-width:0}
+.title{color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.err .title{color:var(--err)}
+.note{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.err .note{color:#c46a7a}
+.dur{font:12px var(--mono);color:var(--mute);margin-top:2px}
+.chev{color:var(--mute);margin-top:1px;transition:transform .15s}
+.open .chev{transform:rotate(90deg)}
+.detail{border-top:1px solid var(--line)}
+.r{display:grid;grid-template-columns:44px 1fr;gap:8px;padding:10px 14px 10px 40px}
+.r+.r{border-top:1px solid var(--line)}
+.tag{font:600 10px var(--mono);letter-spacing:.08em;color:var(--mute);padding-top:3px}
+.o .tag{color:var(--ok)}
+.err .o .tag{color:var(--err)}
+pre{margin:0;font:12px/1.65 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--hi);max-height:240px;overflow:auto}
+.o pre{color:var(--text)}
+.p{color:var(--mute)}
+.kv{color:var(--mute)}
+.foot{display:flex;gap:14px;font-size:12px;margin-top:6px}
+.foot a{color:var(--ember);cursor:pointer}
+.notes{margin-top:22px;font-size:12px;color:var(--mute);line-height:1.8}
+.notes b{color:var(--sub);font-weight:600}
+</style>
+<body>
+<div class="wrap">
+<div class="bar"><span>主题</span><button onclick="document.body.classList.remove('light')">深色</button><button onclick="document.body.classList.add('light')">浅色</button></div>
+
+<p class="sum">已修改 2 个文件，已运行 3 个命令，1 个失败　<span class="p">共 7 步 281.4s</span></p>
+
+<div class="list">
+
+  <div class="item">
+    <div class="row"><span class="ic">✓</span><div class="tx"><div class="title">修改 agent.ts</div><div class="note">+91 −12 行</div></div><span class="chev">›</span></div>
+  </div>
+
+  <div class="item">
+    <div class="row"><span class="ic">✓</span><div class="tx"><div class="title">读取网页 docs.python.org</div><div class="note">HTTP 200 · 「argparse 教程」· 8,000 字，已截断</div></div><span class="chev">›</span></div>
+  </div>
+
+  <div class="item open">
+    <div class="row"><span class="ic">✓</span><div class="tx"><div class="title">运行命令</div><div class="note">退出码 0 · 最后一行：Tests 211 passed (211)</div></div><span class="dur">12.4s</span><span class="chev">›</span></div>
+    <div class="detail">
+      <div class="r"><div class="tag">IN</div><pre><span class="p">$ </span>cd C:/Users/webber_wei/.bambao/worktrees/4d17217debcf/8474d0a2 &amp;&amp;
+npx vitest run apps/web plugins packages
+<span class="kv">timeout  600000</span></pre></div>
+      <div class="r o"><div class="tag">OUT</div><pre> Test Files  37 passed (37)
+      Tests  211 passed (211)</pre></div>
+    </div>
+  </div>
+
+  <div class="item err open">
+    <div class="row"><span class="ic">!</span><div class="tx"><div class="title">运行命令</div><div class="note">失败 · AssertionError</div></div><span class="dur">0.4s</span><span class="chev">›</span></div>
+    <div class="detail">
+      <div class="r"><div class="tag">IN</div><pre><span class="p">$ </span>python - &lt;&lt;'EOF'
+import re
+p = 'src/agent.ts'
+s = open(p, encoding='utf-8').read()
+a = '![说明](...)'
+assert a in s
+EOF</pre></div>
+      <div class="r o"><div class="tag">OUT</div><div style="min-width:0"><pre>Traceback (most recent call last):
+  File "&lt;stdin&gt;", line 6, in &lt;module&gt;
+AssertionError</pre>
+        <div class="foot"><span class="p">输出已截断，共 8,210 字</span><a>加载完整输出</a></div></div></div>
+    </div>
+  </div>
+
+  <div class="item">
+    <div class="row"><span class="ic">✓</span><div class="tx"><div class="title">搜索 说明\](</div><div class="note">1 处匹配 · agent.ts:617</div></div><span class="chev">›</span></div>
+  </div>
+
+  <div class="item">
+    <div class="row"><span class="ic">✓</span><div class="tx"><div class="title">某个没有规则的工具</div></div><span class="chev">›</span></div>
+  </div>
+
+</div>
+
+<div class="notes">
+<b>说明</b><br>
+· 折叠行下面的灰色小字是按规则生成的结论；没有对应规则的工具（最后一行）不显示，卡片照常。<br>
+· 展开后是方案 3：左侧 IN / OUT 小标签，无内框，只用细线分隔；命令是真实换行，不显示 JSON 转义。<br>
+· 失败：图标和标题变红，OUT 标签变红，结论行显示第一行错误；成功时 OUT 标签为绿色。<br>
+· 命令的结论只用退出码、耗时和输出最后一行，不解析测试框架的输出。<br>
+· 上方 7 步的汇总行沿用现有写法，没有改动。
+</div>
+</div>
+</body>
