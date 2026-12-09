@@ -115,6 +115,8 @@ export function createPiRunner(deps: PiRunnerDeps) {
 		const open = new Map<string, SubagentStep>();
 		const off = session.subscribe((event) => {
 			const e = event as unknown as Rec;
+			// Any session event (including streamed deltas) is proof the run is alive.
+			hooks.touch();
 			if (e.type === "message_end") {
 				const m = rec(e.message);
 				if (m?.role !== "assistant") return;
@@ -139,17 +141,30 @@ export function createPiRunner(deps: PiRunnerDeps) {
 				}
 			}
 		});
-		const abort = () => void session.abort();
+		const abort = () => void Promise.resolve(session.abort()).catch(() => {});
 		signal.addEventListener("abort", abort, { once: true });
+		// If the session ignores abort (a stalled model stream), still let this runner return so cleanup runs.
+		const aborted = new Promise<never>((_, reject) => {
+			const on = () => reject(signal.reason instanceof Error ? signal.reason : new Error("已停止"));
+			if (signal.aborted) on();
+			else signal.addEventListener("abort", on, { once: true });
+		});
+		aborted.catch(() => {});
 		try {
 			if (signal.aborted) throw new Error("已停止");
-			const out = await prompt();
+			const work = prompt();
+			work.catch(() => {});
+			const out = await Promise.race([work, aborted]);
 			if (signal.aborted) throw new Error("已停止");
 			return out;
 		} finally {
 			signal.removeEventListener("abort", abort);
 			off();
-			session.dispose();
+			try {
+				session.dispose();
+			} catch {
+				// a session that is already wedged must not keep the run open
+			}
 		}
 	};
 }

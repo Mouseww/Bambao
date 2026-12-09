@@ -9,6 +9,9 @@ import type { Runner } from "./types.ts";
 export const SUBAGENT_TOOL = "subagent";
 const RESULT_TYPE = "subagent-result";
 const DEFAULT_TIMEOUT_MS = 30 * 60_000;
+/** A run that reports nothing (no step, tool call or tool result) for this long is considered stuck and is aborted. */
+const IDLE_TIMEOUT_MS = 2 * 60_000;
+const IDLE_CHECK_MS = 15_000;
 const MAX_STEPS = 400;
 const MAX_OUTPUT = 20_000;
 const EMIT_MS = 150;
@@ -403,19 +406,34 @@ export class SubagentRuntime {
 		const limit = def.timeoutMin > 0 ? def.timeoutMin * 60_000 : DEFAULT_TIMEOUT_MS;
 		const timer = setTimeout(() => ctrl.abort(new Error("timeout")), limit);
 		timer.unref();
+		// Watchdog: a model stream that stalls without erroring would otherwise leave the run "running" forever.
+		let last = Date.now();
+		const watch = setInterval(() => {
+			if (!ctrl.signal.aborted && Date.now() - last > IDLE_TIMEOUT_MS) ctrl.abort(new Error("stalled"));
+		}, IDLE_CHECK_MS);
+		watch.unref();
+		// Stop, timeout and stall must end the run even when the runner never settles after being aborted.
+		const aborted = new Promise<never>((_, reject) => {
+			const on = () => reject(ctrl.signal.reason instanceof Error ? ctrl.signal.reason : new Error("已停止"));
+			if (ctrl.signal.aborted) on();
+			else ctrl.signal.addEventListener("abort", on, { once: true });
+		});
+		aborted.catch(() => {});
 		entry.run.state = "running";
 		entry.run.startedAt = Date.now();
 		this.changed();
 		try {
-			const output = await this.opts.runners[def.runner](
+			const work = this.opts.runners[def.runner](
 				{ def, task: slot.task, cwd: this.opts.cwd(), ...(slot.model || def.model ? { model: slot.model || def.model } : {}), ...((slot.thinking || def.thinking) ? { thinking: slot.thinking || def.thinking } : {}) },
 				{
 					step: (s) => {
+						last = Date.now();
 						entry.steps.push(s);
 						if (entry.steps.length > MAX_STEPS * 2) entry.steps.splice(0, MAX_STEPS);
 						this.changed();
 					},
 					tool: (name) => {
+						last = Date.now();
 						entry.run.currentTool = name;
 						entry.run.toolCount = (entry.run.toolCount ?? 0) + 1;
 						this.changed();
@@ -424,7 +442,10 @@ export class SubagentRuntime {
 						entry.run.tokens = Math.max(entry.run.tokens ?? 0, n);
 						this.changed();
 					},
-					touch: () => this.changed(),
+					touch: () => {
+						last = Date.now();
+						this.changed();
+					},
 					model: (name) => {
 						entry.run.model = name;
 						this.changed();
@@ -432,13 +453,24 @@ export class SubagentRuntime {
 				},
 				ctrl.signal,
 			);
+			work.catch(() => {});
+			const output = await Promise.race([work, aborted]);
 			this.finish(entry, ctrl.signal.aborted ? "stopped" : "completed", output);
 		} catch (err) {
-			const timedOut = ctrl.signal.aborted && String((ctrl.signal.reason as Error | undefined)?.message) === "timeout";
-			const message = timedOut ? `超过 ${Math.round(limit / 60_000)} 分钟未完成，已中止` : err instanceof Error ? err.message : String(err);
-			this.finish(entry, ctrl.signal.aborted && !timedOut ? "stopped" : "failed", undefined, message);
+			const reason = ctrl.signal.aborted ? String((ctrl.signal.reason as Error | undefined)?.message) : "";
+			const timedOut = reason === "timeout";
+			const stalled = reason === "stalled";
+			const message = timedOut
+				? `超过 ${Math.round(limit / 60_000)} 分钟未完成，已中止`
+				: stalled
+					? `超过 ${Math.round(IDLE_TIMEOUT_MS / 60_000)} 分钟没有任何进展，已中止`
+					: err instanceof Error
+						? err.message
+						: String(err);
+			this.finish(entry, ctrl.signal.aborted && !timedOut && !stalled ? "stopped" : "failed", undefined, message);
 		} finally {
 			clearTimeout(timer);
+			clearInterval(watch);
 			this.capacity.give();
 		}
 	}
