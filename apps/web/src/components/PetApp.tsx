@@ -3,6 +3,8 @@ import { discoverBackend } from "../lib/backend.ts";
 import { BambaoClient } from "../lib/client.ts";
 import { PetBrain } from "../lib/petBrain.ts";
 import { petCall, type PetLive, usePetLive } from "../lib/petLive.ts";
+import { speak as petSpeak, stopSpeaking } from "../lib/petVoice.ts";
+import { useWake, type WakeStatus } from "../lib/petWake.ts";
 import { PetPlayer, type PetStateDef } from "../lib/petPlayer.ts";
 import { loadSizeIndex, PET_SIZES, petDims, saveSizeIndex, saveWinPos } from "../lib/petPrefs.ts";
 import { openSession, openSettings } from "../lib/store.ts";
@@ -69,6 +71,17 @@ async function resizeWindow(w: number, h: number): Promise<void> {
  * work, sleeping); only one is visible at a time, switched with a hard cut. Reacts to the pointer, to clicks, and to what the agent is doing.
  * `floating` is the web version: no extra window, so it floats in a corner of the page instead.
  */
+const MIC_COLOR: Record<Exclude<WakeStatus, "off">, string> = { listening: "#12a566", denied: "#d93a4a", paused: "#e0a21a" };
+
+/** What the microphone dot means, in the language of the system. */
+function micText(s: WakeStatus): string {
+	const zh = /^zh/i.test(navigator.language);
+	if (s === "listening") return zh ? "正在听（说出她的名字唤醒）" : "Listening for her name";
+	if (s === "denied") return zh ? "麦克风被拒绝，唤醒不可用（请在系统设置里允许麦克风）" : "Microphone blocked, wake-up is off (allow it in system settings)";
+	if (s === "paused") return zh ? "语音识别连续失败，暂停 5 分钟（检查「语音输入」里的网关）" : "Recognition keeps failing, paused for 5 minutes (check the gateway on the Voice input page)";
+	return "";
+}
+
 export function PetApp({ floating = false }: { floating?: boolean }) {
 	const rigCanvas = useRef<HTMLCanvasElement>(null);
 	const spriteCanvas = useRef<HTMLCanvasElement>(null);
@@ -93,6 +106,8 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 	const [sizeIdx, setSizeIdx] = useState(loadSizeIndex);
 	const dims = petDims(PET_SIZES[sizeIdx] ?? 0.6);
 	dimsRef.current = dims;
+	const cardHRef = useRef(0);
+	cardHRef.current = cardH;
 
 	useEffect(() => {
 		let dead = false;
@@ -212,6 +227,55 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 				const { getCurrentWindow, cursorPosition } = await tauriWindow();
 				const win = getCurrentWindow();
 				void win.onMoved(({ payload }) => saveWinPos({ x: payload.x, y: payload.y })).then((off) => (dead ? off() : undo.push(off)));
+				// The window is a transparent rectangle bigger than she is. Only her body (opaque pixels) and the card above her take the
+				// mouse; everywhere else clicks fall through to whatever is underneath. The cursor is polled anyway, so the check rides on it.
+				let passing = false;
+				const setPassing = (v: boolean) => {
+					if (v === passing) return;
+					passing = v;
+					void win.setIgnoreCursorEvents(v).catch(() => undefined);
+				};
+				undo.push(() => void win.setIgnoreCursorEvents(false).catch(() => undefined));
+				// The card is a stack of boxes of different widths (a pill, a bubble, the ask box): only the boxes themselves take the mouse,
+				// not the gaps between them or the empty sides. Measured live, in the window's own coordinates.
+				const overCard = (x: number, y: number): boolean => {
+					const card = document.querySelector("[data-pet-card]");
+					if (!card) return false;
+					const m = 2; // px of slack so the edge does not flicker
+					for (const el of Array.from(card.children)) {
+						const r = el.getBoundingClientRect();
+						// The pop-in animation scales the box, and getBoundingClientRect follows the transform while offsetWidth/Height do not:
+						// take the larger of the two around the box's centre, so mid-animation it already counts as its final size.
+						const lw = el instanceof HTMLElement ? Math.max(r.width, el.offsetWidth) : r.width;
+						const lh = el instanceof HTMLElement ? Math.max(r.height, el.offsetHeight) : r.height;
+						const cx = r.left + r.width / 2;
+						const cy = r.top + r.height / 2;
+						if (Math.abs(x - cx) <= lw / 2 + m && Math.abs(y - cy) <= lh / 2 + m) return true;
+					}
+					return false;
+				};
+				const opaqueAt = (x: number, y: number): boolean => {
+					const sprite = spriteCanvas.current;
+					const cv = sprite && Number.parseFloat(getComputedStyle(sprite).opacity) > 0.5 ? sprite : rigCanvas.current;
+					const g = cv?.getContext("2d");
+					if (!cv || !g) return true;
+					const k = cv.width / Math.max(1, dimsRef.current.w);
+					const px = Math.round(x * k);
+					const py = Math.round(y * k);
+					const r = 3; // a few px of slack so the edge does not flicker
+					const x0 = Math.max(0, px - r);
+					const y0 = Math.max(0, py - r);
+					const w = Math.min(cv.width, px + r + 1) - x0;
+					const h = Math.min(cv.height, py + r + 1) - y0;
+					if (w <= 0 || h <= 0) return false;
+					try {
+						const d = g.getImageData(x0, y0, w, h).data;
+						for (let i = 3; i < d.length; i += 4) if ((d[i] ?? 0) > 20) return true;
+						return false;
+					} catch {
+						return true;
+					}
+				};
 				poll = window.setInterval(() => {
 					void Promise.all([cursorPosition(), win.outerPosition(), win.outerSize()])
 						.then(([c, p, s]) => {
@@ -220,6 +284,19 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 							const w = dimsRef.current.w * f;
 							const h = dimsRef.current.h * f;
 							note(aim(c.x, c.y, { left: p.x + (s.width - w) / 2, top: p.y + s.height - h, width: w, height: h }));
+							// where the cursor is inside the window, in logical px
+							const winLW = s.width / f;
+							const winLH = s.height / f;
+							const lx = (c.x - p.x) / f;
+							const ly = (c.y - p.y) / f;
+							const bw = dimsRef.current.w;
+							const bh = dimsRef.current.h;
+							const bx = lx - (winLW - bw) / 2;
+							const by = ly - (winLH - bh);
+							let hit = down.current !== null; // never let go in the middle of a press or drag
+							if (!hit && cardHRef.current > 0) hit = overCard(lx, ly);
+							if (!hit && bx >= 0 && by >= 0 && bx < bw && by < bh) hit = opaqueAt(bx, by);
+							setPassing(!hit);
 						})
 						.catch(() => undefined);
 				}, 80);
@@ -306,6 +383,35 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 	const decide = useCallback((id: string, ok: boolean) => void petCall(client, "jarvis.approve", { id, ok }).catch(() => undefined), [client]);
 	const ask = useCallback((prompt: string) => void petCall(client, "ask", { prompt }).catch(() => undefined), [client]);
 	const stop = useCallback((id: string) => void petCall(client, "ask.cancel", { id }).catch(() => undefined), [client]);
+
+	// She reads her new line aloud (not in do-not-disturb, and not a line left over from before this window opened).
+	const voice = live?.voice;
+	const spoken = useRef("");
+	useEffect(() => {
+		const b = live?.bubble;
+		if (!b || !voice || voice.tts === "off" || b.id === spoken.current) return;
+		spoken.current = b.id;
+		if (dnd || Date.now() - b.at > 15_000) return;
+		void petSpeak(b.text, { mode: voice.tts, voice: voice.ttsVoice, client });
+	}, [live?.bubble?.id, voice?.tts]); // eslint-disable-line react-hooks/exhaustive-deps
+	// ... and listens for her name: "八宝，看看电脑为什么卡" asks right away; "八宝" alone makes her listen for the next sentence.
+	const [mic, setMic] = useState<WakeStatus>("off");
+	useWake({
+		onStatus: setMic,
+		enabled: Boolean(voice?.wake) && !dnd,
+		word: voice?.wakeWord ?? "",
+		client,
+		onWake: () => {
+			stopSpeaking();
+			void petCall(client, "act", { name: "nod" }).catch(() => undefined);
+			setAskOpen(true);
+		},
+		onCommand: (text) => {
+			stopSpeaking();
+			setAskOpen(true);
+			ask(text);
+		},
+	});
 	const openChat = useCallback(() => {
 		// the main window listens for this (PetLauncher) and opens the chat the last request ran in
 		const sid = live?.jobs[0]?.sessionId;
@@ -357,10 +463,16 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 					setMenuOpen((v) => !v);
 				}}
 				onWheel={() => api.current.wheel()}
-				title={live?.name ?? "Bambao"}
+				title={`${live?.name ?? "Bambao"}${mic === "off" ? "" : ` · ${micText(mic)}`}`}
 			>
 				<canvas ref={rigCanvas} style={canvasStyle} />
 				<canvas ref={spriteCanvas} style={{ ...canvasStyle, opacity: 0 }} />
+				{mic !== "off" && (
+					<span
+						aria-label={micText(mic)}
+						style={{ position: "absolute", right: 6, bottom: 6, width: 9, height: 9, borderRadius: 999, pointerEvents: "none", background: MIC_COLOR[mic], boxShadow: "0 0 0 2px rgba(255,255,255,0.85)" }}
+					/>
+				)}
 			</div>
 		</div>
 	);

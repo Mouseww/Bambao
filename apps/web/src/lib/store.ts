@@ -740,7 +740,11 @@ export async function refreshGroupsInfo(): Promise<void> {
 	const on = pluginActive(get().plugins, "groups");
 	const info = on ? await pluginCall<{ root?: string }>("groups", "info").catch(() => undefined) : undefined;
 	if (on && !info) return;
-	if (setHiddenRoots(info?.root ? [info.root] : [])) await Promise.all([refreshSessions(), refreshWorkspaces()]);
+	// The pet's background observation runs in a folder of its own; those chats are plumbing too.
+	const petOn = pluginActive(get().plugins, "pet");
+	const pet = petOn ? await pluginCall<{ root?: string }>("pet", "observe.root").catch(() => undefined) : undefined;
+	const roots = [info?.root, pet?.root].filter((r): r is string => Boolean(r));
+	if (setHiddenRoots(roots)) await Promise.all([refreshSessions(), refreshWorkspaces()]);
 }
 
 /**

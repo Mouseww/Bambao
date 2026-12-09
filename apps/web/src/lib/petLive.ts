@@ -49,6 +49,8 @@ export interface PetLive {
 	action: { id: string; name: string; at: number } | null;
 	device: { cpu: number; memPct: number; at: number } | null;
 	jarvis: boolean;
+	/** How she talks and listens (absent from an older server). */
+	voice?: { tts: "off" | "system" | "api" | "edge"; ttsVoice: string; wake: boolean; wakeWord: string };
 	now: number;
 }
 

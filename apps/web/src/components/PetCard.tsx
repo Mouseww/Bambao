@@ -137,7 +137,7 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 
 	if (!visible) return null;
 	return (
-		<div ref={root} className="flex w-full flex-col items-stretch gap-1.5 px-1 pb-1.5" style={{ width: CARD_W }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+		<div ref={root} data-pet-card className="flex w-full flex-col items-stretch gap-1.5 px-1 pb-1.5" style={{ width: CARD_W }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
 			{approval ? (
 				<ApprovalCard a={approval} name={name} onDecide={onDecide} />
 			) : (

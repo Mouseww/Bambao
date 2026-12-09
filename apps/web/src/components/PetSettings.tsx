@@ -4,6 +4,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { PET_PLUGIN } from "../lib/petLive.ts";
 import { pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Empty, Input, PageHeader, Select } from "./ui.tsx";
+import { listVoices, speak } from "../lib/petVoice.ts";
 import { Row, Section, Segmented, Toggle } from "./SettingsView.tsx";
 
 const M = defineMessages({
@@ -25,6 +26,12 @@ const M = defineMessages({
 		patrol: "后台巡检",
 		patrolHint: "定时查看磁盘、内存、CPU、电量；出问题时八宝会自己开口提醒",
 		every: "巡检间隔（分钟）",
+		observe: "常驻观察",
+		observeHint: "默认关闭。开启后，八宝会隔一段时间在后台看一眼你的屏幕，了解你平时怎么工作（只记长期习惯，不记密码、聊天和文档内容）。截图会发给当前模型；你在对话或任务运行时不会观察",
+		observeEvery: "观察间隔（分钟）",
+		observeModel: "观察用模型",
+		observeModelHint: "选一个更便宜、支持看图的模型来做观察，降低成本。观察对话不会出现在侧栏",
+		observeModelDefault: "跟随默认模型",
 		notify: "同时弹系统通知",
 		dialog: "需要确认时弹系统对话框",
 		dialogHint: "即使桌宠被挡住，也能收到确认请求（仅 Windows）。不回答 2 分钟后按拒绝处理",
@@ -61,6 +68,36 @@ const M = defineMessages({
 		resetDone: "已清空",
 		saved: "已保存",
 		howTo: "双击桌宠打开提问框；右键切换勿扰；滚轮切换大小。",
+		voiceTitle: "声音与主动性",
+		proactive: "主动建议",
+		proactiveHint: "发现你连续出错、同一个问题反复问时，八宝会主动给一条建议。开着「常驻观察」时，你停在同一处没进展她也会开口。每条建议会用一次模型",
+		proactiveEvery: "两次建议至少隔（分钟）",
+		tts: "朗读",
+		ttsOff: "关闭",
+		ttsSystem: "系统/Edge 语音",
+		ttsApi: "第三方 API",
+		ttsEdge: "Edge 在线语音",
+		ttsOffHint: "八宝不出声，只显示气泡",
+		ttsEdgeHint: "直连 Edge 的在线自然语音，不需要密钥和网关，音质最好。这是非官方接口，可能随时变化；失败时自动退回系统语音。要读的文字会发送到微软的语音服务",
+		edgeVoice: "Edge 音色",
+		edgeVoiceAuto: "自动（按文字语言选）",
+		ttsSystemHint: "用本机的语音。在 Windows 上装有 Edge 在线自然语音时优先用它（如 Xiaoxiao Online (Natural)）",
+		ttsApiHint: "用网关的语音合成接口（OpenAI 兼容的 /audio/speech）。失败时自动退回系统语音。要读的文字会发送到该网关",
+		ttsVoice: "系统语音",
+		ttsVoiceAuto: "自动（优先自然语音）",
+		ttsTest: "试听",
+		ttsTestLine: "我是八宝，听得到吗？",
+		apiGateway: "网关",
+		apiPick: "选择网关",
+		apiModel: "合成模型",
+		apiVoice: "音色",
+		apiSpeed: "语速",
+		apiSave: "保存语音接口",
+		wake: "语音唤醒",
+		wakeHint: "默认关闭。开启后桌宠会一直用麦克风听，只在检测到有人说话时，把那一小段录音发到识别网关；说「八宝，……」即可提问。别人的说话声、视频里的人声也会被送去识别，会产生用量。她自己朗读时不收听",
+		wakeWord: "唤醒词",
+		wakeWordHint: "留空则用她的名字。识别可能把名字听成近音字，常见的几种已兼容",
+		asrNote: "语音识别用的是「语音输入」页里选的网关和模型；没配置时唤醒不会工作。",
 	},
 	en: {
 		title: "Bambao pet",
@@ -80,6 +117,12 @@ const M = defineMessages({
 		patrol: "Background patrol",
 		patrolHint: "Checks disk, memory, CPU and battery on a timer and speaks up when something is wrong",
 		every: "Patrol interval (minutes)",
+		observe: "Always-on observation",
+		observeHint: "Off by default. When on, she glances at your screen in the background now and then to learn how you work (lasting habits only, never passwords, chats or document text). Screenshots go to the current model; she does not look while you are chatting or a task is running",
+		observeEvery: "Observation interval (minutes)",
+		observeModel: "Observation model",
+		observeModelHint: "Pick a cheaper model that can read images to keep the cost down. Observation chats stay out of the sidebar",
+		observeModelDefault: "Follow the default model",
 		notify: "Also show a system notification",
 		dialog: "Show a system dialog when approval is needed",
 		dialogHint: "You still get the request if the pet is covered (Windows only). No answer in 2 minutes counts as no",
@@ -116,6 +159,36 @@ const M = defineMessages({
 		resetDone: "Cleared",
 		saved: "Saved",
 		howTo: "Double-click her for the ask box; right-click toggles do-not-disturb; scroll to resize.",
+		voiceTitle: "Voice and initiative",
+		proactive: "Proactive suggestions",
+		proactiveHint: "When you hit repeated errors or keep asking the same thing, she offers one idea. With always-on observation she also speaks up when you stay stuck on the same screen. Each suggestion uses one model call",
+		proactiveEvery: "At least this many minutes between suggestions",
+		tts: "Read aloud",
+		ttsOff: "Off",
+		ttsSystem: "System / Edge voice",
+		ttsApi: "Third-party API",
+		ttsEdge: "Edge online voice",
+		ttsOffHint: "She stays silent and only shows bubbles",
+		ttsEdgeHint: "Connects straight to Edge's online natural voices: no key or gateway, best quality. It is an unofficial endpoint that may change; falls back to the system voice on failure. The text to read is sent to Microsoft's speech service",
+		edgeVoice: "Edge voice",
+		edgeVoiceAuto: "Automatic (by language of the text)",
+		ttsSystemHint: "Uses this computer's voices. On Windows she prefers Edge's online natural voices when installed (e.g. Xiaoxiao Online (Natural))",
+		ttsApiHint: "Uses a gateway's speech API (OpenAI-compatible /audio/speech). Falls back to the system voice on failure. The text to read is sent to that gateway",
+		ttsVoice: "System voice",
+		ttsVoiceAuto: "Automatic (natural voices first)",
+		ttsTest: "Try it",
+		ttsTestLine: "I'm Bambao. Can you hear me?",
+		apiGateway: "Gateway",
+		apiPick: "Choose a gateway",
+		apiModel: "Speech model",
+		apiVoice: "Voice",
+		apiSpeed: "Speed",
+		apiSave: "Save speech API",
+		wake: "Voice wake-up",
+		wakeHint: "Off by default. When on, the pet listens through the microphone and sends only the short clips where someone is speaking to the recognition gateway; say \"Bambao, ...\" to ask something. Other people's voices and voices in videos are sent too, which uses quota. She does not listen while she is talking",
+		wakeWord: "Wake word",
+		wakeWordHint: "Empty uses her name. Recognisers may hear it as a similar sound; the common ones are accepted",
+		asrNote: "Recognition uses the gateway and model chosen on the Voice input page; without it wake-up does nothing.",
 	},
 });
 
@@ -132,6 +205,25 @@ interface Settings {
 	patrolMinutes: number;
 	jarvisNotify: boolean;
 	jarvisDialog: boolean;
+	observe: boolean;
+	observeMinutes: number;
+	observeModel: string;
+	proactive: boolean;
+	proactiveMinutes: number;
+	ttsMode: "off" | "system" | "api" | "edge";
+	ttsVoice: string;
+	wake: boolean;
+	wakeWord: string;
+}
+interface TtsState {
+	gatewayId: string;
+	model: string;
+	voice: string;
+	speed: number;
+	configured: boolean;
+	edgeVoice: string;
+	edgeRate: number;
+	edgeVoices: { id: string; label: string; lang: string }[];
 }
 interface Trait {
 	id: string;
@@ -146,12 +238,140 @@ interface View {
 	lastPatrol: number;
 }
 
+function VoiceSection({ s, set }: { s: Settings; set: (patch: Partial<Settings>) => Promise<void> }) {
+	const t = useT(M);
+	const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+	const [gateways, setGateways] = useState<{ id: string; name: string; format: string; enabled?: boolean }[]>([]);
+	const [api, setApi] = useState({ gatewayId: "", model: "", voice: "", speed: 1 });
+	const [edge, setEdge] = useState<{ voice: string; rate: number; voices: TtsState["edgeVoices"] }>({ voice: "", rate: 1, voices: [] });
+	useEffect(() => {
+		void listVoices().then(setVoices);
+		const client = useStore.getState().client;
+		void client?.rpc("gateway.list", {}).then((list) => setGateways(list.filter((g) => g.enabled !== false && g.format !== "anthropic-messages" && g.format !== "google-generative-ai")));
+		void pluginCall<TtsState>("voice", "tts.state").then((x) => {
+			if (!x) return;
+			setApi({ gatewayId: x.gatewayId, model: x.model, voice: x.voice, speed: x.speed });
+			setEdge({ voice: x.edgeVoice ?? "", rate: x.edgeRate ?? 1, voices: x.edgeVoices ?? [] });
+		});
+	}, []);
+	// Chinese and English voices only, natural (Edge online) ones first
+	const usable = voices
+		.filter((v) => /^(zh|en)/i.test(v.lang))
+		.sort((a, b) => Number(/natural|online/i.test(b.name)) - Number(/natural|online/i.test(a.name)));
+	return (
+		<Section title={t("voiceTitle")}>
+			<Row label={t("proactive")} hint={t("proactiveHint")}>
+				<Toggle checked={s.proactive} onChange={(proactive) => void set({ proactive })} />
+			</Row>
+			{s.proactive && (
+				<Row label={t("proactiveEvery")}>
+					<Input type="number" min={1} max={50} value={s.proactiveMinutes} onChange={(e) => void set({ proactiveMinutes: Number(e.target.value) })} className="w-24" />
+				</Row>
+			)}
+			<Row label={t("tts")} hint={t(s.ttsMode === "api" ? "ttsApiHint" : s.ttsMode === "system" ? "ttsSystemHint" : s.ttsMode === "edge" ? "ttsEdgeHint" : "ttsOffHint")}>
+				<Segmented
+					value={s.ttsMode}
+					options={[
+						{ value: "off", label: t("ttsOff") },
+						{ value: "edge", label: t("ttsEdge") },
+						{ value: "system", label: t("ttsSystem") },
+						{ value: "api", label: t("ttsApi") },
+					]}
+					onChange={(ttsMode) => void set({ ttsMode })}
+				/>
+			</Row>
+			{s.ttsMode === "edge" && (
+				<>
+					<Row label={t("edgeVoice")}>
+						<Select
+							value={edge.voice}
+							onChange={(e) => {
+								const voice = e.target.value;
+								setEdge({ ...edge, voice });
+								void pluginCall<TtsState>("voice", "tts.configure", { edgeVoice: voice });
+							}}
+							className="w-64"
+						>
+							<option value="">{t("edgeVoiceAuto")}</option>
+							{edge.voices.map((v) => (
+								<option key={v.id} value={v.id}>
+									{v.label}
+								</option>
+							))}
+						</Select>
+					</Row>
+					<Row label={t("apiSpeed")}>
+						<Input type="number" step={0.1} min={0.5} max={2} value={edge.rate} onChange={(e) => setEdge({ ...edge, rate: Number(e.target.value) || 1 })} onBlur={() => void pluginCall<TtsState>("voice", "tts.configure", { edgeRate: edge.rate })} className="w-24" />
+					</Row>
+				</>
+			)}
+			{s.ttsMode === "system" && (
+				<Row label={t("ttsVoice")}>
+					<Select value={s.ttsVoice} onChange={(e) => void set({ ttsVoice: e.target.value })} className="w-64">
+						<option value="">{t("ttsVoiceAuto")}</option>
+						{usable.map((v) => (
+							<option key={v.voiceURI} value={v.name}>
+								{v.name} ({v.lang})
+							</option>
+						))}
+					</Select>
+				</Row>
+			)}
+			{s.ttsMode === "api" && (
+				<>
+					<Row label={t("apiGateway")}>
+						<Select value={api.gatewayId} onChange={(e) => setApi({ ...api, gatewayId: e.target.value })} className="w-64">
+							<option value="">{t("apiPick")}</option>
+							{gateways.map((g) => (
+								<option key={g.id} value={g.id}>
+									{g.name}
+								</option>
+							))}
+						</Select>
+					</Row>
+					<Row label={t("apiModel")}>
+						<Input value={api.model} onChange={(e) => setApi({ ...api, model: e.target.value })} placeholder="tts-1" spellCheck={false} className="w-48 font-mono" />
+					</Row>
+					<Row label={t("apiVoice")}>
+						<Input value={api.voice} onChange={(e) => setApi({ ...api, voice: e.target.value })} placeholder="alloy" spellCheck={false} className="w-48 font-mono" />
+					</Row>
+					<Row label={t("apiSpeed")}>
+						<Input type="number" step={0.1} min={0.5} max={2} value={api.speed} onChange={(e) => setApi({ ...api, speed: Number(e.target.value) || 1 })} className="w-24" />
+					</Row>
+					<div className="px-4 py-2">
+						<Button variant="outline" disabled={!api.gatewayId || !api.model.trim() || !api.voice.trim()} onClick={() => void pluginCall<TtsState>("voice", "tts.configure", api).then((r) => r && toast(t("saved")))}>
+							{t("apiSave")}
+						</Button>
+					</div>
+				</>
+			)}
+			{s.ttsMode !== "off" && (
+				<div className="px-4 py-2">
+					<Button variant="ghost" onClick={() => void speak(t("ttsTestLine"), { mode: s.ttsMode, voice: s.ttsVoice, client: useStore.getState().client ?? null })}>
+						{t("ttsTest")}
+					</Button>
+				</div>
+			)}
+			<Row label={t("wake")} hint={t("wakeHint")}>
+				<Toggle checked={s.wake} onChange={(wake) => void set({ wake })} />
+			</Row>
+			{s.wake && (
+				<Row label={t("wakeWord")} hint={t("wakeWordHint")}>
+					<Input defaultValue={s.wakeWord} key={`w${s.wakeWord}`} maxLength={16} placeholder={s.petName} className="w-40" onBlur={(e) => e.target.value !== s.wakeWord && void set({ wakeWord: e.target.value })} />
+				</Row>
+			)}
+			<div className="px-4 py-3 text-xs text-ink-500">{t("asrNote")}</div>
+		</Section>
+	);
+}
+
 const call = <T,>(method: string, params: Record<string, unknown> = {}) => pluginCall<T>(PET_PLUGIN, method, params);
 const time = (at: number) => new Date(at).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function PetSettings() {
 	const t = useT(M);
 	const enabled = useStore((s) => pluginActive(s.plugins, PET_PLUGIN));
+	const models = useStore((s) => s.models);
 	const [s, setS] = useState<Settings | null>(null);
 	const [view, setView] = useState<View | null>(null);
 	const [traits, setTraits] = useState<{ traits: Trait[]; layers: Record<string, string> } | null>(null);
@@ -229,7 +449,29 @@ export function PetSettings() {
 						<Row label={t("dialog")} hint={t("dialogHint")}>
 							<Toggle checked={s?.jarvisDialog ?? true} disabled={!s} onChange={(jarvisDialog) => void set({ jarvisDialog })} />
 						</Row>
+						<Row label={t("observe")} hint={t("observeHint")}>
+							<Toggle checked={s?.observe ?? false} disabled={!s} onChange={(observe) => void set({ observe })} />
+						</Row>
+						{s?.observe && (
+							<>
+							<Row label={t("observeModel")} hint={t("observeModelHint")}>
+								<Select value={s.observeModel ?? ""} onChange={(e) => void set({ observeModel: e.target.value })}>
+									<option value="">{t("observeModelDefault")}</option>
+									{models.map((m) => (
+										<option key={`${m.provider}/${m.id}`} value={`${m.provider}/${m.id}`}>
+											{m.name || m.id}
+										</option>
+									))}
+								</Select>
+							</Row>
+							<Row label={t("observeEvery")}>
+								<Input type="number" min={1} max={50} value={s.observeMinutes ?? 15} onChange={(e) => void set({ observeMinutes: Number(e.target.value) })} className="w-24" />
+							</Row>
+							</>
+						)}
 					</Section>
+
+					{s && <VoiceSection s={s} set={set} />}
 
 					<Section title={t("now")}>
 						<div className="space-y-3 p-4">

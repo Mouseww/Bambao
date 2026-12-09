@@ -31,6 +31,23 @@ export interface PetSettings {
 	jarvisNotify: boolean;
 	/** Native yes/no dialog when a device action needs approval. */
 	jarvisDialog: boolean;
+	/** 常驻观察: now and then she looks at the screen to learn how the user works (opt-in, off by default). */
+	observe: boolean;
+	observeMinutes: number;
+	/** Model for 常驻观察, as `provider/id`; empty follows the default model. A cheaper one keeps the cost down. */
+	observeModel: string;
+	/** 主动建议: when she sees the user struggling (repeated errors, the same question again and again, stuck on one screen) she offers one concrete idea. */
+	proactive: boolean;
+	/** At least this many minutes between two unprompted suggestions. */
+	proactiveMinutes: number;
+	/** Read her lines aloud: the webview's own voices (Edge's natural voices on Windows) or a gateway's speech API (voice plugin). */
+	ttsMode: "off" | "system" | "api" | "edge";
+	/** Name of the webview voice; empty picks a natural one in the language of the line. */
+	ttsVoice: string;
+	/** 语音唤醒: listen for her name through the microphone (opt-in). */
+	wake: boolean;
+	/** What wakes her; empty uses her name. */
+	wakeWord: string;
 }
 
 export const DEFAULT_SETTINGS: PetSettings = {
@@ -46,6 +63,15 @@ export const DEFAULT_SETTINGS: PetSettings = {
 	patrolMinutes: 10,
 	jarvisNotify: true,
 	jarvisDialog: true,
+	observe: false,
+	observeMinutes: 15,
+	observeModel: "",
+	proactive: true,
+	proactiveMinutes: 15,
+	ttsMode: "off",
+	ttsVoice: "",
+	wake: false,
+	wakeWord: "",
 };
 
 export type Mood = "idle" | "done" | "error" | "thinking" | "waiting" | "listening";
@@ -113,5 +139,7 @@ export interface PetLive {
 	action: { id: string; name: string; at: number } | null;
 	device: { cpu: number; memPct: number; at: number } | null;
 	jarvis: boolean;
+	/** What the pet window needs to talk and listen. */
+	voice: { tts: PetSettings["ttsMode"]; ttsVoice: string; wake: boolean; wakeWord: string };
 	now: number;
 }

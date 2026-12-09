@@ -285,6 +285,8 @@ export interface Jarvis {
 	ops: Record<string, (p: Record<string, unknown>) => unknown>;
 	start(): void;
 	reschedule(): void;
+	/** Open or close the window in which device_observe may take a screenshot. */
+	observing(on: boolean): void;
 	stop(): void;
 	contextSection(): string;
 	guidelines: string[];
@@ -314,6 +316,8 @@ export function createJarvis(host: JarvisHost): Jarvis {
 	let lastPatrol = saved.lastPatrol ?? 0;
 	let lastStatus: (Status & { at: number }) | null = null;
 	let patrolling = false;
+	/** True only while the host is running a 常驻观察 pass: device_observe refuses at any other time. */
+	let observing = false;
 
 	const cfg = () => host.settings();
 	const name = () => cfg().petName;
@@ -704,10 +708,16 @@ export function createJarvis(host: JarvisHost): Jarvis {
 		return text(r.out ? clip(r.out, 6000) : "(剪贴板为空，或不是文字)");
 	}
 
-	async function screenshot(toolCtx: PluginToolContext, signal?: AbortSignal): Promise<PluginToolResult> {
+	async function screenshot(toolCtx: PluginToolContext | undefined, signal?: AbortSignal, observe = false): Promise<PluginToolResult> {
 		if (!IS_WIN) return text("截屏目前只支持 Windows。");
-		const g = await gate({ tool: "device_screenshot", level: "act", summary: "截取当前屏幕", detail: "截图会交给 AI 看，可能包含屏幕上的私人内容。", toolCtx, signal });
-		if (!g.ok) return text(g.text);
+		if (observe) {
+			// The user opted in to 常驻观察 in settings; that stands in for a per-shot approval, but only inside the host's own pass.
+			const s = cfg();
+			if (!observing || !s.jarvis || !s.observe) return text("device_observe 只能在用户开启的「常驻观察」过程中使用。需要看屏幕请用 device_screenshot。");
+		} else {
+			const g = await gate({ tool: "device_screenshot", level: "act", summary: "截取当前屏幕", detail: "截图会交给 AI 看，可能包含屏幕上的私人内容。", toolCtx: toolCtx as PluginToolContext, signal });
+			if (!g.ok) return text(g.text);
+		}
 		fs.mkdirSync(shotsDir, { recursive: true });
 		for (const f of fs.readdirSync(shotsDir)) {
 			try {
@@ -727,7 +737,7 @@ export function createJarvis(host: JarvisHost): Jarvis {
 			{ env: { PET_F: file }, timeout: 20_000, signal },
 		);
 		if (!fs.existsSync(file)) return text(`截屏失败：${clip(r.err, 400)}`);
-		record({ tool: "device_screenshot", level: "act", summary: "截屏", verdict: "done" });
+		record({ tool: observe ? "device_observe" : "device_screenshot", level: observe ? "read" : "act", summary: observe ? "常驻观察截屏" : "截屏", verdict: "done" });
 		const data = fs.readFileSync(file);
 		const content: PluginToolResult["content"] = [{ type: "text", text: `已截屏：${file}` }];
 		if (data.length < 4 * 1024 * 1024) content.push({ type: "image", data: data.toString("base64"), mimeType: "image/png" });
@@ -933,6 +943,13 @@ export function createJarvis(host: JarvisHost): Jarvis {
 			execute: (_id, _p, signal, _u, toolCtx) => screenshot(toolCtx, signal),
 		},
 		{
+			name: "device_observe",
+			label: "常驻观察",
+			description: "Look at the user's screen during the periodic observation pass the user switched on. Refuses outside that pass; for a user request to look at the screen use device_screenshot.",
+			parameters: { type: "object", properties: {} },
+			execute: (_id, _p, signal) => screenshot(undefined, signal, true),
+		},
+		{
 			name: "device_notify",
 			label: "桌面通知",
 			description: "Pop a desktop notification and make the pet speak, e.g. when a long job finished or something needs attention. Harmless; no approval.",
@@ -1022,6 +1039,9 @@ export function createJarvis(host: JarvisHost): Jarvis {
 		ops,
 		start: schedulePatrol,
 		reschedule: schedulePatrol,
+		observing(on: boolean) {
+			observing = on;
+		},
 		stop() {
 			clearInterval(patrolTimer);
 			clearTimeout(firstTimer);

@@ -301,6 +301,34 @@ export async function transcribe(g: GatewayConfig, model: string, audio: Uint8Ar
 	return (json.text ?? "").trim();
 }
 
+// ---------- Speech synthesis ----------
+
+export interface SynthesizeOptions {
+	signal?: AbortSignal;
+	fetchImpl?: typeof fetch;
+	/** Speaking speed, 0.25..4 on OpenAI-compatible gateways. */
+	speed?: number;
+}
+
+/**
+ * Text to speech over an OpenAI-compatible `/audio/speech` endpoint (OpenAI, and most gateways and self-hosted servers that copy it).
+ * Returns MP3 bytes. Anthropic and Gemini formats have no such endpoint here.
+ */
+export async function synthesize(g: GatewayConfig, model: string, voice: string, input: string, options: SynthesizeOptions = {}): Promise<{ audio: Uint8Array; mimeType: string }> {
+	if (g.format === "anthropic-messages" || g.format === "google-generative-ai") throw new Error("这个网关不支持语音合成，请选 OpenAI 兼容的网关");
+	const doFetch = options.fetchImpl ?? fetch;
+	const base = g.baseUrl.replace(/\/+$/, "");
+	const speed = options.speed && Number.isFinite(options.speed) ? Math.min(4, Math.max(0.25, options.speed)) : undefined;
+	const res = await doFetch(`${base}/audio/speech`, {
+		method: "POST",
+		headers: { ...authHeaders(g), "content-type": "application/json" },
+		body: JSON.stringify({ model, voice, input, response_format: "mp3", ...(speed ? { speed } : {}) }),
+		signal: options.signal,
+	});
+	if (!res.ok) throw new Error(`语音合成失败（${res.status}）：${(await safeText(res)).slice(0, 200)}`);
+	return { audio: new Uint8Array(await res.arrayBuffer()), mimeType: "audio/mpeg" };
+}
+
 // ---------- Model catalogue ----------
 
 function catalogueHeaders(g: GatewayConfig): Record<string, string> {
@@ -389,3 +417,4 @@ async function safeText(res: Response): Promise<string> {
 	}
 }
 export * from "./external.ts";
+export * from "./edgeTts.ts";

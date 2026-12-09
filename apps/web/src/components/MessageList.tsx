@@ -1,8 +1,9 @@
 import { copyToClipboard } from "../lib/clipboard.ts";
+import { speak, stopSpeaking } from "../lib/petVoice.ts";
 import clsx from "clsx";
 import { Collapse } from "./ui.tsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, GitBranch, LoaderCircle, Pencil, RotateCcw, Target, Trash2 } from "lucide-react";
+import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, GitBranch, LoaderCircle, Pencil, RotateCcw, Square, Target, Trash2, Volume2 } from "lucide-react";
 import { type ReactNode, cloneElement, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote } from "@bambao/protocol";
 import { FileText } from "lucide-react";
@@ -83,6 +84,8 @@ const M = defineMessages({
 		compacted: "上下文已压缩",
 		copy: "复制",
 		copied: "已复制",
+		speak: "朗读",
+		stopSpeak: "停止朗读",
 		retry: "重试",
 		fork: "从此处 Fork 新会话",
 		delete: "删除",
@@ -143,6 +146,8 @@ const M = defineMessages({
 		compacted: "Context compacted",
 		copy: "Copy",
 		copied: "Copied",
+		speak: "Read aloud",
+		stopSpeak: "Stop reading",
 		retry: "Retry",
 		fork: "Fork a new chat from here",
 		delete: "Delete",
@@ -766,6 +771,7 @@ function TurnStats({ group, sessionId }: { group: { message: AssistantMessage; i
 function Actions({ index, indices, text, canRetry, align, onEdit }: { index: number; indices?: number[]; text: string; canRetry: boolean; align: "start" | "end"; onEdit?: () => void }) {
 	const t = useT(M);
 	const [copied, setCopied] = useState(false);
+	const [reading, setReading] = useState(false);
 	// What the chat's agent can do; a field an older server does not send counts as supported.
 	const caps = useStore((s) => s.session?.capabilities);
 	const canRewind = canRetry && caps?.rewind !== false;
@@ -789,6 +795,20 @@ function Actions({ index, indices, text, canRetry, align, onEdit }: { index: num
 				}}
 			>
 				{copied ? <Check className="icon-pop size-3.5 text-moss-400" /> : <Copy className="size-3.5" />}
+			</button>
+			<button
+				type="button"
+				className={btn}
+				title={reading ? t("stopSpeak") : t("speak")}
+				disabled={!text}
+				onClick={() => {
+					if (reading) return stopSpeaking();
+					setReading(true);
+					// Edge's online voice first (no setup); the webview's own voice takes over if that cannot be reached
+					void speak(text, { mode: "edge", voice: "", client: useStore.getState().client ?? null, max: 1500 }).finally(() => setReading(false));
+				}}
+			>
+				{reading ? <Square className="size-3.5 text-moss-400" /> : <Volume2 className="size-3.5" />}
 			</button>
 			{onEdit &&
 				reason(

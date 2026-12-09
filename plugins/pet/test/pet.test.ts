@@ -70,6 +70,11 @@ describe("pet plugin", () => {
 		expect(r.content[0].text).toMatch(/Saved/);
 		const secret = await tools.get("pet_remember").execute("5", { text: "我的密码是 hunter2", layer: "identity", source: "stated" });
 		expect(secret.content[0].text).toMatch(/Not saved/);
+		// 常驻观察: its own model, its own (hidden) folder, and device_observe refuses outside a pass
+		expect(rpcs.get("settings.set")!({ observeModel: "prov/model/x" }).observeModel).toBe("prov/model/x");
+		expect(String(rpcs.get("observe.root")!({}).root)).toContain("observe");
+		const peek = await tools.get("device_observe").execute("6", {}, undefined, undefined, tctx);
+		expect(peek.content[0].text).toMatch(/只能在|只支持 Windows/);
 		expect(published.length).toBeGreaterThan(0);
 	});
 });
