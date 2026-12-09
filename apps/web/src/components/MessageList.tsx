@@ -125,11 +125,11 @@ const M = defineMessages({
 		thinking: "Thoughts",
 		stepsDone: "{n} steps completed",
 		toolsRan: "Ran {n} commands",
-		sumSearch: "Searched {n} times",
-		sumRead: "Read {n} files",
-		sumEdit: "Edited {n} files",
-		sumRun: "Ran {n} commands",
-		sumFetch: "Fetched {n} pages",
+		sumSearch: "Searched {n}×",
+		sumRead: "Read {n} file(s)",
+		sumEdit: "Edited {n} file(s)",
+		sumRun: "Ran {n} command(s)",
+		sumFetch: "Fetched {n} page(s)",
 		sumOther: "{n} other",
 		sumRest: "and {n} more",
 		sumTotal: "{n} steps",
@@ -641,7 +641,6 @@ function ToolGroup({ rows, calls, tools, results, live = false, followed = false
 	const seconds = from !== null && to !== null && to >= from ? to - from : null;
 	// A finished run is summed up by kind ("searched 4 times, read 11 files, ran 21 commands"), never by name, so dozens of steps stay one short line.
 	const doneLine = (() => {
-		if (calls.length <= 2) return calls.map((c) => describeTool(t, c.name || tools[c.id]?.toolName || "", c.arguments)).join(", ");
 		const sum = summarizeTools(calls.map((c) => c.name || tools[c.id]?.toolName || ""));
 		const KEY = { search: "sumSearch", read: "sumRead", edit: "sumEdit", run: "sumRun", fetch: "sumFetch", other: "sumOther" } as const;
 		const text = sum.parts.map((p) => t(KEY[p.kind], { n: p.n })).join(", ");
@@ -656,7 +655,7 @@ function ToolGroup({ rows, calls, tools, results, live = false, followed = false
 		<div className="min-w-0">
 			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mb-1.5 flex max-w-full items-center gap-1.5 py-0.5 text-left text-sm text-ink-400 transition-colors hover:text-ink-100">
 				{(running || waiting) && <LoaderCircle className="size-3.5 shrink-0 animate-spin text-ember-400" />}
-				<span className={clsx("min-w-0 truncate", (running || waiting) && "thinking-shimmer")}>{waiting ? t("thinkingLive") : running ? (current && !open ? describeTool(t, current.name || tools[current.id]?.toolName || "", current.arguments) : t("toolsRunning", { n: calls.length })) : doneLine}{failed > 0 && t("toolsFailed", { n: failed })}{total && !running && !waiting && <span className="ml-1.5 text-xs text-ink-600">{total}</span>}{seconds !== null && <span className="ml-1.5 font-mono text-xs text-ink-600">{(seconds / 1000).toFixed(1)}s</span>}</span>
+				<span className={clsx("min-w-0 truncate", (running || waiting) && "thinking-shimmer")}>{waiting ? t("thinkingLive") : running ? (current && !open ? describeTool(t, current.name || tools[current.id]?.toolName || "", current.arguments) : t("toolsRunning", { n: calls.length })) : doneLine}{failed > 0 && t("toolsFailed", { n: failed })}{total && !running && !waiting && <span className="ml-1.5 text-xs text-ink-600">{total}</span>}</span>{seconds !== null && <span className="shrink-0 font-mono text-xs text-ink-600">{(seconds / 1000).toFixed(1)}s</span>}
 				<ChevronDown className={clsx("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
 			</button>
 			<Collapse open={open}>{list}</Collapse>
