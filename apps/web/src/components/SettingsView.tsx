@@ -12,6 +12,7 @@ import { initRuntimes } from "../lib/runtimes.ts";
 import { type Contrast, type Lang, SKINS, type SendMode, type Skin, setPrefs, type ThemeMode, usePrefs } from "../lib/prefs.ts";
 import { openSettings, pluginActive, type SettingsTab, setView, setWorkspaceWorktree, toast, updateHostSettings, useStore } from "../lib/store.ts";
 import { resetHints } from "../lib/hints.ts";
+import { Coachmark } from "./Coachmark.tsx";
 import { checkForUpdate, showUpdate, updaterSupported, useUpdater } from "../lib/updater.ts";
 import { GatewaysView } from "./GatewaysView.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
@@ -1025,6 +1026,7 @@ export function SettingsView() {
 								key={id}
 								type="button"
 								data-active={tab === id}
+								data-hint={id === "gateways" ? "tabGateways" : id === "voice" ? "tabVoice" : undefined}
 								onClick={() => openSettings(id)}
 								className={clsx(
 									"flex min-h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors max-md:min-h-11 @2xl:w-full",
@@ -1038,6 +1040,8 @@ export function SettingsView() {
 					</div>
 				))}
 			</nav>
+			<Coachmark id="tabGateways" side="right" />
+			<Coachmark id="tabVoice" side="right" />
 			<div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 				{tab === "general" && <GeneralSettings />}
 				{tab === "appearance" && <AppearanceSettings />}

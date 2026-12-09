@@ -115,7 +115,7 @@ function load(): Prefs {
 		idleUpdate: true,
 		previewChannel: false,
 		modelAliases: {},
-		seenHints: localStorage.getItem(KEY) !== null ? { settings: true } : {},
+		seenHints: localStorage.getItem(KEY) !== null ? { settings: true, tabGateways: true, tabVoice: true } : {},
 		sync: DEFAULT_SYNC,
 	};
 	try {

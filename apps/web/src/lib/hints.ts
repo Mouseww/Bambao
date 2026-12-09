@@ -1,10 +1,10 @@
 import { setPrefs, usePrefs } from "./prefs.ts";
 
 /** First-run hints: each is a bubble pointing at an element marked `data-hint="<id>"`, shown once. */
-export type HintId = "settings" | "voice";
+export type HintId = "settings" | "voice" | "tabGateways" | "tabVoice";
 
 /** A hint that waits for another to be dismissed first, so a new user never sees two bubbles at once. */
-const HINT_AFTER: Partial<Record<HintId, HintId>> = { voice: "settings" };
+const HINT_AFTER: Partial<Record<HintId, HintId>> = { voice: "settings", tabGateways: "settings", tabVoice: "tabGateways" };
 
 export function useHintVisible(id: HintId): boolean {
 	const dep = HINT_AFTER[id];
