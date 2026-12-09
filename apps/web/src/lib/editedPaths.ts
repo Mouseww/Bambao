@@ -29,3 +29,17 @@ export function editedPaths(messages: readonly ChatMessage[]): string[] {
 	for (const m of messages) for (const p of pathsOf(m)) seen.add(p);
 	return [...seen];
 }
+
+const slashes = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+
+/**
+ * Whether a changed file (repo-relative, forward slashes, as git lists it) is one of the paths the agent's tool calls named.
+ * Those are absolute or relative to the session folder, so they are compared by their tail.
+ */
+export function matchesEdited(filePath: string, edited: readonly string[]): boolean {
+	const file = slashes(filePath);
+	return edited.some((e) => {
+		const p = slashes(e);
+		return p === file || p.endsWith(`/${file}`);
+	});
+}

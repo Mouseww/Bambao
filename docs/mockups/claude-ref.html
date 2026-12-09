@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bambao · 对话与文件树 mockup</title>
+<style>
+/* Tokens copied from calm.html so this reads as the same product. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  --t-xs: 12px; --t-sm: 13px; --t-md: 14px; --t-lg: 16px;
+  --r-sm: 6px; --r-md: 10px; --r-pill: 999px; --ease: cubic-bezier(.2,.8,.2,1);
+}
+[data-theme="dark"] {
+  --bg:#161618; --side:#1b1b1e; --raise:#222226; --raise2:#2a2a2f; --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
+  --fg:#ececef; --fg2:#a3a3ab; --fg3:#6c6c75; --hover:rgba(255,255,255,.045); --sel:rgba(255,255,255,.08);
+  --acc:#ff6a2b; --acc-soft:rgba(255,106,43,.14); --ok:#3fb950; --warn:#d9a441; --bad:#f0616d; --shadow:0 12px 40px rgba(0,0,0,.45),0 0 0 1px var(--line2);
+}
+[data-theme="light"] {
+  --bg:#fff; --side:#f7f7f8; --raise:#fff; --raise2:#f2f2f4; --line:rgba(0,0,0,.07); --line2:rgba(0,0,0,.11);
+  --fg:#1d1d1f; --fg2:#6e6e76; --fg3:#a3a3aa; --hover:rgba(0,0,0,.035); --sel:rgba(0,0,0,.06);
+  --acc:#f05a1a; --acc-soft:rgba(240,90,26,.1); --ok:#1a7f37; --warn:#9a6700; --bad:#c62828; --shadow:0 12px 40px rgba(0,0,0,.12),0 0 0 1px var(--line2);
+}
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; }
+body { font:var(--t-md)/1.5 var(--font); color:var(--fg); background:#0d0d0e; display:flex; flex-direction:column; -webkit-font-smoothing:antialiased; }
+[data-theme="light"] body { background:#e9e9ec; }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+input { font:inherit; color:inherit; }
+svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+
+/* mockup chrome */
+.mk { display:flex; align-items:center; gap:8px; padding:10px 16px; font-size:13px; color:#c9c9cf; background:#0d0d0e; border-bottom:1px solid #222; flex-wrap:wrap; }
+[data-theme="light"] .mk { background:#e9e9ec; color:#333; border-color:#d4d4d8; }
+.mk b { font-weight:600; margin-right:8px; }
+.mk .tabs { display:flex; gap:2px; background:rgba(127,127,127,.12); padding:2px; border-radius:8px; }
+.mk .tabs button { padding:4px 12px; border-radius:6px; font-size:13px; }
+.mk .tabs button[aria-pressed="true"] { background:rgba(127,127,127,.28); }
+.mk .sp { flex:1; }
+.mk label { display:inline-flex; gap:6px; align-items:center; cursor:pointer; user-select:none; }
+.stage { flex:1; display:flex; gap:16px; padding:16px; min-height:0; }
+.win { flex:1; min-width:0; border-radius:12px; overflow:hidden; background:var(--bg); display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08); position:relative; }
+.notes { width:300px; flex:none; overflow:auto; font-size:13px; color:#c9c9cf; }
+[data-theme="light"] .notes { color:#333; }
+.notes h2 { font-size:15px; margin:2px 0 4px; color:#fff; font-weight:600; }
+[data-theme="light"] .notes h2 { color:#111; }
+.notes .lead { margin:0 0 14px; color:#8b8b93; }
+.notes ol { list-style:none; padding:0; margin:0; display:grid; gap:10px; }
+.notes li { display:grid; grid-template-columns:22px 1fr; gap:8px; }
+.notes li p { margin:0; } .notes li em { display:block; font-style:normal; color:#8b8b93; margin-top:2px; }
+.pin { width:20px; height:20px; border-radius:50%; background:#3b82f6; color:#fff; font:600 11px/20px var(--font); text-align:center; }
+.hold { margin-top:14px; padding:10px 12px; border-radius:10px; background:rgba(217,164,65,.12); color:#d9a441; font-size:12.5px; }
+
+/* shell */
+.title { height:40px; flex:none; display:flex; align-items:center; gap:4px; padding:0 0 0 10px; border-bottom:1px solid var(--line); }
+.crumb { display:flex; align-items:center; gap:6px; font-size:var(--t-sm); color:var(--fg2); margin-left:6px; }
+.crumb strong { color:var(--fg); font-weight:500; } .crumb .sep { color:var(--fg3); }
+.grow { flex:1; }
+.ib { width:28px; height:28px; display:inline-grid; place-items:center; border-radius:var(--r-sm); color:var(--fg2); }
+.ib:hover,.ib.on { background:var(--hover); color:var(--fg); }
+.body { flex:1; display:flex; min-height:0; }
+.side { width:240px; flex:none; background:var(--side); border-right:1px solid var(--line); display:flex; flex-direction:column; padding:8px; gap:2px; }
+.seg2 { display:grid; grid-template-columns:1fr 1fr; padding:2px; background:var(--sel); border-radius:8px; margin:2px 2px 8px; }
+.seg2 button { font-size:var(--t-sm); padding:4px 0; border-radius:6px; color:var(--fg2); }
+.seg2 button.on { background:var(--raise); color:var(--fg); box-shadow:0 1px 2px rgba(0,0,0,.2); }
+.nav,.row { display:flex; align-items:center; gap:10px; height:32px; padding:0 10px; border-radius:var(--r-sm); font-size:var(--t-md); }
+.nav:hover,.row:hover { background:var(--hover); } .nav svg { color:var(--fg2); }
+.sec { font-size:var(--t-xs); color:var(--fg3); padding:16px 10px 4px; }
+.row.ses { padding-left:32px; color:var(--fg2); position:relative; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row.ses.on { background:var(--sel); color:var(--fg); }
+.main { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--bg); }
+.scroll { flex:1; overflow:auto; }
+.col { max-width:700px; margin:0 auto; padding:28px 24px 12px; }
+.msg-u { display:flex; justify-content:flex-end; margin:4px 0 20px; }
+.msg-u div { background:var(--raise2); padding:10px 16px; border-radius:18px; max-width:80%; }
+.msg-a p { margin:0 0 12px; }
+.msg-a code { font:12.5px var(--mono); background:var(--sel); padding:1px 6px; border-radius:4px; }
+
+/* 1. folded tool summary: one gray line, click to open */
+.steps { margin:2px 0 12px; }
+.steps > button { display:inline-flex; align-items:center; gap:4px; font-size:var(--t-sm); color:var(--fg3); padding:2px 0; text-align:left; }
+.steps > button:hover { color:var(--fg2); }
+.steps > button svg { width:13px; height:13px; transition:transform .2s var(--ease); }
+.steps.open > button svg { transform:rotate(90deg); }
+.steps ul { list-style:none; margin:6px 0 4px 5px; padding:0 0 0 14px; border-left:1px solid var(--line2); display:none; }
+.steps.open ul { display:block; }
+.steps li { font-size:var(--t-sm); line-height:2; color:var(--fg3); display:flex; gap:8px; align-items:center; }
+.steps li code { background:none; color:var(--fg2); padding:0; }
+.steps li .d { margin-left:auto; font:var(--t-xs) var(--mono); }
+.steps.live > button .tx { background:linear-gradient(90deg,var(--fg3) 40%,var(--fg) 50%,var(--fg3) 60%) 0 0/200% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shm 1.6s linear infinite; }
+@keyframes shm { to { background-position:-200% 0; } }
+
+/* 2. change card */
+.chg { border:1px solid var(--line2); border-radius:12px; margin:4px 0 14px; overflow:hidden; background:var(--raise); }
+.chg-h { display:flex; align-items:center; gap:10px; padding:10px 14px; font-size:var(--t-sm); color:var(--fg2); }
+.chg-h b { font-weight:500; color:var(--fg); }
+.chg-h .undo { margin-left:auto; color:var(--fg3); padding:2px 8px; border-radius:6px; }
+.chg-h .undo:hover { background:var(--hover); color:var(--fg); }
+.chg-r { display:flex; align-items:center; gap:10px; padding:7px 14px; border-top:1px solid var(--line); font-size:var(--t-sm); }
+.chg-r:hover { background:var(--hover); cursor:pointer; }
+.chg-r svg { width:14px; height:14px; color:var(--fg3); }
+.chg-r .nm { color:var(--fg); }
+.chg-r .pa { color:var(--fg3); font-size:var(--t-xs); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.chg-r .st { margin-left:auto; font:var(--t-xs) var(--mono); white-space:nowrap; display:flex; gap:8px; }
+.chg-r .tag { font-size:11px; color:var(--ok); border:1px solid var(--line2); border-radius:4px; padding:0 4px; margin-left:2px; }
+.chg-f { display:flex; align-items:center; gap:10px; padding:8px 14px; border-top:1px solid var(--line); font-size:var(--t-sm); }
+.chg-f button { color:var(--fg2); } .chg-f button:hover { color:var(--fg); }
+.chg-f .st { margin-left:8px; font:var(--t-xs) var(--mono); display:flex; gap:8px; }
+.chg-f .more { color:var(--fg3); }
+.add { color:var(--ok); } .del { color:var(--bad); }
+.confirm { display:none; align-items:center; gap:10px; padding:10px 14px; border-top:1px solid var(--line); background:var(--acc-soft); font-size:var(--t-sm); }
+.chg.asking .confirm { display:flex; }
+.confirm .n { flex:1; } .confirm small { display:block; color:var(--fg2); font-size:var(--t-xs); }
+.btn { height:28px; padding:0 12px; border-radius:var(--r-sm); font-size:var(--t-sm); border:1px solid var(--line2); }
+.btn:hover { background:var(--hover); }
+.btn.pri { background:var(--fg); color:var(--bg); border-color:transparent; }
+.chg.undone .chg-r { opacity:.45; text-decoration:line-through; }
+.chg.undone .chg-r .st { text-decoration:none; }
+.chg.undone .undo { color:var(--fg2); }
+.chg .rst { display:none; } .chg.undone .rst { display:inline; } .chg.undone .nrm { display:none; }
+
+.dock { padding:0 24px 18px; display:flex; justify-content:center; }
+.comp { width:100%; max-width:700px; background:var(--raise); border:1px solid var(--line2); border-radius:20px; padding:12px 12px 10px 16px; }
+.comp .ph { color:var(--fg3); font-size:var(--t-lg); min-height:26px; }
+.cbar { display:flex; align-items:center; gap:4px; margin-top:8px; margin-left:-6px; }
+.chip { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:var(--r-pill); font-size:var(--t-sm); color:var(--fg2); }
+.send { width:32px; height:32px; border-radius:50%; background:var(--sel); color:var(--fg3); display:grid; place-items:center; }
+
+
+/* strip above composer (existing SessionChanges, gains undo) */
+.strip { width:100%; max-width:700px; border:1px solid var(--line2); border-radius:12px; background:var(--raise); overflow:hidden; }
+.strip-h { display:flex; align-items:center; font-size:var(--t-xs); }
+.strip-h .sl > span:not(.st) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; } .strip-h .sl { flex:1; min-width:0; display:flex; align-items:center; gap:8px; padding:6px 12px; text-align:left; color:var(--fg2); }
+.strip-h .sl:hover { color:var(--fg); }
+.strip-h .cv { width:14px; height:14px; transition:transform .15s var(--ease); } .strip.open .cv { transform:rotate(90deg); }
+.strip-h .ember { color:var(--acc); width:14px; height:14px; }
+.strip-h .st { flex:none; font:var(--t-xs) var(--mono); display:flex; gap:6px; }
+.strip-h .act { flex:none; white-space:nowrap; padding:6px 10px; color:var(--fg2); } .strip-h .act:hover { color:var(--fg); }
+.strip-h .act.em { color:var(--acc); }
+.strip .rst,.strip .confirm,.strip-l { display:none; }
+.strip.undone .rst { display:inline; } .strip.undone .nrm { display:none; }
+.strip.open .strip-l { display:block; max-height:180px; overflow:auto; border-top:1px solid var(--line); padding:4px; }
+.strip.asking .confirm { display:flex; }
+.strip.undone .strip-l { opacity:.45; }
+.strip.undone .chg-r .nm { text-decoration:line-through; }
+.strip .chg-r { border-top:0; border-radius:6px; padding:5px 10px; }
+.strip.flash { animation:fl 1.2s var(--ease); }
+@keyframes fl { 0%,40% { box-shadow:0 0 0 3px var(--acc-soft); border-color:var(--acc); } }
+/* per-turn one-liner */
+.turn { display:inline-flex; align-items:center; gap:8px; margin:2px 0 4px; font-size:var(--t-sm); color:var(--fg3); padding:2px 0; }
+.turn:hover { color:var(--fg); }
+.turn svg { width:13px; height:13px; }
+.turn .st { font:var(--t-xs) var(--mono); display:flex; gap:6px; }
+/* long step lists */
+.steps > button { max-width:100%; }
+.steps > button .tx { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.steps .more-n { margin-left:6px; font-size:var(--t-xs); color:var(--fg3); flex:none; opacity:.8; }
+.steps ul.scrollable { max-height:168px; overflow:auto; }
+.steps li.tail { color:var(--fg3); font-size:var(--t-xs); padding-left:2px; }
+
+/* 3. right panel with file tree */
+.rp.wide { width:min(640px,50%); }
+.chip { white-space:nowrap; }
+.rp-body { flex:1; display:flex; min-height:0; }
+.pv { flex:1; min-width:0; display:flex; flex-direction:column; }
+.pv-h { display:flex; align-items:center; gap:6px; height:36px; padding:0 8px 0 14px; border-bottom:1px solid var(--line); font-size:var(--t-sm); flex:none; }
+.pv-h .nm { font-weight:500; } .pv-h .pa { color:var(--fg3); font-size:var(--t-xs); margin-left:6px; }
+.pv-h .tg { display:inline-flex; padding:2px; border-radius:8px; background:var(--sel); }
+.pv-h .tg button { height:22px; padding:0 8px; border-radius:6px; color:var(--fg2); display:inline-grid; place-items:center; }
+.pv-h .tg button.on { background:var(--raise); color:var(--fg); box-shadow:0 1px 2px rgba(0,0,0,.2); }
+.pv-b { flex:1; overflow:auto; padding:20px 24px; font-size:var(--t-sm); line-height:1.75; }
+.pv-b h1 { font-size:20px; margin:0 0 10px; font-weight:600; } .pv-b p { margin:0 0 10px; color:var(--fg2); }
+.pv-b ul { margin:0 0 10px; padding-left:18px; color:var(--fg2); } .pv-b code { font:12px var(--mono); background:var(--sel); padding:1px 5px; border-radius:4px; }
+.pv-b pre { margin:0; font:12px/1.7 var(--mono); color:var(--fg2); white-space:pre-wrap; }
+.pv-b .ln { color:var(--fg3); display:inline-block; width:28px; user-select:none; }
+.pv-b .l { display:block; } .pv-b .ad { background:rgba(63,185,80,.12); }
+.tc { width:250px; flex:none; border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; background:var(--side); }
+.rp { width:340px; flex:none; border-left:1px solid var(--line); background:var(--bg); display:flex; flex-direction:column; min-height:0; }
+.rp-tabs { display:flex; align-items:center; gap:2px; height:40px; padding:0 8px; border-bottom:1px solid var(--line); flex:none; }
+.rp-tabs .t { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:var(--r-sm); font-size:var(--t-sm); color:var(--fg3); position:relative; }
+.rp-tabs .t:hover { color:var(--fg); background:var(--hover); }
+.rp-tabs .t.on { color:var(--fg); background:var(--sel); }
+.rp-tabs .t i { position:absolute; top:3px; right:4px; width:6px; height:6px; border-radius:50%; background:var(--acc); }
+.flt { display:flex; align-items:center; gap:8px; margin:10px 10px 6px; height:32px; padding:0 8px 0 10px; border-radius:8px; background:var(--raise2); border:1px solid transparent; color:var(--fg3); }
+.flt:focus-within { border-color:var(--line2); background:var(--raise); }
+.flt svg { width:14px; height:14px; }
+.flt input { flex:1; min-width:0; border:0; outline:0; background:none; font-size:var(--t-sm); }
+.flt input::placeholder { color:var(--fg3); }
+.flt kbd { font:11px var(--mono); color:var(--fg3); }
+.flt .x { display:none; } .flt.has .x { display:inline-grid; } .flt.has kbd { display:none; }
+.mode { display:flex; align-items:center; gap:6px; padding:0 10px 6px; font-size:var(--t-xs); color:var(--fg3); }
+.mode .pill { height:22px; padding:0 9px; border-radius:var(--r-pill); border:1px solid var(--line2); display:inline-flex; align-items:center; gap:5px; color:var(--fg2); }
+.mode .pill.on { background:var(--sel); color:var(--fg); border-color:transparent; }
+.mode .pill .dt { width:6px; height:6px; border-radius:50%; background:var(--warn); }
+.tree { outline:0; flex:1; overflow:auto; padding:2px 6px 10px; }
+.tr { display:flex; align-items:center; gap:6px; height:28px; padding:0 8px 0 4px; border-radius:var(--r-sm); font-size:var(--t-sm); cursor:default; }
+.tr:hover { background:var(--hover); }
+.tr.on { background:var(--sel); }
+.tr .cv { width:14px; height:14px; color:var(--fg3); transition:transform .15s var(--ease); }
+.tr .cv.open { transform:rotate(90deg); } .tr .cv.none { visibility:hidden; }
+.tr .fi { width:14px; height:14px; color:var(--fg3); }
+.tr .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--fg); }
+.tr .nm mark { background:var(--acc-soft); color:var(--fg); border-radius:2px; }
+.tr.dim .nm { color:var(--fg2); }
+.tr .g { width:14px; text-align:center; font:600 11px var(--mono); flex:none; }
+.tr .g.M { color:var(--warn); } .tr .g.A,.tr .g.U { color:var(--ok); } .tr .g.D { color:var(--bad); }
+.tr .g.dot::before { content:""; display:block; width:6px; height:6px; border-radius:50%; background:var(--warn); margin:0 auto; opacity:.8; }
+.tr .gc { font:11px var(--mono); color:var(--fg3); margin-right:2px; }
+.hit { padding:6px 12px 8px; font-size:var(--t-sm); border-radius:var(--r-sm); }
+.hit:hover { background:var(--hover); }
+.hit .f { color:var(--fg); } .hit .f small { color:var(--fg3); margin-left:6px; font-size:var(--t-xs); }
+.hit .l { font:var(--t-xs) var(--mono); color:var(--fg2); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hit mark { background:var(--acc-soft); color:var(--fg); }
+.rp-ft { flex:none; border-top:1px solid var(--line); padding:8px 14px; font-size:var(--t-xs); color:var(--fg3); display:flex; gap:12px; }
+.empty { padding:24px 12px; text-align:center; color:var(--fg3); font-size:var(--t-sm); }
+
+/* 4. tab container alternatives */
+.alts { padding:28px; overflow:auto; display:grid; grid-template-columns:repeat(3,1fr); gap:20px; align-content:start; }
+.alt h3 { margin:0 0 2px; font-size:var(--t-md); font-weight:600; }
+.alt p { margin:0 0 12px; font-size:var(--t-sm); color:var(--fg2); min-height:60px; }
+.alt .mini { height:300px; border:1px solid var(--line2); border-radius:12px; overflow:hidden; display:flex; background:var(--bg); }
+.alt .mini .cn { flex:1; background:var(--bg); display:grid; place-items:center; color:var(--fg3); font-size:var(--t-xs); }
+.alt .mini .pn { width:190px; border-left:1px solid var(--line); display:flex; flex-direction:column; }
+.alt .pro,.alt .con { font-size:var(--t-xs); margin-top:10px; color:var(--fg2); line-height:1.7; }
+.alt .pro b { color:var(--ok); font-weight:500; } .alt .con b { color:var(--bad); font-weight:500; }
+.alt .rail { width:36px; border-left:1px solid var(--line); background:var(--side); display:flex; flex-direction:column; align-items:center; padding-top:6px; gap:2px; }
+.alt .doc { display:flex; align-items:center; gap:6px; height:30px; padding:0 8px; border-bottom:1px solid var(--line); font-size:var(--t-xs); color:var(--fg2); }
+.alt .doc .d { padding:3px 8px; border-radius:6px; white-space:nowrap; }
+.alt .doc .d.on { background:var(--sel); color:var(--fg); }
+.alt .seg3 { display:flex; margin:8px; padding:2px; background:var(--sel); border-radius:8px; }
+.alt .seg3 span { flex:1; text-align:center; font-size:var(--t-xs); padding:3px 0; border-radius:6px; color:var(--fg2); }
+.alt .seg3 span.on { background:var(--raise); color:var(--fg); box-shadow:0 1px 2px rgba(0,0,0,.2); }
+.alt .lines { padding:6px 10px; display:grid; gap:6px; }
+.alt .lines i { height:8px; border-radius:4px; background:var(--sel); display:block; }
+.rec { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:var(--acc-soft); color:var(--acc); margin-left:6px; vertical-align:2px; }
+</style>
+</head>
+<body>
+<div class="mk">
+  <b>Bambao 对话与文件树</b>
+  <div class="tabs" id="tabs"></div>
+  <span class="sp"></span>
+  <label><input type="checkbox" id="light" /> 浅色</label>
+</div>
+<div class="stage">
+  <div class="win" id="win"></div>
+  <aside class="notes" id="notes"></aside>
+</div>
+
+<script>
+const I = {
+  chev:'<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  file:'<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  code:'<svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>',
+  folder:'<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  term:'<svg viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 17h7"/></svg>',
+  globe:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+  diff:'<svg viewBox="0 0 24 24"><path d="M7 4v12M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 8v4a3 3 0 0 1-3 3h-3"/></svg>',
+  chat:'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg>',
+  x:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  panel:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>',
+  undo:'<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+};
+const ic = (n, c='') => I[n].replace('<svg', `<svg class="${c}"`);
+
+/* ---------- shell pieces ---------- */
+const sidebar = `
+<aside class="side">
+  <div class="seg2"><button class="on">个人</button><button>工作</button></div>
+  <div class="nav">${ic('plus')}新对话</div>
+  <div class="nav">${ic('search')}搜索</div>
+  <div class="sec">Bambao</div>
+  <div class="row ses on">桌面宠物提醒按钮</div>
+  <div class="row ses">上下文续接</div>
+  <div class="row ses">宠物皮肤切换</div>
+  <div class="sec">Bambao-Center</div>
+  <div class="row ses">部署脚本整理</div>
+</aside>`;
+const title = (panelOn) => `
+<div class="title">
+  <span class="ib">${ic('panel')}</span>
+  <div class="crumb"><span>Bambao</span><span class="sep">/</span><strong>桌面宠物提醒按钮</strong></div>
+  <span class="grow"></span>
+  <span class="ib ${panelOn?'on':''}">${ic('panel')}</span>
+  <span style="width:8px"></span>
+</div>`;
+const composer = `
+<div class="dock"><div class="comp"><div class="ph">继续追问，或直接说下一步</div>
+  <div class="cbar"><span class="chip">${ic('plus')}</span><span class="chip">Opus 5.5 · 中等</span><span class="chip">自动</span><span class="grow"></span><span class="send">${ic('chev')}</span></div></div></div>`;
+
+/* ---------- screen 1: chat ---------- */
+const files = [
+  ['PetCard.tsx','apps/web/src/components','+38','−4',''],
+  ['PetApp.tsx','apps/web/src/components','+21','−6',''],
+  ['petAlerts.ts','apps/web/src/lib','+19','−2','新增'],
+  ['petAlerts.test.ts','apps/web/src/lib','+8','−0','新增'],
+  ['pet.md','docs','+6','−1',''],
+];
+const rowH = (f) => `<div class="chg-r">${ic('file')}<span class="nm">${f[0]}</span><span class="pa">${f[1]}</span>${f[4]?`<span class="tag">${f[4]}</span>`:''}<span class="st"><span class="add">${f[2]}</span><span class="del">${f[3]}</span></span></div>`;
+function chatScreen() {
+  const big = [
+    ['search','搜索 <code>alertButtons</code>','0.4s'],['file','读取 <code>PetCard.tsx</code>','0.1s'],['file','读取 <code>PetApp.tsx</code>','0.1s'],
+    ['search','搜索 <code>pet.alert</code>','0.3s'],['file','读取 <code>petAlerts.ts</code>','0.1s'],['term','运行 <code>pnpm test petAlerts</code>','3.2s'],
+    ['file','修改 <code>PetCard.tsx</code>','0.1s'],['file','修改 <code>petAlerts.ts</code>','0.1s'],['term','运行 <code>pnpm typecheck</code>','8.9s'],
+    ['file','读取 <code>pet.md</code>','0.1s'],['file','修改 <code>pet.md</code>','0.1s'],['term','运行 <code>pnpm test</code>','21.4s'],
+  ];
+  return `
+${title(false)}
+<div class="body">${sidebar}
+<main class="main"><div class="scroll"><div class="col">
+  <div class="msg-u"><div>先把提醒按钮的类型定义补上</div></div>
+  <div class="msg-a">
+    <div class="steps"><button>${ic('chev')}<span class="tx">已搜索 代码, 已读取 PetCard.tsx</span></button>
+      <ul><li>${ic('search')}搜索 <code>alertButtons</code><span class="d">0.4s</span></li><li>${ic('file')}读取 <code>PetCard.tsx</code><span class="d">0.1s</span></li></ul></div>
+    <p>按钮类型已经加到 <code>PetCard.tsx</code> 和 <code>PetApp.tsx</code>，通知本身还不带按钮。</p>
+    <button class="turn" data-t="1">${ic('diff')}已更改 2 个文件${ic('chev')}</button>
+  </div>
+  <div class="msg-u"><div>把按钮接到通知里，并补上测试</div></div>
+  <div class="msg-a">
+    <div class="steps" id="s1"><button>${ic('chev')}<span class="tx">已搜索 4 次, 已读取 11 个文件, 已运行 21 个命令</span><span class="more-n">共 47 步</span></button>
+      <ul class="scrollable">${big.map(r=>`<li>${ic(r[0])}${r[1]}<span class="d">${r[2]}</span></li>`).join('')}<li class="tail">…… 还有 35 步</li></ul></div>
+    <p>提醒按钮现在会随通知一起下发。点击后走 <code>pet.alert.action</code>，不再依赖弹窗是否还开着。</p>
+    <div class="steps live"><button>${ic('chev')}<span class="tx">正在运行 1 个命令</span></button></div>
+    <p>测试已经补上，正在跑全量检查。</p>
+    <button class="turn" id="turn" data-t="2">${ic('diff')}已更改 3 个文件${ic('chev')}</button>
+  </div>
+</div></div>
+<div class="dock" style="flex-direction:column;align-items:center;gap:8px">
+  <div class="strip" id="chg">
+    <div class="strip-h"><button class="sl" id="tog">${ic('chev','cv')}${ic('diff','ember')}<span class="nrm">本对话修改了 5 个文件</span><span class="rst">已撤销 5 个文件的改动</span><span class="st nrm"><span class="add">+92</span><span class="del">−13</span></span></button>
+      <button class="act" id="undo"><span class="nrm">撤销</span><span class="rst">重做</span></button>
+      <button class="act em">审查全部</button></div>
+    <div class="confirm"><div class="n">撤销这 5 个文件的全部改动？<small>文件会回到本对话开始前的内容；本对话之外的修改不受影响</small></div>
+      <button class="btn" id="no">取消</button><button class="btn pri" id="yes">撤销</button></div>
+    <div class="strip-l">${files.map(rowH).join('')}</div>
+  </div>
+  <div class="comp" style="margin:0"><div class="ph">继续追问，或直接说下一步</div>
+    <div class="cbar"><span class="chip">${ic('plus')}</span><span class="chip">Opus 5.5 · 中等</span><span class="chip">自动</span><span class="grow"></span><span class="send">${ic('chev')}</span></div></div>
+</div></main>
+<aside class="rp wide" id="cp" style="display:none">
+  <div class="rp-tabs"><span class="t">${ic('folder')}文件</span><span class="t on">${ic('diff')}变更</span><span class="t">${ic('term')}终端</span><span class="t">${ic('globe')}浏览器</span><span class="grow"></span><span class="ib" id="cpx">${ic('x')}</span></div>
+  <div class="rp-body">
+    <section class="pv"><div class="pv-h"><span class="nm">petAlerts.ts</span><span class="pa">apps/web/src/lib</span><span class="grow"></span><span class="st2" title="相对 git 基线的累计改动">累计 <span class="add">+19</span> <span class="del">−2</span></span></div>
+      <div class="pv-b">${lines(['export function PetCard({ alert }: Props) {','+  const buttons = alert.buttons ?? [];','  return (','    <div className="pet-card">','+      {buttons.map((b) => <button key={b.id} onClick={() => act(b)}>{b.label}</button>)}','    </div>','  );','}'])}</div></section>
+    <div class="tc"><div class="mode" style="padding-top:12px" id="cpt">本轮改动 · 3 个文件</div><div class="tree" id="cpl">${files.slice(2).map((f,i)=>`<div class="tr ${i===0?'on':''}"><span class="fi">${ic('file')}</span><span class="nm">${f[0]}</span><span class="gc"><span class="add">${f[2]}</span> <span class="del">${f[3]}</span></span></div>`).join('')}</div></div>
+  </div>
+</aside></div>`;
+}
+function chatAfter(el) {
+  el.querySelectorAll('.steps > button').forEach(b => b.onclick = () => b.parentElement.classList.toggle('open'));
+  const chg = el.querySelector('#chg');
+  el.querySelector('#tog').onclick = () => chg.classList.toggle('open');
+  el.querySelector('#undo').onclick = () => chg.classList.contains('undone') ? chg.classList.remove('undone') : (chg.classList.add('open'), chg.classList.toggle('asking'));
+  el.querySelector('#no').onclick = () => chg.classList.remove('asking');
+  el.querySelector('#yes').onclick = () => { chg.classList.remove('asking'); chg.classList.add('undone'); };
+  const cp = el.querySelector('#cp');
+  const setT = (t) => {
+    const fs = t === '1' ? files.slice(0,2) : files.slice(2);
+    el.querySelector('#cpt').textContent = `本轮改动 · ${fs.length} 个文件`;
+    el.querySelector('#cpl').innerHTML = fs.map((f,i)=>`<div class="tr ${i===0?'on':''}"><span class="fi">${ic('file')}</span><span class="nm">${f[0]}</span><span class="gc"><span class="add">${f[2]}</span> <span class="del">${f[3]}</span></span></div>`).join('');
+    el.querySelector('#cp .pv-h .nm').textContent = fs[0][0]; el.querySelector('#cp .pv-h .pa').textContent = fs[0][1]; el.querySelector('#cp .st2').innerHTML = `累计 <span class="add">${fs[0][2]}</span> <span class="del">${fs[0][3]}</span>`;
+  };
+  el.querySelectorAll('.turn').forEach(b => b.onclick = () => { const same = cp.style.display !== 'none' && cp.dataset.t === b.dataset.t; cp.dataset.t = b.dataset.t; setT(b.dataset.t); cp.style.display = same ? 'none' : ''; });
+  el.querySelector('#cpx').onclick = () => { cp.style.display = 'none'; };
+  el.querySelector('.strip-h .act.em').onclick = () => { cp.dataset.t = 'all'; el.querySelector('#cpt').textContent = '本对话改动 · 5 个文件'; el.querySelector('#cpl').innerHTML = files.map((f,i)=>`<div class="tr ${i===0?'on':''}"><span class="fi">${ic('file')}</span><span class="nm">${f[0]}</span><span class="gc"><span class="add">${f[2]}</span> <span class="del">${f[3]}</span></span></div>`).join(''); cp.style.display = ''; };
+}
+
+/* ---------- screen 2: file tree ---------- */
+const T = [
+  {n:'.github',d:1,g:''},
+  {n:'apps',d:1,g:'dot',open:1,kids:[
+    {n:'web',d:1,g:'dot',open:1,kids:[
+      {n:'src',d:1,g:'dot',open:1,kids:[
+        {n:'components',d:1,g:'dot',open:1,kids:[
+          {n:'PetApp.tsx',g:'M'},{n:'PetCard.tsx',g:'M'},{n:'PetLauncher.tsx',g:''},{n:'PetMenu.tsx',g:''},{n:'Sidebar.tsx',g:''}]},
+        {n:'lib',d:1,g:'dot',open:1,kids:[{n:'petAlerts.test.ts',g:'A'},{n:'petAlerts.ts',g:'A'},{n:'i18n.ts',g:''}]},
+        {n:'App.tsx',g:''}]}]},
+    {n:'server',d:1,g:''},{n:'desktop',d:1,g:''}]},
+  {n:'docs',d:1,g:'dot',kids:[{n:'pet.md',g:'M'},{n:'groups.md',g:''}]},
+  {n:'packages',d:1,g:''},
+  {n:'plugins',d:1,g:''},
+  {n:'.gitignore',g:''},
+  {n:'package.json',g:''},
+  {n:'README.md',g:'M',sel:1},
+  {n:'pnpm-lock.yaml',g:''},
+];
+const CONTENT = [
+  {f:'PetCard.tsx',p:'apps/web/src/components',l:42,t:'const alertButtons = alert.buttons ?? [];'},
+  {f:'petAlerts.ts',p:'apps/web/src/lib',l:7,t:'export function alertButtons(a: PetAlert) {'},
+  {f:'pet.md',p:'docs',l:118,t:'提醒按钮随通知一起下发，点击走 pet.alert.action'},
+];
+const lines = (a) => '<pre>' + a.map((t,i) => `<span class="l ${t[0]==='+'?'ad':''}"><span class="ln">${i+1}</span>${t.replace(/^\+/,'').replace(/</g,'&lt;')}</span>`).join('') + '</pre>';
+const DOCS = {
+  'README.md': {p:'项目根目录', md:'<h1>Bambao</h1><p>桌面端 AI 助手，带一只叫八宝的桌面宠物。</p><ul><li><code>apps/web</code> 界面</li><li><code>apps/server</code> 本地服务</li><li><code>plugins</code> 插件</li></ul><p>提醒按钮随通知一起下发，点击走 <code>pet.alert.action</code>。</p>',
+    src:lines(['# Bambao','','桌面端 AI 助手，带一只叫八宝的桌面宠物。','','- `apps/web` 界面','- `apps/server` 本地服务','+- `plugins` 插件','','+提醒按钮随通知一起下发。'])},
+  'PetCard.tsx': {p:'apps/web/src/components', md:'<p>源文件没有渲染预览，已自动切到源码。</p>',
+    src:lines(['export function PetCard({ alert }: Props) {','+  const buttons = alert.buttons ?? [];','  return (','    <div className="pet-card">','+      {buttons.map((b) => <button key={b.id} onClick={() => act(b)}>{b.label}</button>)}','    </div>','  );','}'])},
+  _: {p:'', md:'<p>选一个文件查看内容。</p>', src:lines(['// 源码预览'])},
+};
+let q = '', onlyChanged = false;
+const hl = (s, k) => k ? s.replace(new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'), m => `<mark>${m}</mark>`) : s;
+function flat(nodes, depth, out, forceOpen) {
+  nodes.forEach(n => {
+    const keep = (x) => (!onlyChanged || x.g) && (!q || x.n.toLowerCase().includes(q.toLowerCase()) || (x.kids && x.kids.some(keep)));
+    if (!keep(n)) return;
+    out.push({n, depth});
+    if (n.kids && (n.open || q || onlyChanged)) flat(n.kids, depth+1, out);
+  });
+  return out;
+}
+function treeHTML() {
+  if (q.startsWith('?')) {
+    const k = q.slice(1).trim();
+    const hits = k ? CONTENT.filter(c => c.t.toLowerCase().includes(k.toLowerCase())) : [];
+    if (!k) return `<div class="empty">输入 ? 后接关键词，在文件内容里搜索</div>`;
+    if (!hits.length) return `<div class="empty">没有找到「${k}」</div>`;
+    return `<div class="mode" style="padding-top:4px">${hits.length} 处匹配</div>` + hits.map(h => `<div class="hit"><div class="f">${h.f}<small>${h.p}</small></div><div class="l">${h.l}  ${hl(h.t,k)}</div></div>`).join('');
+  }
+  const rows = flat(T, 0, []);
+  if (!rows.length) return `<div class="empty">没有名称包含「${q}」的文件<br><small>想搜文件内容，在前面加 ?</small></div>`;
+  return rows.map(({n, depth}) => `<div class="tr ${n.sel?'on':''} ${n.n.startsWith('.')?'dim':''}" style="padding-left:${4+depth*14}px" data-n="${n.n}">
+    ${n.kids || n.d ? `<span class="cv ${n.kids && (n.open||q||onlyChanged)?'open':''} ${n.kids?'':'none'}">${ic('chev')}</span>` : `<span class="cv none">${ic('chev')}</span>`}
+    <span class="fi">${ic(n.d?'folder':'file')}</span><span class="nm">${hl(n.n,q)}</span>
+    <span class="g ${n.g}">${n.g==='dot'?'':n.g}</span></div>`).join('');
+}
+function treeScreen() {
+  return `
+${title(true)}
+<div class="body">${sidebar}
+<main class="main"><div class="scroll"><div class="col">
+  <div class="msg-u"><div>看一下 README 有没有要改的</div></div>
+  <div class="msg-a"><p>README 里的项目结构还是旧的，右侧文件树里 <code>M</code> 标记的就是本轮改过的文件。</p></div>
+</div></div>${composer}</main>
+<aside class="rp wide">
+  <div class="rp-tabs">
+    <span class="t on">${ic('folder')}文件</span><span class="t">${ic('diff')}变更<i></i></span><span class="t">${ic('term')}终端</span><span class="t">${ic('globe')}浏览器</span>
+    <span class="grow"></span><span class="ib">${ic('x')}</span>
+  </div>
+  <div class="rp-body">
+  <section class="pv"><div class="pv-h"><span class="nm" id="pvn">README.md</span><span class="pa" id="pvp">项目根目录</span><span class="grow"></span>
+    <span class="tg"><button class="on" id="m1" title="渲染预览">${ic('file')}</button><button id="m2" title="源码">${ic('code')}</button></span><span class="ib" title="复制">${ic('plus')}</span></div>
+    <div class="pv-b" id="pvb"></div></section>
+  <div class="tc">
+  <div class="flt" id="flt">${ic('search')}<input id="q" placeholder="筛选文件，或输入 ? 搜索内容" /><kbd>Ctrl P</kbd><button class="ib x" id="clr" style="width:20px;height:20px">${ic('x')}</button></div>
+  <div class="mode"><button class="pill" id="oc"><span class="dt"></span>只看改动 <b style="font-weight:500">5</b></button><span class="grow"></span><span>Bambao · main</span></div>
+  <div class="tree" id="tree"></div>
+  <div class="rp-ft"><span><span style="color:var(--warn)">M</span> 已修改</span><span><span style="color:var(--ok)">A</span> 新增</span><span><span style="color:var(--warn)">●</span> 含改动</span></div>
+  </div></div>
+</aside></div>`;
+}
+function treeAfter(el) {
+  const tree = el.querySelector('#tree'), qi = el.querySelector('#q'), flt = el.querySelector('#flt');
+  const render = () => { tree.innerHTML = treeHTML(); flt.classList.toggle('has', !!q); el.querySelector('#oc').classList.toggle('on', onlyChanged); };
+  qi.oninput = () => { q = qi.value; render(); };
+  el.querySelector('#clr').onclick = () => { q = ''; qi.value = ''; render(); };
+  el.querySelector('#oc').onclick = () => { onlyChanged = !onlyChanged; render(); };
+  tree.onclick = (e) => {
+    const r = e.target.closest('.tr'); if (!r) return;
+    const find = (ns) => ns.reduce((a,n) => a || (n.n===r.dataset.n ? n : n.kids && find(n.kids)), null);
+    const n = find(T);
+    if (n.kids) n.open = !n.open;
+    else { (function clear(ns){ ns.forEach(x => { x.sel = 0; x.kids && clear(x.kids); }); })(T); n.sel = 1; cur = n; pv(); }
+    render();
+  };
+  let cur = {n:'README.md', g:'M'}, src = false;
+  const pv = () => {
+    const d = DOCS[cur.n] || DOCS._;
+    el.querySelector('#pvn').textContent = cur.n;
+    el.querySelector('#pvp').textContent = d.p;
+    el.querySelector('#m1').classList.toggle('on', !src); el.querySelector('#m2').classList.toggle('on', src);
+    el.querySelector('#pvb').innerHTML = src ? d.src : d.md;
+  };
+  el.querySelector('#m1').onclick = () => { src = false; pv(); };
+  el.querySelector('#m2').onclick = () => { src = true; pv(); };
+  render(); pv();
+}
+
+/* ---------- screen 3: tab container alternatives ---------- */
+function tabsScreen() {
+  const lines = '<div class="lines"><i style="width:80%"></i><i style="width:60%"></i><i style="width:70%"></i><i style="width:40%"></i></div>';
+  return `<div class="scroll"><div class="alts">
+  <div class="alt"><h3>A. 保持现状，只加状态<span class="rec">推荐</span></h3>
+    <p>顶部仍是固定的 文件 / 变更 / 终端 / 浏览器。不做 + 菜单，不做可关闭的文件标签；打开的文件在面板内部以单个预览出现。</p>
+    <div class="mini"><div class="cn">对话</div><div class="pn">
+      <div class="rp-tabs" style="padding:0 4px;gap:0"><span class="t on" style="padding:0 6px">文件</span><span class="t" style="padding:0 6px">变更<i></i></span><span class="t" style="padding:0 6px">终端</span></div>${lines}</div></div>
+    <div class="pro"><b>好</b> 和现在一致，改动最小；变更标签上的小点就能提示有新改动<br><b>差</b> 以后加图片、视频预览要另想办法</div></div>
+  <div class="alt"><h3>B. 右侧窄图标栏</h3>
+    <p>工具入口竖排在窗口最右边（文件、变更、终端、浏览器、任务），点哪个就展开对应面板，再点收起。像 VS Code 的活动栏。</p>
+    <div class="mini"><div class="cn">对话</div><div class="pn">${lines}</div>
+      <div class="rail"><span class="ib on">${ic('folder')}</span><span class="ib">${ic('diff')}</span><span class="ib">${ic('term')}</span><span class="ib">${ic('globe')}</span></div></div>
+    <div class="pro"><b>好</b> 入口常驻、不占面板宽度，扩展新工具只多一个图标<br><b>差</b> 图标没有文字，新用户要靠悬停才认得；窄屏要多让出 36px</div></div>
+  <div class="alt"><h3>C. 分段切换加文件小标签</h3>
+    <p>工具类用一排分段控件（和侧栏的 个人/工作 同款），打开的文件另起一行小标签。把「工具」和「文档」两种东西分开，避免混在一排。</p>
+    <div class="mini"><div class="cn">对话</div><div class="pn">
+      <div class="seg3"><span class="on">文件</span><span>变更</span><span>终端</span><span>浏览器</span></div>
+      <div class="doc"><span class="d on">README.md ×</span><span class="d">PetCard.tsx</span></div>${lines}</div></div>
+    <div class="pro"><b>好</b> 层级清楚，图片、视频预览可以作为文档标签出现<br><b>差</b> 垂直方向多一行，信息密度略高</div></div>
+  </div></div>`;
+}
+
+/* ---------- registry ---------- */
+const SCREENS = [
+  {id:'chat', name:'1 对话与改动', html:chatScreen, after:chatAfter, notes:{
+    h:'折叠摘要与改动', lead:'外壳沿用现有界面。点一下都能试：展开摘要、点每轮的改动行、点输入框上方的撤销。',
+    items:[
+      ['摘要行只按类型统计，不罗列文件名：「已搜索 4 次, 已读取 11 个文件, 已运行 21 个命令」。最多显示 3 类，超出的并成「等 N 项」；整行单行省略，右边另写「共 47 步」。','只有一两步时才写具体名字，例如「已读取 PetCard.tsx」。'],
+      ['展开后是逐条记录和耗时，列表最高 168px 内部滚动，太长的只显示前 12 步，再给「还有 N 步」。','不会把对话撑得很长。'],
+      ['正在运行的一行文字有流光。','沿用现有 thinking-shimmer。'],
+      ['消息轮级：每轮回复末尾一行灰字「已更改 3 个文件」，只写文件数，不带 +/−。点击打开右侧变更面板，只列这一轮改的文件，输入框上方的条不动。','+/− 是相对 git 基线的累计值，按轮算不准，所以不在这一行显示；面板里的 diff 标明「累计」。'],
+      ['会话级：输入框上方仍是现有的「本对话修改了 5 个文件」条，数字是两轮合计，位置和展开方式不变，只多一个「撤销」。点撤销在条内确认，确认后整条变灰，按钮变「重做」。','整个会话级撤销放在原有功能里。按轮撤销需要记录每轮快照，这版先不做。'],
+    ]}},
+  {id:'tree', name:'2 文件树与 Git 标记', html:treeScreen, after:treeAfter, notes:{
+    h:'文件树加 Git 状态', lead:'右侧面板的「文件」页。预览和文件树并排常驻，点树里的文件，左边立刻换内容。试试筛选框输入 pet，再试 ?alertButtons。',
+    items:[
+      ['面板分成两列：左边是文件预览（可切渲染预览和源码），右边是窄的文件树。看文件时不用来回切换，树一直在。','面板默认变宽（约 720px），对话区相应变窄；窄屏时树可收起成只剩预览。'],
+      ['筛选框和搜索合一：直接输入是按文件名筛选，开头加 ? 就变成搜文件内容，结果列出文件和行号。','不再需要两个入口。快捷键 Ctrl P 聚焦。'],
+      ['有改动的文件右侧显示 M（已修改）或 A（新增），含改动的文件夹显示一个小圆点，所以不展开也知道改动在哪。','颜色只用琥珀和绿，不抢眼。'],
+      ['「只看改动」开关：打开后只留下有标记的文件和它们的父目录，并自动展开。','这是在参考图基础上多加的一项，不要可以去掉。'],
+      ['「变更」标签上的小点表示本轮有新的改动。','面板标签维持现有的固定四个，不做 + 菜单。'],
+      ['以点开头的隐藏项排在前面并用次级灰；底部有一行图例。','行高 28px，比现在略松。'],
+    ]}},
+  {id:'tabs', name:'3 右栏标签（重想）', html:tabsScreen, after:()=>{}, notes:{
+    h:'右栏标签容器：三个新方向', lead:'参考图的「+ 菜单加文件标签」确实混了两种东西：工具（终端、浏览器）和文档（README.md）挤在一排标签里，所以显得杂。下面三个方向各自解决一部分。',
+    items:[
+      ['A 最稳：不动结构，只给「变更」这类标签加状态小点。','适合现阶段，图片和视频预览出现时再升级到 C。'],
+      ['B 把入口移到窗口最右的窄图标栏。','扩展性最好，但入口无文字。'],
+      ['C 把「工具」和「文档」分成两层。','为后面的图片、视频生成预览留位置。'],
+    ], hold:'这一项还没有定稿，请看完选一个方向，或者告诉我哪里不对。'}},
+];
+
+const win = document.getElementById('win'), notes = document.getElementById('notes'), tabs = document.getElementById('tabs');
+function show(i) {
+  const s = SCREENS[i];
+  win.innerHTML = s.html();
+  s.after(win);
+  notes.innerHTML = `<h2>${s.notes.h}</h2><p class="lead">${s.notes.lead}</p><ol>${s.notes.items.map((it,k) => `<li><span class="pin">${k+1}</span><p>${it[0]}<em>${it[1]}</em></p></li>`).join('')}</ol>${s.notes.hold?`<div class="hold">${s.notes.hold}</div>`:''}`;
+  [...tabs.children].forEach((b,k) => b.setAttribute('aria-pressed', k===i));
+  location.hash = s.id;
+}
+SCREENS.forEach((s,i) => { const b = document.createElement('button'); b.textContent = s.name; b.onclick = () => show(i); tabs.appendChild(b); });
+document.getElementById('light').onchange = (e) => document.documentElement.dataset.theme = e.target.checked ? 'light' : 'dark';
+show(Math.max(0, SCREENS.findIndex(s => '#'+s.id === location.hash)));
+</script>
+</body>
+</html>

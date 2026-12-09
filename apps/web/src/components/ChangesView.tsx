@@ -1,9 +1,10 @@
 import clsx from "clsx";
 import { ChevronRight, Maximize2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { GitDiff } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
+import { matchesEdited } from "../lib/editedPaths.ts";
 import { useChangedFiles, useWorktreeLive } from "../lib/sessionChanges.ts";
 import type { WorkbenchTab } from "../lib/store.ts";
 import { DiffReview, LineCounts } from "./DiffReview.tsx";
@@ -16,6 +17,8 @@ const M = defineMessages({
 		vsHead: "相对上次提交的未提交变更",
 		vsBase: "相对本对话开始时的版本",
 		none: "本对话还没有改动文件",
+		turnTitle: "这一轮改了 {n} 个文件",
+		totalsNote: "行数是相对上次提交的累计值，不只是这一轮",
 		files: "文件",
 		fullscreen: "全屏审查",
 	},
@@ -24,6 +27,8 @@ const M = defineMessages({
 		vsHead: "Uncommitted changes since the last commit",
 		vsBase: "Against where this chat started",
 		none: "No files changed in this chat yet",
+		turnTitle: "{n} files changed in this turn",
+		totalsNote: "Line counts are totals since the last commit, not only this turn",
 		files: "Files",
 		fullscreen: "Full-screen review",
 	},
@@ -41,7 +46,10 @@ const split = (p: string) => {
  */
 export function ChangesView({ tab }: { tab: Extract<WorkbenchTab, { kind: "changes" }> }) {
 	const t = useT(M);
-	const files = useChangedFiles((s) => s.files);
+	const all = useChangedFiles((s) => s.files);
+	// One turn's files when the tab was opened from that turn's "changed N files" line; the whole chat's otherwise.
+	const only = tab.only;
+	const files = useMemo(() => (only ? all.filter((f) => matchesEdited(f.path, only)) : all), [all, only]);
 	const loadDiff = useChangedFiles((s) => s.loadDiff);
 	const worktree = useWorktreeLive((s) => s.live);
 	// Merging moves here while the session panel is open; otherwise the strip above the input keeps it.
@@ -81,10 +89,10 @@ export function ChangesView({ tab }: { tab: Extract<WorkbenchTab, { kind: "chang
 			<div className="flex shrink-0 items-center gap-2 border-b hairline px-3 py-2">
 				<div className="min-w-0 flex-1">
 					<div className="flex items-center gap-2 text-sm font-medium text-ink-100">
-						<span className="truncate">{t("title", { n: files.length })}</span>
+						<span className="truncate">{t(only ? "turnTitle" : "title", { n: files.length })}</span>
 						<LineCounts {...totals} />
 					</div>
-					<div className="truncate text-xs text-ink-500">{t(worktree ? "vsBase" : "vsHead")}</div>
+					<div className="truncate text-xs text-ink-500">{only ? t("totalsNote") : t(worktree ? "vsBase" : "vsHead")}</div>
 				</div>
 				<button type="button" onClick={() => setFull(true)} className="grid size-6 shrink-0 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-ink-100" title={t("fullscreen")} aria-label={t("fullscreen")}>
 					<Maximize2 className="size-3.5" />

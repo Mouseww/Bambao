@@ -76,9 +76,11 @@ export function WorkbenchPanel() {
 	const wide = useStore((s) => s.workbench.wide ?? false);
 	const collapsed = useStore((s) => s.workbench.collapsed ?? false);
 	const isMobile = useIsMobile();
-	const fileWidth = usePanelWidth("workbench", { min: 320, max: 1100, edge: "left" });
+	const fileWidth = usePanelWidth("workbench", { min: 320, max: 1500, edge: "left" });
 	const browserWidth = usePanelWidth("workbench.browser", { min: 360, max: 1400, edge: "left" });
 	const askWidth = usePanelWidth("workbench.ask", { min: 320, max: 900, edge: "left" });
+	// The folder tab holds a viewer and a tree side by side: its own saved width, so a narrow width chosen for single files does not carry over.
+	const folderWidth = usePanelWidth("workbench.folder", { min: 520, max: 1500, edge: "left" });
 	const changed = useChangedFiles((s) => s.files.length);
 	// 问一下 and the changes are part of the chat, not of the workbench plugin: they stay available when the plugin is off.
 	const tabs = enabled ? allTabs : allTabs.filter((x) => x.kind === "ask" || x.kind === "changes");
@@ -87,14 +89,14 @@ export function WorkbenchPanel() {
 	if (!tab) return null;
 	const browser = tab.kind === "browser";
 	const ask = tab.kind === "ask";
-	const pw = browser ? browserWidth : ask ? askWidth : fileWidth;
+	const pw = browser ? browserWidth : ask ? askWidth : tab.kind === "folder" ? folderWidth : fileWidth;
 	const resizable = !isMobile && !(browser && wide);
 	return (
 		<aside
 			className={clsx(
 				pageOpen || collapsed ? "hidden" : "flex",
 				"relative shrink-0 flex-col border-l hairline bg-pop max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-full max-md:bg-pop max-md:shadow-2xl",
-				browser && wide ? "w-[min(80rem,calc(100%-24rem))]" : browser ? "w-[32rem] lg:w-[44rem] 2xl:w-[56rem]" : ask ? "w-[24rem] max-md:w-full" : "w-[28rem] max-md:w-[min(30rem,100%)] lg:w-[38rem]",
+				browser && wide ? "w-[min(80rem,calc(100%-24rem))]" : browser ? "w-[32rem] lg:w-[44rem] 2xl:w-[56rem]" : ask ? "w-[24rem] max-md:w-full" : tab.kind === "folder" ? "w-[40rem] max-md:w-[min(30rem,100%)] lg:w-[min(64rem,60%)] 2xl:w-[min(80rem,65%)]" : "w-[28rem] max-md:w-[min(30rem,100%)] lg:w-[38rem]",
 			)}
 			style={resizable && pw.width !== null ? { width: pw.width } : undefined}
 			aria-label={t("title")}
@@ -119,6 +121,7 @@ export function WorkbenchPanel() {
 							)}
 							<span className="truncate">{x.kind === "file" ? baseName(x.path) : t(x.kind)}</span>
 							{x.kind === "changes" && changed > 0 && <span className="font-mono text-ink-500">{changed}</span>}
+								{x.kind === "changes" && changed > 0 && x.id !== tab.id && <span className="size-1.5 shrink-0 rounded-full bg-ember-400" aria-hidden />}
 						</button>
 						<button type="button" onClick={() => closeWorkbenchTab(x.id)} className="grid size-4 place-items-center rounded hover:bg-ink-700" aria-label={t("close")}>
 							<X className="size-3" />
@@ -133,7 +136,12 @@ export function WorkbenchPanel() {
 				{tab.kind === "terminal" ? (
 					<TerminalView key={tab.id} tab={tab} />
 				) : tab.kind === "folder" ? (
-					<FolderView key={`${tab.id}:${tab.cwd}`} cwd={tab.cwd} />
+					<FolderView
+							key={`${tab.id}:${tab.cwd}`}
+							cwd={tab.cwd}
+							// Beside the tree on a wide screen; on a phone there is no room, so a file opens in a tab of its own.
+							preview={isMobile ? undefined : (path, line) => <FileView tab={{ id: `preview:${path}`, kind: "file", path, cwd: tab.cwd, line }} />}
+						/>
 				) : tab.kind === "ask" ? (
 					<AskPanel />
 				) : tab.kind === "changes" ? (

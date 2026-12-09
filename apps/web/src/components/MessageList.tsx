@@ -3,19 +3,21 @@ import { speak, stopSpeaking } from "../lib/petVoice.ts";
 import clsx from "clsx";
 import { Collapse } from "./ui.tsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, GitBranch, LoaderCircle, Pencil, RotateCcw, Square, Target, Trash2, Volume2 } from "lucide-react";
+import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, FileDiff, GitBranch, LoaderCircle, Pencil, RotateCcw, Square, Target, Trash2, Volume2 } from "lucide-react";
 import { type ReactNode, cloneElement, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote } from "@bambao/protocol";
 import { FileText } from "lucide-react";
 import { DownloadButton } from "./FileDownloadButton.tsx";
 import { formatSize } from "../lib/attachments.ts";
 import { haptic } from "../lib/haptics.ts";
+import { summarizeTools } from "../lib/toolSummary.ts";
+import { editedPaths } from "../lib/editedPaths.ts";
 import { cacheRate, fmtClock, fmtPercent, fmtTokens } from "../lib/format.ts";
 import { speedTracker } from "../lib/speed.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { imagesOf } from "../lib/images.ts";
 import { usePrefs } from "../lib/prefs.ts";
-import { deleteMessage, editMessage, fetchToolResult, forkMessage, openFile, pluginActive, retryMessage, type ToolRun, toast, useStore } from "../lib/store.ts";
+import { deleteMessage, editMessage, fetchToolResult, forkMessage, openChangesTab, openFile, pluginActive, retryMessage, type ToolRun, toast, useStore } from "../lib/store.ts";
 import { advanceFreshTracker, createFreshTracker } from "../lib/freshMessages.ts";
 import { assistantTurnLive, ponderingGate, showsPondering, showsThinkingStatus, turnPresentation } from "../lib/turnLive.ts";
 import { ImageStrip } from "./ImageStrip.tsx";
@@ -51,6 +53,15 @@ const M = defineMessages({
 		thinking: "思考过程",
 		stepsDone: "已完成 {n} 个步骤",
 		toolsRan: "已运行 {n} 个命令",
+		sumSearch: "已搜索 {n} 次",
+		sumRead: "已读取 {n} 个文件",
+		sumEdit: "已修改 {n} 个文件",
+		sumRun: "已运行 {n} 个命令",
+		sumFetch: "已访问 {n} 个网页",
+		sumOther: "其他 {n} 项",
+		sumRest: "等 {n} 项",
+		sumTotal: "共 {n} 步",
+		turnChanged: "已更改 {n} 个文件",
 		toolsRunning: "正在运行 {n} 个命令",
 		toolsFailed: "，{n} 个失败",
 		toolRead: "读取 {x}",
@@ -113,6 +124,15 @@ const M = defineMessages({
 		thinking: "Thoughts",
 		stepsDone: "{n} steps completed",
 		toolsRan: "Ran {n} commands",
+		sumSearch: "Searched {n} times",
+		sumRead: "Read {n} files",
+		sumEdit: "Edited {n} files",
+		sumRun: "Ran {n} commands",
+		sumFetch: "Fetched {n} pages",
+		sumOther: "{n} other",
+		sumRest: "and {n} more",
+		sumTotal: "{n} steps",
+		turnChanged: "Changed {n} files",
 		toolsRunning: "Running {n} commands",
 		toolsFailed: ", {n} failed",
 		toolRead: "Read {x}",
@@ -569,14 +589,24 @@ function ToolGroup({ rows, calls, tools, results, live = false, followed = false
 	const from = watched ? (histStart !== null ? Math.min(histStart, mountedAt.current) : mountedAt.current) : histStart;
 	const to = watched ? (active ? now : (endedAt.current ?? histEnd)) : histEnd;
 	const seconds = from !== null && to !== null && to >= from ? to - from : null;
-	const list = <div className="divide-y divide-ink-800/80 overflow-hidden rounded-xl border hairline">{rows}</div>;
+	// A finished run is summed up by kind ("searched 4 times, read 11 files, ran 21 commands"), never by name, so dozens of steps stay one short line.
+	const doneLine = (() => {
+		if (calls.length <= 2) return calls.map((c) => describeTool(t, c.name || tools[c.id]?.toolName || "", c.arguments)).join(", ");
+		const sum = summarizeTools(calls.map((c) => c.name || tools[c.id]?.toolName || ""));
+		const KEY = { search: "sumSearch", read: "sumRead", edit: "sumEdit", run: "sumRun", fetch: "sumFetch", other: "sumOther" } as const;
+		const text = sum.parts.map((p) => t(KEY[p.kind], { n: p.n })).join(", ");
+		return sum.rest > 0 ? `${text}, ${t("sumRest", { n: sum.rest })}` : text;
+	})();
+	// Only when the line cannot say how long the run was by itself.
+	const total = calls.length > 5 ? t("sumTotal", { n: calls.length }) : null;
+	const list = <div className="max-h-[22rem] divide-y divide-ink-800/80 overflow-y-auto rounded-xl border hairline">{rows}</div>;
 	// A folded step that is only one list of commands: the "steps completed" row above already says it, so the list stands alone.
 	if (headless) return list;
 	return (
 		<div className="min-w-0">
 			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mb-1.5 flex max-w-full items-center gap-1.5 py-0.5 text-left text-sm text-ink-400 transition-colors hover:text-ink-100">
 				{(running || waiting) && <LoaderCircle className="size-3.5 shrink-0 animate-spin text-ember-400" />}
-				<span className={clsx("min-w-0 truncate", (running || waiting) && "thinking-shimmer")}>{waiting ? t("thinkingLive") : running ? (current && !open ? describeTool(t, current.name || tools[current.id]?.toolName || "", current.arguments) : t("toolsRunning", { n: calls.length })) : t("toolsRan", { n: calls.length })}{failed > 0 && t("toolsFailed", { n: failed })}{seconds !== null && <span className="ml-1.5 font-mono text-xs text-ink-600">{(seconds / 1000).toFixed(1)}s</span>}</span>
+				<span className={clsx("min-w-0 truncate", (running || waiting) && "thinking-shimmer")}>{waiting ? t("thinkingLive") : running ? (current && !open ? describeTool(t, current.name || tools[current.id]?.toolName || "", current.arguments) : t("toolsRunning", { n: calls.length })) : doneLine}{failed > 0 && t("toolsFailed", { n: failed })}{total && !running && !waiting && <span className="ml-1.5 text-xs text-ink-600">{total}</span>}{seconds !== null && <span className="ml-1.5 font-mono text-xs text-ink-600">{(seconds / 1000).toFixed(1)}s</span>}</span>
 				<ChevronDown className={clsx("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
 			</button>
 			<Collapse open={open}>{list}</Collapse>
@@ -980,6 +1010,20 @@ function sameTurn(a: AssistantTurnProps, b: AssistantTurnProps): boolean {
 		}
 	}
 	return true;
+}
+
+/** The files one turn edited, as a quiet line under its answer; opens the changes beside the chat, limited to those files. */
+function TurnChanges({ group }: { group: TurnGroup }) {
+	const t = useT(M);
+	const paths = useMemo(() => editedPaths(group.map((g) => g.message)), [group]);
+	if (paths.length === 0) return null;
+	return (
+		<button type="button" onClick={() => openChangesTab(undefined, paths)} className="mt-2 flex items-center gap-1.5 py-0.5 text-left text-sm text-ink-500 transition-colors hover:text-ink-100">
+			<FileDiff className="size-3.5 shrink-0" />
+			<span>{t("turnChanged", { n: paths.length })}</span>
+			<ChevronRight className="size-3.5 shrink-0" />
+		</button>
+	);
 }
 
 /** A whole assistant turn (all its model rounds) with stats and actions once it is done. */

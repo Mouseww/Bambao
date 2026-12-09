@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { ChevronRight, FileDiff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GitChangedFile, GitDiff } from "@bambao/protocol";
-import { editedPaths, gitQuiet } from "../lib/git.ts";
+import { editedPaths, gitCall, gitQuiet } from "../lib/git.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { publishChangedFiles } from "../lib/sessionChanges.ts";
@@ -11,8 +11,26 @@ import { LineCounts } from "./DiffReview.tsx";
 import { Collapse } from "./ui.tsx";
 
 const M = defineMessages({
-	zh: { changed: "本对话修改了 {n} 个文件", review: "审查全部" },
-	en: { changed: "{n} files changed in this chat", review: "Review all" },
+	zh: {
+		changed: "本对话修改了 {n} 个文件",
+		review: "审查全部",
+		undo: "撤销",
+		redo: "重做",
+		undone: "已撤销 {n} 个文件的改动",
+		askTitle: "撤销这 {n} 个文件的全部改动？",
+		askBody: "文件会回到上次提交的内容，本对话新建的文件会被删除。撤销后可以重做。",
+		cancel: "取消",
+	},
+	en: {
+		changed: "{n} files changed in this chat",
+		review: "Review all",
+		undo: "Undo",
+		redo: "Redo",
+		undone: "Undid the changes to {n} files",
+		askTitle: "Undo all changes to these {n} files?",
+		askBody: "Files go back to the last commit and files this chat created are deleted. You can redo it afterwards.",
+		cancel: "Cancel",
+	},
 });
 
 /** Files the agent touched in this conversation (collapsed by default) with +/- line counts; opens the changes tab. */
@@ -25,6 +43,10 @@ export function SessionChanges() {
 	const streaming = useStore((s) => s.session?.isStreaming ?? false);
 	const [files, setFiles] = useState<GitChangedFile[]>([]);
 	const [openState, setOpen] = useState(false);
+	const [asking, setAsking] = useState(false);
+	const [busy, setBusy] = useState(false);
+	// What the last undo took away: the server keeps a copy under this token so the same button can say "redo".
+	const [undone, setUndone] = useState<{ token: string; count: number } | null>(null);
 	// With the session panel open the files are listed under "Output": the strip stays one line that opens the changes tab.
 	const panelOpen = usePrefs((p) => p.sessionPanel);
 	const open = openState && !panelOpen;
@@ -43,6 +65,28 @@ export function SessionChanges() {
 		return () => clearTimeout(timer);
 	}, [refresh, streaming]);
 	useEffect(() => onPluginChange("git", () => void refresh()), [refresh]);
+	// New edits make the saved copy stale: the file set has changed under it.
+	useEffect(() => {
+		setUndone(null);
+		setAsking(false);
+	}, [key]);
+
+	const undo = async () => {
+		setBusy(true);
+		const res = await gitCall<{ token: string; count: number }>(path, "undo", { paths: files.map((f) => f.path) });
+		if (res) setUndone(res);
+		setAsking(false);
+		await refresh();
+		setBusy(false);
+	};
+	const redo = async () => {
+		if (!undone) return;
+		setBusy(true);
+		const res = await gitCall<{ count: number }>(path, "redo", { token: undone.token });
+		if (res) setUndone(null);
+		await refresh();
+		setBusy(false);
+	};
 
 	const loadDiff = useCallback((p: string) => gitQuiet<GitDiff>(path, "fileDiff", { path: p }), [path]);
 
@@ -68,6 +112,17 @@ export function SessionChanges() {
 		[],
 	);
 
+	if (undone && files.length === 0) {
+		return (
+			<div className="mb-2 flex items-center overflow-hidden rounded-xl border hairline bg-ink-900/60 text-xs text-ink-400">
+				<FileDiff className="ml-3 size-3.5 shrink-0" />
+				<span className="min-w-0 flex-1 truncate px-2 py-1.5">{t("undone", { n: undone.count })}</span>
+				<button type="button" disabled={busy} onClick={() => void redo()} className="shrink-0 px-3 py-1.5 text-ember-300 hover:underline disabled:opacity-50">
+					{t("redo")}
+				</button>
+			</div>
+		);
+	}
 	if (files.length === 0) return null;
 	const totals = files.reduce((a, f) => ({ added: a.added + f.added, deleted: a.deleted + f.deleted }), { added: 0, deleted: 0 });
 
@@ -85,10 +140,27 @@ export function SessionChanges() {
 					<span className="truncate">{t("changed", { n: files.length })}</span>
 					<LineCounts {...totals} />
 				</button>
+				<button type="button" disabled={streaming} onClick={() => setAsking(!asking)} className="shrink-0 px-2 py-1.5 text-xs text-ink-400 hover:text-ink-100 disabled:opacity-40">
+					{t("undo")}
+				</button>
 				<button type="button" onClick={() => openChangesTab()} className="shrink-0 px-3 py-1.5 text-xs text-ember-300 hover:underline">
 					{t("review")}
 				</button>
 			</div>
+			{asking && (
+				<div className="flex items-center gap-3 border-t hairline bg-ember-500/10 px-3 py-2 text-xs">
+					<div className="min-w-0 flex-1">
+						<div className="text-ink-100">{t("askTitle", { n: files.length })}</div>
+						<div className="text-ink-400">{t("askBody")}</div>
+					</div>
+					<button type="button" onClick={() => setAsking(false)} className="shrink-0 rounded-md border hairline px-2.5 py-1 text-ink-300 hover:bg-ink-800">
+						{t("cancel")}
+					</button>
+					<button type="button" disabled={busy} onClick={() => void undo()} className="shrink-0 rounded-md bg-ink-100 px-2.5 py-1 text-ink-950 hover:opacity-90 disabled:opacity-50">
+						{t("undo")}
+					</button>
+				</div>
+			)}
 			<Collapse open={open}>
 				<ul className="max-h-48 overflow-y-auto border-t hairline p-1">
 					{files.map((f) => {

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { GitBranch, GitChangedFile, GitCommit, GitDiff, GitFileChange, GitRange, GitStatus } from "@bambao/protocol";
 
 const MAX_OUTPUT = 4 * 1024 * 1024;
@@ -322,6 +323,85 @@ export async function discard(dir: string, files: { path: string; untracked: boo
 	const fresh = files.filter((f) => f.untracked).map((f) => checkPathspec(f.path));
 	if (tracked.length) await git(dir, ["restore", "--worktree", "--", ...tracked]);
 	if (fresh.length) await git(dir, ["clean", "-f", "-q", "--", ...fresh]);
+}
+
+// ---------- undo / redo of a set of files ----------
+
+/** Backups above this size are refused: the copy is kept in memory so "redo" can bring the files back. */
+const MAX_UNDO_BYTES = 20 * 1024 * 1024;
+const MAX_KEPT_UNDOS = 5;
+
+interface UndoEntry {
+	path: string;
+	/** null when the file did not exist at undo time (the agent had deleted it). */
+	content: Buffer | null;
+}
+const undoBackups = new Map<string, { dir: string; entries: UndoEntry[] }>();
+
+/** Which of the paths exist in the last commit. */
+async function headFiles(dir: string, paths: string[]): Promise<Set<string>> {
+	const out = await git(dir, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", ...paths.map(checkPathspec)]);
+	return new Set(out.split("\0").filter(Boolean));
+}
+
+/** Absolute path of a repo-relative one, refused if it would land outside the workspace. */
+function insideDir(dir: string, rel: string): string {
+	const abs = resolve(dir, checkPathspec(rel));
+	const back = relative(dir, abs);
+	if (!back || back.startsWith("..") || isAbsolute(back)) throw new GitError(`文件路径不合法：${rel}`);
+	return abs;
+}
+
+/**
+ * Puts the given files back to the last commit (files that are not in it are removed), after keeping a copy of what is
+ * there now so `redo` with the returned token can bring the agent's version back. Staged and unstaged edits both go,
+ * which is what the changes list (a diff against HEAD) shows.
+ */
+export async function undo(dir: string, paths: string[]): Promise<{ token: string; count: number }> {
+	const entries: UndoEntry[] = [];
+	let total = 0;
+	for (const path of paths) {
+		const abs = insideDir(dir, path);
+		if (!existsSync(abs)) {
+			entries.push({ path, content: null });
+			continue;
+		}
+		const size = statSync(abs).size;
+		total += size;
+		if (total > MAX_UNDO_BYTES) throw new GitError("改动太大，无法保留重做用的副本，请在变更面板里逐个文件放弃");
+		entries.push({ path, content: readFileSync(abs) });
+	}
+	const committed = (await hasCommit(dir, "HEAD")) ? await headFiles(dir, paths) : new Set<string>();
+	for (const path of paths) {
+		if (committed.has(path)) await git(dir, ["restore", "--source=HEAD", "--staged", "--worktree", "--", path]);
+		else {
+			// Not in the last commit: it is new. Drop it from the index if it was added, then from disk.
+			await runGit(dir, ["rm", "-f", "-q", "--cached", "--ignore-unmatch", "--", path]);
+			rmSync(insideDir(dir, path), { force: true });
+		}
+	}
+	const token = randomUUID();
+	undoBackups.set(token, { dir, entries });
+	// Oldest first: a Map iterates in insertion order.
+	while (undoBackups.size > MAX_KEPT_UNDOS) undoBackups.delete(undoBackups.keys().next().value as string);
+	return { token, count: paths.length };
+}
+
+/** Puts back what the matching `undo` took away. A token works once, and only while the server has not restarted. */
+export async function redo(dir: string, token: string): Promise<{ count: number }> {
+	const kept = undoBackups.get(token);
+	if (!kept || kept.dir !== dir) throw new GitError("无法重做：撤销的记录已经不在了（可能重启过）");
+	for (const e of kept.entries) {
+		const abs = insideDir(dir, e.path);
+		if (e.content === null) {
+			rmSync(abs, { force: true });
+			continue;
+		}
+		mkdirSync(dirname(abs), { recursive: true });
+		writeFileSync(abs, e.content);
+	}
+	undoBackups.delete(token);
+	return { count: kept.entries.length };
 }
 
 export async function commit(dir: string, message: string): Promise<string> {

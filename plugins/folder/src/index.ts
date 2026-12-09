@@ -2,6 +2,7 @@ import { readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { definePlugin } from "@bambao/plugin-sdk";
 import type { FolderEntry, FolderListing } from "@bambao/protocol";
+import { type GrepHit, grepFiles } from "./grep.ts";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const MAX_ENTRIES = 2000;
@@ -38,25 +39,33 @@ export default definePlugin({
 	// Only adds a title-bar button and a viewer tab; nothing depends on it.
 	optional: true,
 	setup(ctx) {
-		/** Fuzzy file search under the workspace, for @-mentions in the composer. Returns paths relative to the root. */
-		ctx.rpc("search", async (p): Promise<{ items: { path: string; dir: boolean }[] }> => {
+		/** The real path of the session's folder, if it lies inside a workspace the app knows; clients may not name any other. */
+		const allowedRoot = async (p: Record<string, unknown>): Promise<string | undefined> => {
 			const cwd = str(p.cwd) || ctx.cwd;
 			const roots = [...(await ctx.workspaces()).map((w) => w.path), ctx.cwd, cwd];
 			let root: string;
 			try {
 				root = await realpath(cwd);
 			} catch {
-				return { items: [] };
+				return undefined;
 			}
-			let allowed = false;
 			for (const r of roots) {
 				const real = await realpath(r).catch(() => undefined);
-				if (real && inside(root, real)) {
-					allowed = true;
-					break;
-				}
+				if (real && inside(root, real)) return root;
 			}
-			if (!allowed) return { items: [] };
+			return undefined;
+		};
+
+		/** Text search inside the files of the session's folder (the file tree's `?` mode). */
+		ctx.rpc("grep", async (p): Promise<{ hits: GrepHit[] }> => {
+			const root = await allowedRoot(p);
+			return { hits: root ? await grepFiles(root, str(p.query)) : [] };
+		});
+
+		/** Fuzzy file search under the workspace, for @-mentions in the composer. Returns paths relative to the root. */
+		ctx.rpc("search", async (p): Promise<{ items: { path: string; dir: boolean }[] }> => {
+			const root = await allowedRoot(p);
+			if (!root) return { items: [] };
 
 			let idx = indexes.get(root);
 			if (!idx || Date.now() - idx.at > INDEX_TTL) {
@@ -85,7 +94,9 @@ export default definePlugin({
 				if (s >= 0) scored.push({ e, s });
 			}
 			scored.sort((a, b) => a.s - b.s || a.e.path.split("/").length - b.e.path.split("/").length || a.e.path.localeCompare(b.e.path));
-			return { items: scored.slice(0, 8).map(({ e }) => ({ path: e.path, dir: e.dir })) };
+			// The composer's @-mention wants a handful; the file tree's filter asks for more.
+			const limit = Math.min(Math.max(Math.floor(Number(p.limit)) || 8, 1), 200);
+			return { items: scored.slice(0, limit).map(({ e }) => ({ path: e.path, dir: e.dir })) };
 		});
 
 		/** Paths come from clients: only folders the app already knows (workspaces, host cwd, the session's cwd) may be listed. */

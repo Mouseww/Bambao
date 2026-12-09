@@ -37,6 +37,9 @@ export default definePlugin({
 			const files = Array.isArray(p.files) ? (p.files as { path?: unknown; untracked?: unknown }[]).map((f) => ({ path: str(f.path), untracked: f.untracked === true })) : [];
 			await g.discard(await dirOf(p), files);
 		});
+		// Undo of a whole chat's edits keeps a copy so the same button can say "redo".
+		ctx.rpc("undo", async (p) => g.undo(await dirOf(p), strs(p.paths)));
+		ctx.rpc("redo", async (p) => g.redo(await dirOf(p), str(p.token)));
 		ctx.rpc("commit", async (p) => g.commit(await dirOf(p), str(p.message)));
 		ctx.rpc("checkout", async (p) => void (await g.checkout(await dirOf(p), str(p.name), p.create === true)));
 		ctx.rpc("fetch", async (p) => g.fetch(await dirOf(p)));

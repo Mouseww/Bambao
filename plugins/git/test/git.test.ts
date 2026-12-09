@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -92,6 +92,33 @@ describe("against a real repository", () => {
 		const files = (await g.status(dir)).files.map((f) => f.path);
 		expect(files).not.toContain("a.txt");
 		expect(files).not.toContain("junk.txt");
+	});
+
+	it("undoes a set of files and brings them back on redo", async () => {
+		const before = readFileSync(join(dir, "a.txt"), "utf8");
+		writeFileSync(join(dir, "a.txt"), "changed by the agent\n");
+		writeFileSync(join(dir, "made.txt"), "brand new\n");
+		const { token, count } = await g.undo(dir, ["a.txt", "made.txt"]);
+		expect(count).toBe(2);
+		expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe(before);
+		expect(existsSync(join(dir, "made.txt"))).toBe(false);
+		await g.redo(dir, token);
+		expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("changed by the agent\n");
+		expect(readFileSync(join(dir, "made.txt"), "utf8")).toBe("brand new\n");
+		await expect(g.redo(dir, token)).rejects.toThrow(/无法重做/);
+		await g.discard(dir, [{ path: "a.txt", untracked: false }, { path: "made.txt", untracked: true }]);
+	});
+
+	it("undoes a staged new file by dropping it from the index and the disk", async () => {
+		writeFileSync(join(dir, "staged-new.txt"), "x\n");
+		run(dir, "add", "staged-new.txt");
+		await g.undo(dir, ["staged-new.txt"]);
+		expect(existsSync(join(dir, "staged-new.txt"))).toBe(false);
+		expect((await g.status(dir)).files.map((f) => f.path)).not.toContain("staged-new.txt");
+	});
+
+	it("refuses to undo paths that leave the workspace", async () => {
+		await expect(g.undo(dir, ["../x.txt"])).rejects.toThrow(/不合法/);
 	});
 
 	it("creates and switches branches, listing them", async () => {

@@ -159,7 +159,7 @@ export type WorkbenchTab =
 	/** 问一下: questions about this conversation, answered beside it (lib/ask.ts). */
 	| { id: string; kind: "ask" }
 	/** The files this chat changed and their diffs, beside the conversation. `path` is the file to show first; `pick` re-applies it. */
-	| { id: string; kind: "changes"; path?: string; pick?: number };
+	| { id: string; kind: "changes"; path?: string; pick?: number; only?: string[] };
 export interface WorkbenchUi {
 	tabs: WorkbenchTab[];
 	active: string | null;
@@ -1576,10 +1576,10 @@ export function openAskTab(): void {
 	set((s) => ({ workbench: { ...s.workbench, tabs: s.workbench.tabs.some((t) => t.kind === "ask") ? s.workbench.tabs : [...s.workbench.tabs, { id: "ask", kind: "ask" }], active: "ask", collapsed: false } }));
 }
 
-/** Open the chat's changes beside it (or focus them), optionally on one file. */
-export function openChangesTab(path?: string): void {
+/** Open the chat's changes beside it (or focus them), optionally on one file, or limited to the files one turn edited (`only`, as the tool calls named them). */
+export function openChangesTab(path?: string, only?: string[]): void {
 	set((s) => {
-		const tab: WorkbenchTab = { id: "changes", kind: "changes", path, pick: Date.now() };
+		const tab: WorkbenchTab = { id: "changes", kind: "changes", path, pick: Date.now(), only };
 		const has = s.workbench.tabs.some((t) => t.kind === "changes");
 		const tabs = has ? s.workbench.tabs.map((t) => (t.kind === "changes" ? tab : t)) : [...s.workbench.tabs, tab];
 		return { workbench: { ...s.workbench, tabs, active: "changes", collapsed: false } };

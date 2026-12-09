@@ -1,4 +1,4 @@
-import { useStore } from "./store.ts";
+import { call, useStore } from "./store.ts";
 
 export { editedPaths } from "./editedPaths.ts";
 
@@ -14,4 +14,10 @@ export async function gitQuiet<T>(workspace: string | undefined, method: string,
 	} catch {
 		return undefined;
 	}
+}
+
+/** Calls the git plugin and shows its failure as a toast: for actions the user asked for, unlike the quiet background polling above. */
+export async function gitCall<T>(workspace: string | undefined, method: string, params: Record<string, unknown> = {}): Promise<T | undefined> {
+	if (!workspace) return undefined;
+	return call((c) => c.rpc("plugin.call", { plugin: "git", method, params: { workspace, ...params } }) as Promise<T>);
 }
