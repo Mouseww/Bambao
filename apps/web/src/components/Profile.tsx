@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { pluginCall } from "../lib/store.ts";
 import { PROFILE_COLORS, setPrefs, usePrefs } from "../lib/prefs.ts";
 import { Button, Input } from "./ui.tsx";
 
@@ -11,6 +12,10 @@ const M = defineMessages({
 		placeholder: "你的名字",
 		skip: "先跳过",
 		start: "开始使用",
+		styleAsk: "你希望我怎样回答？",
+		styleConclusion: "先给结论",
+		styleSteps: "讲清过程",
+		styleShort: "简短直接",
 		title: "个人资料",
 		name: "名字",
 		color: "头像颜色，字母取名字的第一个字",
@@ -24,6 +29,10 @@ const M = defineMessages({
 		placeholder: "Your name",
 		skip: "Skip for now",
 		start: "Get started",
+		styleAsk: "How should I answer?",
+		styleConclusion: "Conclusion first",
+		styleSteps: "Explain the steps",
+		styleShort: "Short and direct",
 		title: "Profile",
 		name: "Name",
 		color: "Avatar colour; the letter is the first one of your name",
@@ -84,8 +93,11 @@ function Swatches({ value, onPick }: { value: string; onPick: (c: string) => voi
 function Welcome({ onDone }: { onDone: () => void }) {
 	const t = useT(M);
 	const [name, setName] = useState("");
+	const [style, setStyle] = useState<string | null>(null);
 	const finish = (save: boolean) => {
 		setPrefs({ profileAsked: true, ...(save && name.trim() ? { profileName: name.trim() } : {}) });
+		if (save && name.trim()) void pluginCall("memory", "profile.setName", { name: name.trim() });
+		if (save && style) void pluginCall("memory", "profile.addLine", { section: "style", text: style, source: "onboarding" });
 		onDone();
 	};
 	return (
@@ -101,6 +113,20 @@ function Welcome({ onDone }: { onDone: () => void }) {
 				<h2 className="font-display text-xl font-semibold">{t("welcomeTitle")}</h2>
 				<p className="mt-1 mb-5 text-sm text-ink-400">{t("welcomeBody")}</p>
 				<Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t("placeholder")} maxLength={40} />
+				<div className="mt-4 text-left text-xs text-ink-400">{t("styleAsk")}</div>
+				<div className="mt-1.5 flex flex-wrap gap-2">
+					{(["styleConclusion", "styleSteps", "styleShort"] as const).map((k) => (
+						<button
+							key={k}
+							type="button"
+							aria-pressed={style === t(k)}
+							onClick={() => setStyle(style === t(k) ? null : t(k))}
+							className={clsx("rounded-full border px-3 py-1 text-xs transition-colors", style === t(k) ? "border-ember-500/60 bg-ember-500/8 text-ember-300" : "border-ink-700 text-ink-400 hover:border-ink-500")}
+						>
+							{t(k)}
+						</button>
+					))}
+				</div>
 				<div className="mt-4 flex items-center justify-between">
 					<button type="button" onClick={() => finish(false)} className="text-sm text-ink-500 hover:text-ink-200">
 						{t("skip")}
@@ -125,6 +151,7 @@ function Editor({ onClose }: { onClose: () => void }) {
 				onSubmit={(e) => {
 					e.preventDefault();
 					setPrefs({ profileName: name.trim(), profileColor: color, profileAsked: true });
+					void pluginCall("memory", "profile.setName", { name: name.trim() });
 					onClose();
 				}}
 			>

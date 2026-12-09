@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DEFAULT_CATALOG_URL, listModels, matchModelDefaults, mergeGatewayUpdate, type ModelCatalog, parseModelCatalog, redactGateway } from "@bambao/gateway";
-import type { AgentRunOptions, AgentRunResult, OpenSessionOptions, BambaoPlugin, StreamPublishOptions } from "@bambao/plugin-sdk";
+import type { CompleteOptions, AgentRunOptions, AgentRunResult, OpenSessionOptions, BambaoPlugin, SessionSignalKind, StreamPublishOptions } from "@bambao/plugin-sdk";
 import {
 	type AgentProfile,
 	type AgentUpdateInfo,
@@ -143,6 +143,9 @@ export interface BambaoHostOptions {
 }
 
 /** How many trailing messages of a conversation are carried over for display when it continues in another runtime. */
+/** A signal carries the user's words, capped so a pasted wall of text never rides along. */
+const SIGNAL_TEXT_MAX = 2000;
+const PLUGIN_COMPLETE_TIMEOUT_MS = 120_000;
 const SEED_MESSAGES = 200;
 const MAX_WARMED = 3;
 /** The window assumed for a chat whose runtime has not reported one yet. */
@@ -311,6 +314,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		runtime.plugins.openSession = (opts) => this.openSession(opts);
 		runtime.plugins.sessionAccess = (id) => this.sessionAccess(id);
 		runtime.plugins.sessionExists = (id) => this.sessionExists(id);
+		runtime.plugins.complete = (options) => this.pluginComplete(options);
+		runtime.plugins.sessionMessages = (id) => this.live.get(id)?.session.messages() ?? [];
 		runtime.plugins.onChanged = () => this.listener.pluginsChanged();
 		runtime.plugins.notifyPlugin = (name) => this.listener.pluginNotify(name);
 		runtime.plugins.publishPlugin = (name, topic, data, opts) => this.listener.pluginEvent?.(name, topic, data, opts);
@@ -577,6 +582,24 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return undefined;
 	}
 
+	/** A tool-less call for a plugin: the model it names, else the Bambao platform's; never the chat's own. */
+	private async pluginComplete(options: CompleteOptions): Promise<string> {
+		const pi = this.pi;
+		if (!pi) throw new AppError("pluginModelUnavailable");
+		let ref = options.model;
+		if (!ref || ref.provider === BAMBAO_GATEWAY_ID) {
+			if (!(await this.center.signedIn())) throw new AppError("centerNotLoggedIn");
+			const first = this.runtime.config.gateways().find((g) => g.id === BAMBAO_GATEWAY_ID)?.models[0];
+			if (!ref && first) ref = { provider: BAMBAO_GATEWAY_ID, id: first.id };
+		}
+		const model = ref && pi.getModel(ref.provider, ref.id);
+		if (!model) throw new AppError("pluginModelUnavailable");
+		const signal = options.signal ?? AbortSignal.timeout(PLUGIN_COMPLETE_TIMEOUT_MS);
+		const reply = await pi.completeSimple(model, { systemPrompt: options.system, messages: [{ role: "user", content: options.prompt, timestamp: Date.now() }] }, { signal });
+		if (reply.stopReason === "error") throw new Error(reply.errorMessage ?? "model request failed");
+		return reply.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+	}
+
 	/** 问一下: a model call with no tools, for the side thread. */
 	private askModel(sessionId: string, preferred?: ModelRef): AskModel | undefined {
 		const found = this.directModel(this.live.get(sessionId), preferred);
@@ -700,7 +723,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			},
 			event: (e) => {
 				this.listener.event(id, e.type === "message_start" || e.type === "message_end" ? { ...e, message: slimMessage(e.message) } : e);
+				if (e.type === "message_end") this.reportFailure(id, session, e.message);
 				if (e.type === "agent_settled") {
+					this.runtime.plugins.emitSettled({ sessionId: id, runtime: session?.ref().runtime ?? "pi", aborted: e.aborted });
 					this.goals.settled(id, e.aborted);
 					if (this.worktrees.get(id)) void this.worktrees.checkpoint(id).catch(() => {});
 				}
@@ -1195,6 +1220,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	private async prompt(sessionId: string, text: string, images: ImageContent[] | undefined, delivery: "steer" | "followUp" | undefined): Promise<PromptDisposition> {
 		const live = this.require(sessionId);
 		const context = live.handoff ? handoffBlock(live.handoff) : undefined;
+		// Only the chat.send RPC passes a delivery, so a steer is always the user's own words (goal turns and plugin runs use "send").
+		if (delivery === "steer" && live.session.isStreaming) this.signal(live, "steer", { text });
 		const disposition = await live.session.prompt({ text, images, ...(context ? { context } : {}) }, delivery ?? "send");
 		if (context) live.handoff = undefined;
 		return disposition;
@@ -1216,10 +1243,25 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		this.resetMessages(sessionId, live);
 	}
 
+	/** Reports what the user did to a chat to the plugins that watch (see `PluginSessions`). Never throws into the chat. */
+	private signal(live: LiveSession, kind: SessionSignalKind, extra: { text?: string; edited?: boolean }): void {
+		const text = extra.text === undefined ? undefined : extra.text.slice(0, SIGNAL_TEXT_MAX);
+		this.runtime.plugins.emitSignal({ sessionId: live.session.id, runtime: live.session.ref().runtime, kind, ...(text !== undefined ? { text } : {}), ...(extra.edited !== undefined ? { edited: extra.edited } : {}), at: Date.now() });
+	}
+
+	/** A finished assistant message that ended in an error is a `failure` signal. */
+	private reportFailure(id: string, session: RuntimeSession | undefined, message: ChatMessage): void {
+		const m = message as unknown as { role?: string; stopReason?: string; errorMessage?: string };
+		if (m.role !== "assistant" || m.stopReason !== "error" || !session) return;
+		const live = this.live.get(id);
+		if (live) this.signal(live, "failure", { text: m.errorMessage ?? "" });
+	}
+
 	private async retryMessage(sessionId: string, ref: MessageRef, edited?: string): Promise<void> {
 		const live = this.require(sessionId);
 		if (!live.session.rewind) throw new AppError("notSupported");
 		const input = await live.session.rewind(ref, edited);
+		this.signal(live, "rework", { text: input.text, edited: edited !== undefined });
 		this.syncNativeId(sessionId, live);
 		this.resetMessages(sessionId, live);
 		try {
@@ -1690,7 +1732,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"ask.clear": async ({ sessionId }) => this.ask.clear(sessionId),
 		"ask.restore": async ({ sessionId, undoToken }) => this.ask.restore(sessionId, undoToken),
 		"chat.abort": async ({ sessionId }) => {
-			await this.require(sessionId).session.abort();
+			const live = this.require(sessionId);
+			if (live.session.isStreaming) this.signal(live, "abort", {});
+			await live.session.abort();
 			return null;
 		},
 		"chat.compact": ({ sessionId, instructions }) => {

@@ -1236,6 +1236,91 @@ export interface MemoryEntry {
 	updatedAt: string;
 }
 
+// ---------- User profile (docs/superpowers/specs/2026-12-09-user-profile-design.md) ----------
+
+export const PROFILE_SECTIONS = ["identity", "environment", "style", "focus"] as const;
+/** Fixed blocks of the profile: who the user is, their machine and tools, how they like answers, what they work on lately. */
+export type ProfileSection = (typeof PROFILE_SECTIONS)[number];
+/** Where a line came from. `user` and `onboarding` lines are the user's own words; the background learner never rewrites them. */
+export type ProfileSource = "user" | "onboarding" | "reflector";
+
+export interface ProfileLine {
+	id: string;
+	text: string;
+	source: ProfileSource;
+	/** A pinned line is never changed by the background learner. */
+	pinned: boolean;
+	updatedAt: string;
+	/** When the user last brought this up (the learner re-affirming a line refreshes it); drives fading of old "focus" lines. */
+	lastSeenAt: string;
+}
+
+export interface UserProfile {
+	/** What the user is called (kept in step with the profile name in the browser's preferences). */
+	name?: string;
+	sections: Record<ProfileSection, ProfileLine[]>;
+	updatedAt: string;
+}
+
+/** What the background learner proposes. Applied by code that checks every item; the model never rewrites the document. */
+export interface ProfilePatch {
+	add?: { section: ProfileSection; text: string; evidence?: string }[];
+	replace?: { id: string; text: string; evidence?: string }[];
+	remove?: { id: string; evidence?: string }[];
+	/** Lines the user has brought up again, so they do not fade. */
+	seen?: string[];
+}
+
+export interface ProfileChange {
+	id: string;
+	kind: "add" | "replace" | "remove";
+	section: ProfileSection;
+	lineId: string;
+	/** The line after the change (add, replace) or the line that was removed. */
+	text: string;
+	/** The line as it was before a replace or remove, so the change can be undone. */
+	before?: ProfileLine;
+	evidence?: string;
+	undone?: boolean;
+}
+
+export interface ProfileDropped {
+	reason: "protected" | "secret" | "duplicate" | "full" | "unknown" | "invalid" | "blocked";
+	text?: string;
+}
+
+/** One pass of the background learner, kept so the user can see and undo what it did. */
+export interface ProfileRun {
+	id: string;
+	at: string;
+	trigger: "idle" | "batch" | "signal" | "manual";
+	readMessages: number;
+	changes: ProfileChange[];
+	dropped: ProfileDropped[];
+}
+
+export interface ProfileSettings {
+	/** Send the profile to the model with every turn. */
+	inject: boolean;
+	/** Let the background learner update the profile from conversations. */
+	learn: boolean;
+	/** The model the learner uses; null means the Bambao platform default. */
+	model: ModelRef | null;
+	/** Whether the user agreed to the learner reading recent conversations (null: not asked yet). */
+	consent: "granted" | "declined" | null;
+	/** The model the user agreed to; choosing another one asks again, because the conversation goes somewhere else. */
+	consentModel: string | null;
+}
+
+export interface ProfileView {
+	profile: UserProfile;
+	/** Newest first. */
+	runs: ProfileRun[];
+	settings: ProfileSettings;
+	/** The learner is waiting for the user to answer the privacy question. */
+	consentPending: boolean;
+}
+
 // ---------- RPC surface ----------
 
 /** What an unattended run (automation) may do; anything beyond it is refused rather than asked. */

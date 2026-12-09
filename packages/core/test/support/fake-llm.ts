@@ -31,6 +31,8 @@ export class FakeLlm {
 	private fallback: FakeTurn = { blocks: [{ type: "text", text: "ok" }] };
 	/** Answers by what was asked, ahead of the queue: side requests a runtime makes on its own cannot steal a queued turn. Return undefined to fall through. */
 	responder: ((req: RecordedRequest) => FakeBlock[] | undefined) | undefined;
+	/** Fails the request with this HTTP status, ahead of the queue (for a runtime whose side requests would take a queued error). Return undefined to answer normally. */
+	failWhen: ((req: RecordedRequest) => number | undefined) | undefined;
 
 	get baseUrl(): string {
 		return `http://127.0.0.1:${(this.server!.address() as AddressInfo).port}`;
@@ -72,8 +74,9 @@ export class FakeLlm {
 		const lastUser = typeof last === "string" ? last : (last ?? []).map((c: any) => (c.type === "text" ? c.text : c.type === "tool_result" ? `[tool_result]${JSON.stringify(c.content)}` : "")).join("\n");
 		this.requests.push({ path, headers, body, system, lastUser });
 
-		const scripted = this.responder?.(this.requests.at(-1)!);
-		const turn: FakeTurn = scripted ? { blocks: scripted } : (this.script.shift() ?? this.fallback);
+		const failing = this.failWhen?.(this.requests.at(-1)!);
+		const scripted = failing === undefined ? this.responder?.(this.requests.at(-1)!) : undefined;
+		const turn: FakeTurn = failing !== undefined ? { status: failing } : scripted ? { blocks: scripted } : (this.script.shift() ?? this.fallback);
 		if (turn.status && turn.status >= 400) {
 			res.writeHead(turn.status, { "content-type": "application/json" });
 			res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: "scripted failure" } }));

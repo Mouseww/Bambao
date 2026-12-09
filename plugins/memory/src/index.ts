@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
 import type { MemoryEntry, MemoryScope } from "@bambao/protocol";
+import { setupProfile } from "./profile-plugin.ts";
+import { startReflector } from "./reflector.ts";
 import { cleanTags, MAX_CONTENT, normalizeProject, renderMemoryIndex, renderMemorySection, search, selectForPrompt, visibleTo } from "./recall.ts";
 
 interface State {
@@ -29,6 +31,7 @@ export default definePlugin({
 	version: "0.1.0",
 	async setup(ctx) {
 		const store = createJsonStore<State>(join(ctx.dataDir, "memories.json"), () => ({ entries: [], autoInject: true }));
+		startReflector(ctx, setupProfile(ctx));
 
 		const add = (input: { content: string; tags: string[]; scope: MemoryScope; cwd: string; pinned: boolean; source: MemoryEntry["source"] }) =>
 			store.update((s) => {

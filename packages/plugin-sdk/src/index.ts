@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { BlockedCall, GatewayConfig, ModelRef, PermissionMode, RunAccess, ThinkingLevel } from "@bambao/protocol";
+import type { BlockedCall, ChatMessage, GatewayConfig, ModelRef, PermissionMode, RunAccess, RuntimeKind, ThinkingLevel } from "@bambao/protocol";
 
 export type { ExtensionAPI, ExtensionFactory, ToolDefinition } from "@earendil-works/pi-coding-agent";
 export { createJsonStore, type JsonStore } from "./json-store.ts";
@@ -298,6 +298,56 @@ export interface PluginStream {
 	onWatch(fn: (topic: string, count: number) => void): void;
 }
 
+/**
+ * What the user did to a running or finished turn. Reported by the host itself, so it is the same for every agent runtime.
+ * Only the user's own actions count: goal turns and plugin runs never produce a signal.
+ *  - `steer`: a message sent while the agent was working, to change its course.
+ *  - `abort`: the user stopped the run.
+ *  - `rework`: the user sent an earlier message again (`edited` when its text was changed).
+ *  - `failure`: a turn ended with an error.
+ */
+export type SessionSignalKind = "steer" | "abort" | "rework" | "failure";
+
+export interface SessionSignal {
+	sessionId: string;
+	runtime: RuntimeKind;
+	kind: SessionSignalKind;
+	/** The user's words for `steer` and `rework`; the error message for `failure`. Capped at 2000 characters. */
+	text?: string;
+	/** `rework` only: the text was changed before sending again. */
+	edited?: boolean;
+	/** Epoch milliseconds. */
+	at: number;
+}
+
+export interface SessionSettledInfo {
+	sessionId: string;
+	runtime: RuntimeKind;
+	/** The run ended because it was aborted. */
+	aborted: boolean;
+}
+
+export interface CompleteOptions {
+	/** Undefined: the first model of the Bambao gateway. */
+	model?: ModelRef;
+	system: string;
+	prompt: string;
+	signal?: AbortSignal;
+}
+
+/** Read-only view of chats, for plugins that learn from them. Nothing here can change a chat. */
+export interface PluginSessions {
+	/** Called for every signal of every chat. A throwing listener is ignored. */
+	onSignal(fn: (signal: SessionSignal) => void): void;
+	/** Called each time a chat's run settles (it is idle again). A throwing listener is ignored. */
+	onSettled(fn: (info: SessionSettledInfo) => void): void;
+	/**
+	 * The normalized transcript of a chat that is open right now. `afterIndex` skips that many leading messages.
+	 * Resolves to an empty list for a chat that is not open or does not exist.
+	 */
+	messages(sessionId: string, options?: { afterIndex?: number; limit?: number }): Promise<ChatMessage[]>;
+}
+
 export interface PluginContext {
 	readonly host: HostKind;
 	/** Directory owned by this plugin for persistent data. */
@@ -321,6 +371,14 @@ export interface PluginContext {
 	callPlugin(plugin: string, method: string, params?: Record<string, unknown>): Promise<unknown>;
 	/** Whether a saved or open session with this id exists. */
 	sessionExists(sessionId: string): Promise<boolean>;
+	/** Observe chats (signals, settled runs, transcripts), read-only. */
+	sessions: PluginSessions;
+	/**
+	 * One model call with no tools and no chat. Without `model` it uses the Bambao platform model; it never falls back to a
+	 * chat's own model. Rejects with `centerNotLoggedIn` when the Bambao model is needed and the user is signed out, and with
+	 * `pluginModelUnavailable` when the model cannot be found. Server host only.
+	 */
+	complete(options: CompleteOptions): Promise<string>;
 	/** What the session may hand on to a delegated run right now (see `parentSessionId`). Unknown sessions: read-only. */
 	sessionAccess(sessionId: string): RunAccess;
 

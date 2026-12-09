@@ -166,6 +166,7 @@ export const ERROR_PARAMS = {
 	pluginToolNameReserved: ["name"],
 	pluginToolShape: ["name"],
 	pluginBackgroundUnsupported: [],
+	pluginModelUnavailable: [],
 	pluginLoadError: ["error"],
 
 	// 子代理

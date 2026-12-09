@@ -162,6 +162,7 @@ const M = defineMessages({
 		pluginToolNameReserved: "工具名 {name} 是内置工具的保留名称",
 		pluginToolShape: "工具 {name} 的定义不完整：需要 execute 函数和 JSON Schema 对象 parameters",
 		pluginBackgroundUnsupported: "当前宿主不支持在后台运行 Agent",
+		pluginModelUnavailable: "没有可用的模型，请检查所选模型或登录 Bambao",
 		pluginLoadError: "插件未能加载，已保持原状：{error}",
 
 		subagentUnavailable: "子代理扩展未就绪",
@@ -362,6 +363,7 @@ const M = defineMessages({
 		pluginToolNameReserved: "The tool name {name} is reserved for a built-in tool",
 		pluginToolShape: "Tool {name} is malformed: it needs an execute function and a JSON Schema object for parameters",
 		pluginBackgroundUnsupported: "This host cannot run agents in the background",
+		pluginModelUnavailable: "No model is available. Check the chosen model or sign in to Bambao",
 		pluginLoadError: "The plugin failed to load and the previous version was kept: {error}",
 
 		subagentUnavailable: "The subagent extension is not ready",
