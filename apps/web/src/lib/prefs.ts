@@ -59,6 +59,8 @@ interface Prefs {
 	previewChannel: boolean;
 	/** Display names the user gave models, keyed by `provider/id`. Only changes what is shown. */
 	modelAliases: Record<string, string>;
+	/** First-run hints already shown or dismissed, by id. Users from before hints existed count as having seen the settings one. */
+	seenHints: Record<string, boolean>;
 	/** Platform sync. Nothing syncs by itself until `auto` is switched on. */
 	sync: SyncPrefs;
 }
@@ -113,6 +115,7 @@ function load(): Prefs {
 		idleUpdate: true,
 		previewChannel: false,
 		modelAliases: {},
+		seenHints: localStorage.getItem(KEY) !== null ? { settings: true } : {},
 		sync: DEFAULT_SYNC,
 	};
 	try {

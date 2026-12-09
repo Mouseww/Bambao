@@ -3,6 +3,7 @@ import { LoaderCircle, Mic, Square } from "lucide-react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { openSettings, pluginActive, toast, useStore } from "../lib/store.ts";
 import { useVoiceInput, voiceUnsupportedReason } from "../lib/voice.ts";
+import { Coachmark } from "./Coachmark.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -74,6 +75,7 @@ export function VoiceButton({ onText }: { onText: (text: string, final: boolean)
 					if (fresh && !fresh.configured) return openSettings("voice");
 					void start();
 				}}
+				data-hint="voice"
 				title={title}
 				aria-label={title}
 				className={clsx(
@@ -84,6 +86,7 @@ export function VoiceButton({ onText }: { onText: (text: string, final: boolean)
 			>
 				{working ? <LoaderCircle className="size-4 animate-spin" /> : recording ? <Square className="size-3.5 fill-current" /> : <Mic className="size-4" />}
 			</button>
+			<Coachmark id="voice" />
 		</span>
 	);
 }

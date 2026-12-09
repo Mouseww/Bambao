@@ -8,6 +8,7 @@ import { loadPlatforms, PLATFORMS_CHANGED, platformName, samePlatform, switchLoc
 import { deleteNotices, isUnread, markNoticesRead, useNoticePolling, useNotices, useUnreadCount } from "../lib/notices.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { openSettings, useStore } from "../lib/store.ts";
+import { Coachmark } from "./Coachmark.tsx";
 import { Avatar, openProfile } from "./Profile.tsx";
 import { usePopover } from "./TitleBar.tsx";
 
@@ -224,9 +225,10 @@ export function SidebarAccount({ target, onDisconnect }: { target: BackendTarget
 				{!profileName && <span className="truncate text-xs text-ink-500">{conn === "open" ? t("connected") : t("connecting")}</span>}
 			</button>
 			<NoticeBell />
-			<button type="button" onClick={() => openSettings()} title={`${t("settings")} (${mod} ,)`} aria-label={t("settings")} className={clsx(tap, "grid size-11 shrink-0 place-items-center text-ink-400 hover:text-ink-100")}>
+			<button type="button" data-hint="settings" onClick={() => openSettings()} title={`${t("settings")} (${mod} ,)`} aria-label={t("settings")} className={clsx(tap, "grid size-11 shrink-0 place-items-center text-ink-400 hover:text-ink-100")}>
 				<Settings className="size-4" />
 			</button>
+			<Coachmark id="settings" />
 		</div>
 	);
 }

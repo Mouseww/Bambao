@@ -10,7 +10,8 @@ import { switchLook } from "../lib/look.ts";
 import { spaceOf } from "../lib/spaces.ts";
 import { initRuntimes } from "../lib/runtimes.ts";
 import { type Contrast, type Lang, SKINS, type SendMode, type Skin, setPrefs, type ThemeMode, usePrefs } from "../lib/prefs.ts";
-import { openSettings, pluginActive, type SettingsTab, setView, setWorkspaceWorktree, updateHostSettings, useStore } from "../lib/store.ts";
+import { openSettings, pluginActive, type SettingsTab, setView, setWorkspaceWorktree, toast, updateHostSettings, useStore } from "../lib/store.ts";
+import { resetHints } from "../lib/hints.ts";
 import { checkForUpdate, showUpdate, updaterSupported, useUpdater } from "../lib/updater.ts";
 import { GatewaysView } from "./GatewaysView.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
@@ -149,6 +150,11 @@ const M = defineMessages({
 		chatWidthHint: "也可以在对话页面里拖动内容两侧的边缘调整，双击边缘恢复自适应。",
 		motion: "界面动效",
 		motionHint: "窗口过渡、火苗光标、切换主题时的扩散动画等。关闭后界面立即切换。",
+		guide: "新手引导",
+		guideRow: "重新显示引导",
+		guideHint: "设置按钮、语音输入等处第一次使用时的提示气泡，只显示一次。点这里让它们再出现一遍。",
+		guideBtn: "重新显示",
+		guideDone: "引导已重置",
 		splash: "启动动画",
 		splashHint: "打开软件时播放“点火”开屏动画；关闭后启动期间只显示静态 Logo。",
 		chatWidthAuto: "自适应",
@@ -286,6 +292,11 @@ const M = defineMessages({
 		chatWidthHint: "You can also drag the edges beside the chat column; double-click an edge to go back to automatic.",
 		motion: "Interface motion",
 		motionHint: "Window transitions, the flame cursor, the ripple when switching themes. Off switches instantly.",
+		guide: "Getting started",
+		guideRow: "Show the hints again",
+		guideHint: "The one-time bubbles on the settings button, voice input and so on. Click to make them appear once more.",
+		guideBtn: "Show again",
+		guideDone: "Hints reset",
 		splash: "Startup animation",
 		splashHint: "Play the ignition splash when the app opens; when off, a still logo covers start-up instead.",
 		chatWidthAuto: "Auto",
@@ -702,6 +713,20 @@ function GeneralSettings() {
 							</Row>
 						</Section>
 					)}
+
+					<Section title={t("guide")}>
+						<Row label={t("guideRow")} hint={t("guideHint")}>
+							<Button
+								variant="outline"
+								onClick={() => {
+									resetHints();
+									toast(t("guideDone"));
+								}}
+							>
+								{t("guideBtn")}
+							</Button>
+						</Row>
+					</Section>
 
 
 				</div>
