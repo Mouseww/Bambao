@@ -18,6 +18,7 @@ import type {
 	KnowledgeStoreFactory,
 	PluginContext,
 	PluginTool,
+	SessionActivity,
 	SessionSettledInfo,
 	SessionSignal,
 	PluginToolContext,
@@ -124,6 +125,8 @@ interface Registration {
 	/** `sessions.onSignal` and `sessions.onSettled` listeners. */
 	signals: ((signal: SessionSignal) => void)[];
 	settled: ((info: SessionSettledInfo) => void)[];
+	/** `sessions.onActivity` listeners. */
+	activity: ((activity: SessionActivity) => void)[];
 	/** PiFacade result for `factories`; lives and dies with this registration, so teardown/reload/install drop it. */
 	captured?: Promise<Captured>;
 }
@@ -508,7 +511,7 @@ export class PluginHost {
 		info.status = "loaded";
 		info.error = undefined;
 		info.panels = [];
-		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [], signals: [], settled: [] };
+		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [], signals: [], settled: [], activity: [] };
 		entry.reg = reg;
 		try {
 			const plugin = await entry.fetch();
@@ -724,6 +727,19 @@ export class PluginHost {
 		}
 	}
 
+	/** Tells every active plugin that a chat's agent started a turn or a tool. A listener that throws never reaches the chat. */
+	emitActivity(activity: SessionActivity): void {
+		for (const entry of this.entries) {
+			for (const fn of entry.reg?.activity ?? []) {
+				try {
+					fn(activity);
+				} catch (err) {
+					console.error(`[plugin:${entry.info.name}] onActivity`, err);
+				}
+			}
+		}
+	}
+
 	/** Tells every active plugin that a chat's run settled. */
 	emitSettled(info: SessionSettledInfo): void {
 		for (const entry of this.entries) {
@@ -764,6 +780,9 @@ export class PluginHost {
 			sessionExists: (id) => this.sessionExists(id),
 			complete: (options) => this.complete(options),
 			sessions: {
+				onActivity: (fn) => {
+					reg.activity.push(fn);
+				},
 				onSignal: (fn) => {
 					reg.signals.push(fn);
 				},

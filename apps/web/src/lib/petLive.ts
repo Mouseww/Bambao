@@ -27,6 +27,7 @@ export interface PetAlert {
 	at: number;
 	key: string;
 	text: string;
+	choices?: { label: string; prompt: string }[];
 }
 export interface PetJob {
 	id: string;
@@ -35,6 +36,7 @@ export interface PetJob {
 	text: string;
 	at: number;
 	sessionId?: string;
+	choices?: string[];
 }
 export interface PetLive {
 	name: string;

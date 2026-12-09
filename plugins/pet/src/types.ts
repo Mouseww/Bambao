@@ -103,6 +103,8 @@ export interface AlertView {
 	at: number;
 	key: string;
 	text: string;
+	/** One-tap answers shown as buttons under the alert; `prompt` is what she is asked to do when tapped. */
+	choices?: { label: string; prompt: string }[];
 }
 
 export interface AuditEntry {
@@ -121,6 +123,8 @@ export interface JobView {
 	text: string;
 	at: number;
 	sessionId?: string;
+	/** Short answers she offered at the end of her reply, shown as buttons; tapping one sends it as the user's reply. */
+	choices?: string[];
 }
 
 /** Everything the pet window needs, pushed on every change. */

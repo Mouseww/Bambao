@@ -3,6 +3,7 @@ import { AppWindow, Check, Loader2, Send, ShieldAlert, TriangleAlert, X } from "
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Markdown } from "./Markdown.tsx";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { usePrefs } from "../lib/prefs.ts";
 import type { PetAlert, PetApproval, PetJob, PetLive } from "../lib/petLive.ts";
 
 const M = defineMessages({
@@ -26,6 +27,7 @@ const M = defineMessages({
 		stop: "停止",
 		hint: "只看不改。要改文件请在设置里允许",
 		dismissAll: "全部忽略",
+		later: "先不用",
 		alertTitle: "{n} 条提醒",
 	},
 	en: {
@@ -48,6 +50,7 @@ const M = defineMessages({
 		stop: "Stop",
 		hint: "Read-only. Allow edits in Settings",
 		dismissAll: "Dismiss all",
+		later: "Not now",
 		alertTitle: "{n} alerts",
 	},
 });
@@ -89,9 +92,22 @@ interface Props {
 export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop, onOpenMain, onClose }: Props) {
 	const t = useT(M);
 	const root = useRef<HTMLDivElement>(null);
-	const name = live?.name ?? "Bambao";
+	// The default name is Chinese (八宝); in an English sentence ("Tell 八宝 something...") it reads as Bambao. A name the user chose stays.
+	const lang = usePrefs((s) => s.lang);
+	const rawName = live?.name ?? "Bambao";
+	const name = lang === "zh" || rawName !== "八宝" ? rawName : "Bambao";
 	const approval = live?.approvals[0];
 	const job = live?.jobs[0];
+
+	// Patrol alerts stay on the card until dismissed, so several at once are all readable; dismissals survive a restart.
+	// Declared before `line` below, which reads `seen` (using it earlier throws a TDZ error as soon as a patrol alert arrives).
+	const [seen, setSeen] = useState(loadSeen);
+	const dismiss = (ids: string[]) =>
+		setSeen((cur) => {
+			const next = new Set([...cur, ...ids]);
+			localStorage.setItem(DISMISSED_KEY, JSON.stringify([...next].slice(-60)));
+			return next;
+		});
 
 	// The line she said last stays up for a while, then goes (a decision or the ask box keeps the card open).
 	const [shown, setShown] = useState<string>("");
@@ -113,14 +129,6 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 	}, [approval?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	const busy = live && (live.state === "thinking" || live.state === "working") && !approval;
-	// Patrol alerts stay on the card until dismissed, so several at once are all readable; dismissals survive a restart.
-	const [seen, setSeen] = useState(loadSeen);
-	const dismiss = (ids: string[]) =>
-		setSeen((cur) => {
-			const next = new Set([...cur, ...ids]);
-			localStorage.setItem(DISMISSED_KEY, JSON.stringify([...next].slice(-60)));
-			return next;
-		});
 	const alerts = (live?.alerts ?? []).filter((a) => !seen.has(a.id) && (live?.now ?? Date.now()) - a.at < ALERT_MAX_AGE);
 	const [hiddenJob, setHiddenJob] = useState("");
 	const showJob = job && job.id !== hiddenJob && (job.status === "running" || Date.now() - job.at < 600_000) && askOpen;
@@ -142,7 +150,7 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 				<ApprovalCard a={approval} name={name} onDecide={onDecide} />
 			) : (
 				<>
-					{showJob && job && <JobCard job={job} onStop={onStop} onHide={() => setHiddenJob(job.id)} />}
+					{showJob && job && <JobCard job={job} onStop={onStop} onHide={() => setHiddenJob(job.id)} onAsk={onAsk} />}
 					{line && !showJob && (
 						<div className={clsx("animate-pop relative rounded-xl border bg-pop px-3 py-2 text-sm leading-relaxed text-ink-100 sheen", line.mood === "error" ? "border-rose-400/40" : "border-ink-700")}>
 							{line.text}
@@ -154,7 +162,7 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 							{live?.state === "working" && live.tool ? t("tool", { tool: live.tool }) : t("thinking")}
 						</div>
 					)}
-					{alerts.length > 0 && !menu && <AlertList alerts={alerts} onDismiss={(ids) => dismiss(ids)} />}
+					{alerts.length > 0 && !menu && <AlertList alerts={alerts} onDismiss={(ids) => dismiss(ids)} onAsk={onAsk} />}
 					{menu}
 					{askOpen && <AskBox name={name} onAsk={onAsk} onOpenMain={onOpenMain} onClose={onClose} busy={job?.status === "running"} />}
 				</>
@@ -196,7 +204,7 @@ function ApprovalCard({ a, name, onDecide }: { a: PetApproval; name: string; onD
 	);
 }
 
-function JobCard({ job, onStop, onHide }: { job: PetJob; onStop: (id: string) => void; onHide: () => void }) {
+function JobCard({ job, onStop, onHide, onAsk }: { job: PetJob; onStop: (id: string) => void; onHide: () => void; onAsk: (prompt: string) => void }) {
 	const t = useT(M);
 	const running = job.status === "running";
 	return (
@@ -216,6 +224,23 @@ function JobCard({ job, onStop, onHide }: { job: PetJob; onStop: (id: string) =>
 			{(job.text || !running) && <div className="mt-1.5 max-h-56 overflow-y-auto text-sm leading-relaxed text-ink-100 [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_pre]:text-xs">
 					{job.text ? <Markdown text={job.text} live={running} /> : <p>{job.status === "aborted" ? t("stopped") : t("failed")}</p>}
 				</div>}
+			{!running && job.choices && job.choices.length > 0 && (
+				<div className="mt-2 flex flex-wrap items-center gap-1.5">
+					{job.choices.map((c, i) => (
+						<button
+							key={c}
+							type="button"
+							onClick={() => onAsk(c)}
+							className={clsx(
+								"inline-flex items-center justify-center rounded-[10px] px-3 py-1 text-sm font-medium transition-[background-color,transform] duration-150 active:scale-[0.97]",
+								i === 0 ? "btn-glow bg-ember-500 text-white hover:bg-ember-400" : "border border-ink-700 text-ink-200 hover:bg-ink-850",
+							)}
+						>
+							{c}
+						</button>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -257,7 +282,7 @@ function AskBox({ name, onAsk, onOpenMain, onClose, busy }: { name: string; onAs
 	);
 }
 
-function AlertList({ alerts, onDismiss }: { alerts: PetAlert[]; onDismiss: (ids: string[]) => void }) {
+function AlertList({ alerts, onDismiss, onAsk }: { alerts: PetAlert[]; onDismiss: (ids: string[]) => void; onAsk: (prompt: string) => void }) {
 	const t = useT(M);
 	return (
 		<div className="animate-pop rounded-xl border border-rose-400/35 bg-pop p-1.5 text-sm sheen">
@@ -271,12 +296,34 @@ function AlertList({ alerts, onDismiss }: { alerts: PetAlert[]; onDismiss: (ids:
 			)}
 			<div className="max-h-52 space-y-0.5 overflow-y-auto">
 				{alerts.map((a) => (
-					<div key={a.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-[rgb(var(--hair)/0.05)]">
-						<TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-rose-400" />
-						<span className="min-w-0 flex-1 leading-relaxed text-ink-100 [overflow-wrap:anywhere]">{a.text}</span>
-						<button type="button" onClick={() => onDismiss([a.id])} className="shrink-0 rounded-md p-1 text-ink-500 transition-colors hover:bg-ink-800 hover:text-ink-100">
-							<X className="size-3.5" />
-						</button>
+					<div key={a.id} className="rounded-lg px-2 py-1.5 hover:bg-[rgb(var(--hair)/0.05)]">
+						<div className="flex items-start gap-2">
+							<TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-rose-400" />
+							<span className="min-w-0 flex-1 leading-relaxed text-ink-100 [overflow-wrap:anywhere]">{a.text}</span>
+							<button type="button" onClick={() => onDismiss([a.id])} className="shrink-0 rounded-md p-1 text-ink-500 transition-colors hover:bg-ink-800 hover:text-ink-100">
+								<X className="size-3.5" />
+							</button>
+						</div>
+						{a.choices && a.choices.length > 0 && (
+							<div className="mt-1.5 flex items-center gap-2 pl-5">
+								{a.choices.map((c) => (
+									<button
+										key={c.label}
+										type="button"
+										onClick={() => {
+											onAsk(c.prompt);
+											onDismiss([a.id]);
+										}}
+										className="btn-glow inline-flex flex-1 items-center justify-center rounded-[10px] bg-ember-500 px-3 py-1 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-ember-400 active:scale-[0.97]"
+									>
+										{c.label}
+									</button>
+								))}
+								<button type="button" onClick={() => onDismiss([a.id])} className="inline-flex flex-1 items-center justify-center rounded-[10px] border border-ink-700 px-3 py-1 text-sm font-medium text-ink-200 transition-[background-color,transform] duration-150 hover:bg-ink-850 active:scale-[0.97]">
+									{t("later")}
+								</button>
+							</div>
+						)}
 					</div>
 				))}
 			</div>

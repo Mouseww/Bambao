@@ -521,10 +521,10 @@ export function createJarvis(host: JarvisHost): Jarvis {
 
 	// ------------------------------------------------------------------ patrol
 
-	function raise(key: string, msg: string): boolean {
+	function raise(key: string, msg: string, choices?: AlertView["choices"]): boolean {
 		if (now() - (cooldown.get(key) ?? 0) < 6 * 3600_000) return false;
 		cooldown.set(key, now());
-		alerts.unshift({ id: newId(), at: now(), key, text: msg });
+		alerts.unshift({ id: newId(), at: now(), key, text: msg, ...(choices ? { choices } : {}) });
 		alerts.length = Math.min(alerts.length, 30);
 		host.say(msg, "error");
 		host.act("bow");
@@ -538,24 +538,24 @@ export function createJarvis(host: JarvisHost): Jarvis {
 		patrolling = true;
 		try {
 			const s = await collectStatus();
-			const findings: [string, string][] = [];
+			const findings: [string, string, AlertView["choices"]?][] = [];
 			const used = s.memTotal - s.memFree;
 			for (const d of s.disks) {
 				const pct = d.size > 0 ? d.free / d.size : 1;
-				if (pct < 0.1 || d.free < 10 * 1073741824) findings.push([`disk:${d.id}`, `${d.id} 盘只剩 ${gb(d.free)}（${Math.round(pct * 100)}%）了，要不要我扫一下能清的东西？`]);
+				if (pct < 0.1 || d.free < 10 * 1073741824) findings.push([`disk:${d.id}`, `${d.id} 盘只剩 ${gb(d.free)}（${Math.round(pct * 100)}%）了，要不要我扫一下能清的东西？`, [{ label: "扫一下", prompt: `扫描 ${d.id} 盘上可以清理的东西（临时文件、下载、大文件），只列出清单和大小，先不要删除任何东西。` }]]);
 			}
 			if (used / s.memTotal > 0.9) {
 				const top = s.procs[0];
 				findings.push(["mem", `内存用了 ${Math.round((used / s.memTotal) * 100)}%${top ? `，${top.name} 占了 ${mb(top.mem)}` : ""}，电脑可能会变卡。`]);
 			}
 			cpuHigh = s.cpu >= 90 ? cpuHigh + 1 : 0;
-			if (cpuHigh >= 3) findings.push(["cpu", `CPU 已经连续一阵子接近满载（${s.cpu}%），要我看看是谁在占用吗？`]);
+			if (cpuHigh >= 3) findings.push(["cpu", `CPU 已经连续一阵子接近满载（${s.cpu}%），要我看看是谁在占用吗？`, [{ label: "看看", prompt: "看看现在是哪些进程在占用 CPU，列出前几名，先不要结束任何进程。" }]]);
 			if (s.battery?.discharging && s.battery.pct <= 20) findings.push(["battery", `电量只剩 ${s.battery.pct}% 了，该插电了。`]);
 			if (s.uptimeH > 24 * 10) findings.push(["uptime", `电脑已经连续开机 ${Math.round(s.uptimeH / 24)} 天了，找个空档重启一下会更顺。`]);
 			for (const p of s.procs) if (p.mem > 4 * 1073741824) findings.push([`proc:${p.name}`, `${p.name} 吃了 ${gb(p.mem)} 内存，可能泄漏了。`]);
-			for (const [key, msg] of findings) {
+			for (const [key, msg, choices] of findings) {
 				if (manual) cooldown.set(key, 0);
-				raise(key, msg);
+				raise(key, msg, choices);
 			}
 			lastPatrol = now();
 			save();

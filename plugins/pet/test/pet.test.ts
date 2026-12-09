@@ -40,7 +40,7 @@ describe("pet plugin", () => {
 		const ctx: any = {
 			dataDir, host: "server", cwd: root, settings: {}, log: { info() {}, warn() {}, error() {} },
 			tools: { register: (t: any) => tools.set(t.name, t) },
-			context: { provide() {} }, extension() {}, rpc: (m: string, f: any) => rpcs.set(m, f),
+			context: { provide() {} }, extension() {}, sessions: { onActivity() {}, onSignal() {}, onSettled() {}, messages: async () => [] }, rpc: (m: string, f: any) => rpcs.set(m, f),
 			stream: { publish: (_t: string, d: any) => published.push(d), watchers: () => 0, onWatch() {} },
 			onDispose() {},
 		};

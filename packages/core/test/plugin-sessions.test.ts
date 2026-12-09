@@ -34,6 +34,20 @@ describe("ctx.sessions", () => {
 		expect(settled).toEqual([{ sessionId: "s1", runtime: "claude-code", aborted: true }]);
 	});
 
+	it("tells plugins when an agent starts a turn or a tool, and a throwing listener does not reach the caller", async () => {
+		const host = await makeHost();
+		const heard: string[] = [];
+		const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+		await host.load({ name: "bad", setup: (ctx) => ctx.sessions.onActivity(() => { throw new Error("boom"); }) }, "builtin");
+		await host.load({ name: "good", setup: (ctx) => ctx.sessions.onActivity((a) => heard.push(a.kind === "tool" ? `tool:${a.tool}` : a.kind)) }, "builtin");
+		expect(() => {
+			host.emitActivity({ sessionId: "s1", runtime: "codex", kind: "start", at: 1 });
+			host.emitActivity({ sessionId: "s1", runtime: "codex", kind: "tool", tool: "bash", at: 2 });
+		}).not.toThrow();
+		expect(heard).toEqual(["start", "tool:bash"]);
+		quiet.mockRestore();
+	});
+
 	it("a listener that throws does not stop the others or reach the caller", async () => {
 		const host = await makeHost();
 		const heard: string[] = [];

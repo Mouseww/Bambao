@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { definePlugin, type PluginContext } from "@bambao/plugin-sdk";
+import { CHOICES_INSTRUCTION, extractChoices } from "./choices.ts";
 import { createJarvis } from "./jarvis.ts";
 import { LAYERS, createProfile } from "./profile.ts";
 import { AUTONOMY, DEFAULT_SETTINGS, type Bubble, type JobView, type Mood, type PetLive, type PetSettings, type TaskItem } from "./types.ts";
@@ -116,7 +117,9 @@ export default definePlugin({
 
 		let settleTimer: ReturnType<typeof setTimeout> | undefined;
 		let sleepTimer: ReturnType<typeof setTimeout> | undefined;
-		let activeRuns = 0;
+		/** Chats whose agent is working right now (filled from the host's session events, see below). */
+		const runningChats = new Set<string>();
+		const failedChats = new Map<string, string>();
 		let runStartedAt = 0;
 		let spokeThisRun = false;
 		let nagged = "";
@@ -130,7 +133,7 @@ export default definePlugin({
 		}
 		function settleSoon(ms: number) {
 			clearTimeout(settleTimer);
-			settleTimer = setTimeout(() => activeRuns === 0 && setState("idle"), ms);
+			settleTimer = setTimeout(() => runningChats.size === 0 && setState("idle"), ms);
 		}
 		function say(text: string, mood?: Mood) {
 			if (!settings.bubbles && !mood) return;
@@ -175,11 +178,6 @@ export default definePlugin({
 
 		ctx.extension((pi) => {
 			// A 常驻观察 pass is background work: it must not make her look busy, nor count as something the user said.
-			pi.on("input", (event) => {
-				if (observeBusy) return;
-				if ((event as { source?: string }).source === "extension") return;
-				setState("listening");
-			});
 			pi.on("before_agent_start", (event) => {
 				const e = event as { messageType?: string; prompt?: unknown };
 				if (observeBusy) return;
@@ -199,43 +197,50 @@ export default definePlugin({
 					act("yawn");
 				}
 			});
-			pi.on("agent_start", () => {
-				if (observeBusy) return;
-				activeRuns++;
-				if (activeRuns === 1) runStartedAt = Date.now();
+		});
+
+		// What the agent is doing comes from the host's own session events, which every agent runtime reports (the PI-only
+		// `agent_start` / `tool_execution_start` / `agent_end` hooks are not delivered outside PI). A run is counted per chat.
+		ctx.sessions.onActivity((a) => {
+			if (observeBusy) return;
+			if (a.kind === "start") {
+				runningChats.add(a.sessionId);
+				failedChats.delete(a.sessionId);
+				if (runningChats.size === 1) runStartedAt = Date.now();
 				spokeThisRun = false;
 				clearTimeout(settleTimer);
 				setState("thinking");
-			});
-			pi.on("tool_execution_start", (e) => {
-				if (observeBusy) return;
-				const name = String((e as { toolName?: string }).toolName ?? "");
-				if (name.startsWith("pet_") || name === "device_notify") return;
-				if (name === "todo_write") captureTasks((e as { args?: { todos?: unknown } }).args?.todos);
-				setState("working", name);
-			});
-			pi.on("agent_end", (e) => {
-				if (observeBusy) return;
-				activeRuns = Math.max(0, activeRuns - 1);
-				if (activeRuns > 0) return;
-				const msgs = ((e as { messages?: { role?: string; stopReason?: string }[] }).messages ?? []).slice();
-				const last = msgs.reverse().find((m) => m?.role === "assistant");
-				if (last?.stopReason === "error") {
-					setState("error");
-					noteSignal("error", (last as unknown as { errorMessage?: string }).errorMessage ?? "运行出错");
-					if (!spokeThisRun) say(pick(LINES.error), "error");
-					act("bow");
-					settleSoon(12_000);
-				} else if (last?.stopReason === "aborted") {
-					setState("idle");
-					if (!spokeThisRun) say(pick(LINES.aborted));
-				} else {
-					setState("done");
-					if (!spokeThisRun) say(pick(LINES.done));
-					act(Date.now() - runStartedAt > 90_000 ? "cheer" : "nod");
-					settleSoon(7000);
-				}
-			});
+				return;
+			}
+			const name = a.tool ?? "";
+			if (!name || name.startsWith("pet_") || name === "device_notify") return;
+			runningChats.add(a.sessionId);
+			if (name === "todo_write") captureTasks((a.args as { todos?: unknown } | undefined)?.todos);
+			setState("working", name);
+		});
+		ctx.sessions.onSignal((s) => {
+			if (s.kind === "failure") failedChats.set(s.sessionId, s.text ?? "运行出错");
+		});
+		ctx.sessions.onSettled((info) => {
+			if (!runningChats.delete(info.sessionId)) return;
+			const failure = failedChats.get(info.sessionId);
+			failedChats.delete(info.sessionId);
+			if (observeBusy || runningChats.size > 0) return;
+			if (failure !== undefined) {
+				setState("error");
+				noteSignal("error", failure);
+				if (!spokeThisRun) say(pick(LINES.error), "error");
+				act("bow");
+				settleSoon(12_000);
+			} else if (info.aborted) {
+				setState("idle");
+				if (!spokeThisRun) say(pick(LINES.aborted));
+			} else {
+				setState("done");
+				if (!spokeThisRun) say(pick(LINES.done));
+				act(Date.now() - runStartedAt > 90_000 ? "cheer" : "nod");
+				settleSoon(7000);
+			}
 		});
 
 		function captureTasks(todos: unknown) {
@@ -370,10 +375,24 @@ export default definePlugin({
 		// --------------------------------------------------------------- ask
 
 		const running = new Map<string, AbortController>();
+		/** A reply within this long of her last answer continues the same conversation instead of starting a blank one. */
+		const FOLLOW_UP_MS = 30 * 60_000;
+		/** Her own line is only worth carrying into the prompt while it is still fresh. */
+		const BUBBLE_CONTEXT_MS = 10 * 60_000;
+		/** The line she says when a request finishes already sits in that session, so it is not handed over a second time. */
+		let jobBubbleId = "";
 		function ask(promptRaw: string, access?: string) {
-			const prompt = promptRaw.trim().slice(0, 4000);
-			if (!prompt) return { ok: false, error: "写点什么吧" };
-			const job: JobView = { id: newId(), prompt: prompt.slice(0, 200), status: "running", text: "", at: Date.now() };
+			const typed = promptRaw.trim().slice(0, 4000);
+			if (!typed) return { ok: false, error: "写点什么吧" };
+			const prev = jobs.find((j) => j.sessionId && j.status !== "running");
+			const busySession = jobs.some((j) => j.status === "running" && j.sessionId === prev?.sessionId);
+			const resumeId = prev && !busySession && Date.now() - prev.at < FOLLOW_UP_MS ? prev.sessionId : undefined;
+			// What she said on her own (a patrol warning, a suggestion) is not in any session, so the user's reply to it would
+			// arrive with no context. Hand it over, unless the resumed session already ends with it.
+			const said = live.bubble && live.bubble.id !== jobBubbleId && Date.now() - live.bubble.at < BUBBLE_CONTEXT_MS ? live.bubble.text : "";
+			const prompt = (said ? `（你，${settings.petName}，刚才主动对用户说：「${said}」。下面是用户的回复。）\n${typed}` : typed) + CHOICES_INSTRUCTION;
+			let raw = "";
+			const job: JobView = { id: newId(), prompt: typed.slice(0, 200), status: "running", text: "", at: Date.now(), ...(resumeId ? { sessionId: resumeId } : {}) };
 			jobs.unshift(job);
 			jobs.length = Math.min(jobs.length, 10);
 			const ac = new AbortController();
@@ -384,7 +403,8 @@ export default definePlugin({
 					const r = await ctx.runAgent({
 						cwd: home,
 						prompt,
-						name: `${settings.petName}：${prompt.replace(/\s+/g, " ").slice(0, 24)}`,
+						...(resumeId ? { sessionId: resumeId } : {}),
+						name: `${settings.petName}：${typed.replace(/\s+/g, " ").slice(0, 24)}`,
 						access: access === "edits" || settings.askAccess === "edits" ? "edits" : "readonly",
 						// Nobody is there to answer the host's prompts, so the device tools do their own asking (see jarvis.ts).
 						allowTools: ["device_*", "pet_*"],
@@ -395,12 +415,17 @@ export default definePlugin({
 							changed();
 						},
 						onEvent: (ev) => {
-							if (ev.type === "text_delta") job.text = (job.text + ev.text).slice(-4000);
+							if (ev.type === "text_delta") {
+								raw = (raw + ev.text).slice(-4500);
+								job.text = extractChoices(raw).text.slice(-4000);
+							}
 							changed();
 						},
 					});
 					job.status = r.status === "success" ? "done" : r.status === "aborted" ? "aborted" : "error";
-					job.text = (r.text || r.error || "").slice(0, 4000);
+					const parsed = extractChoices(r.text || r.error || "");
+					job.text = parsed.text.slice(0, 4000);
+					if (r.status === "success" && parsed.choices.length) job.choices = parsed.choices;
 					job.sessionId = r.sessionId;
 				} catch (e) {
 					job.status = "error";
@@ -409,6 +434,7 @@ export default definePlugin({
 					running.delete(job.id);
 					if (job.status === "done") {
 						say(job.text.replace(/\s+/g, " ").slice(0, 120) || "办好了。", "done");
+						jobBubbleId = live.bubble?.id ?? "";
 						act("nod");
 						setState("done");
 						settleSoon(6000);
@@ -518,7 +544,7 @@ export default definePlugin({
 			const reason = struggling();
 			if (!reason) return;
 			// never cut in while a run is going; look again shortly (the signals expire on their own)
-			if (activeRuns > 0 || running.size > 0 || observeBusy) return armSuggest(20_000);
+			if (runningChats.size > 0 || running.size > 0 || observeBusy) return armSuggest(20_000);
 			lastSuggest = Date.now();
 			const lines = recent.map((r) => `- ${r.kind === "error" ? "报错" : "提问"}：${r.text.replace(/\s+/g, " ").slice(0, 160)}`).join("\n");
 			recent.length = 0;
@@ -576,7 +602,7 @@ export default definePlugin({
 			if (!settings.jarvis || !settings.observe || observeBusy) return;
 			if (Date.now() - lastObserve < Math.max(1, settings.observeMinutes) * 60_000) return;
 			// Never watch while the user is talking to her or an agent is working: that run is what matters then.
-			if (activeRuns > 0 || running.size > 0) return;
+			if (runningChats.size > 0 || running.size > 0) return;
 			observeBusy = true;
 			lastObserve = Date.now();
 			jarvis.observing(true);

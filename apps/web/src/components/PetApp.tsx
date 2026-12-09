@@ -449,7 +449,7 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 					) : null
 				}
 				live={live}
-				askOpen={askOpen} onHeight={onHeight} onDecide={decide} onAsk={ask} onStop={stop} onOpenMain={openChat} onClose={() => setAskOpen(false)} />
+				askOpen={askOpen} onHeight={onHeight} onDecide={decide} onAsk={(p) => { setAskOpen(true); ask(p); }}onStop={stop} onOpenMain={openChat} onClose={() => setAskOpen(false)} />
 			<div
 				ref={box}
 				style={{ position: "relative", flex: "none", width: dims.w, height: dims.h, cursor: "grab", touchAction: "none", userSelect: "none" }}

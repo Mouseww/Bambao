@@ -335,8 +335,27 @@ export interface CompleteOptions {
 	signal?: AbortSignal;
 }
 
+/**
+ * What a chat's agent is doing right now. Reported by the host itself, so it is the same for every agent runtime
+ * (the PI-only `agent_start` / `tool_execution_start` hooks are not delivered outside PI). A run ends with `onSettled`.
+ *  - `start`: the agent began working on a turn.
+ *  - `tool`: it started a tool of its own (sub-agent tool calls are not reported); `tool` is the tool name.
+ */
+export interface SessionActivity {
+	sessionId: string;
+	runtime: RuntimeKind;
+	kind: "start" | "tool";
+	tool?: string;
+	/** `tool` only: the arguments it was called with. */
+	args?: unknown;
+	/** Epoch milliseconds. */
+	at: number;
+}
+
 /** Read-only view of chats, for plugins that learn from them. Nothing here can change a chat. */
 export interface PluginSessions {
+	/** Called when any chat's agent starts a turn or a tool. A throwing listener is ignored. */
+	onActivity(fn: (activity: SessionActivity) => void): void;
 	/** Called for every signal of every chat. A throwing listener is ignored. */
 	onSignal(fn: (signal: SessionSignal) => void): void;
 	/** Called each time a chat's run settles (it is idle again). A throwing listener is ignored. */

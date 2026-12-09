@@ -724,6 +724,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			event: (e) => {
 				this.listener.event(id, e.type === "message_start" || e.type === "message_end" ? { ...e, message: slimMessage(e.message) } : e);
 				if (e.type === "message_end") this.reportFailure(id, session, e.message);
+				if (e.type === "agent_start") this.runtime.plugins.emitActivity({ sessionId: id, runtime: session?.ref().runtime ?? "pi", kind: "start", at: Date.now() });
+				else if (e.type === "tool_execution_start" && !e.parentToolCallId) this.runtime.plugins.emitActivity({ sessionId: id, runtime: session?.ref().runtime ?? "pi", kind: "tool", tool: e.toolName, args: e.args, at: Date.now() });
 				if (e.type === "agent_settled") {
 					this.runtime.plugins.emitSettled({ sessionId: id, runtime: session?.ref().runtime ?? "pi", aborted: e.aborted });
 					this.goals.settled(id, e.aborted);
