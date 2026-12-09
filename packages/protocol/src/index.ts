@@ -1664,7 +1664,12 @@ export interface FlowRun {
 
 // ---------- Voice plugin ----------
 
+/** Where speech is recognised: the webview's own recogniser (free, no setup) or a transcription gateway. */
+export type VoiceEngine = "browser" | "gateway";
+
 export interface VoiceSettings {
+	/** Absent in settings saved before engines existed: those count as "gateway" when one was chosen, else "browser". */
+	engine: VoiceEngine;
 	gatewayId: string;
 	model: string;
 	/** ISO-639-1 hint such as "zh" or "en"; empty lets the model detect it. */

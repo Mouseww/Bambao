@@ -81,6 +81,26 @@ export function voiceUnsupportedReason(): "insecure" | "unsupported" | undefined
 	return undefined;
 }
 
+/** The slice of the Web Speech recogniser this file uses (lib.dom has no types for it). */
+interface SpeechRec {
+	lang: string;
+	continuous: boolean;
+	interimResults: boolean;
+	onresult: ((e: { results: ArrayLike<{ isFinal: boolean; 0?: { transcript: string } }> }) => void) | null;
+	onerror: ((e: { error: string }) => void) | null;
+	onend: (() => void) | null;
+	start(): void;
+	stop(): void;
+	abort(): void;
+}
+type SpeechCtor = new () => SpeechRec;
+
+/** The webview's own recogniser, if it has one. */
+export function speechCtor(): SpeechCtor | undefined {
+	const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
+	return w.SpeechRecognition ?? w.webkitSpeechRecognition;
+}
+
 interface Capture {
 	ctx: AudioContext;
 	source: MediaStreamAudioSourceNode;
@@ -93,7 +113,7 @@ interface Capture {
  * every couple of seconds and handed to `onText(text, false)`, and a final pass on stop yields `onText(text, true)`.
  * `messages` supplies the localized error strings.
  */
-export function useVoiceInput(onText: (text: string, final: boolean) => void, messages: { denied: string; failed: string; empty: string; tooLong: string }) {
+export function useVoiceInput(onText: (text: string, final: boolean) => void, messages: { denied: string; failed: string; empty: string; tooLong: string; browserFailed?: string }) {
 	const [phase, setPhase] = useState<VoicePhase>("idle");
 	const [seconds, setSeconds] = useState(0);
 	const [state, setState] = useState<VoiceState | null>(null);
@@ -104,6 +124,8 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 	const cancelled = useRef(false);
 	const mounted = useRef(true);
 	const starting = useRef(false);
+	/** The running browser recogniser, when the browser engine is in use. */
+	const recog = useRef<SpeechRec | null>(null);
 	/** Bumped on every start/stop so late draft responses from an earlier take are dropped. */
 	const take = useRef(0);
 	const onTextRef = useRef(onText);
@@ -118,6 +140,9 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 	const release = useCallback(() => {
 		clearInterval(timer.current);
 		clearInterval(draftTimer.current);
+		const rec = recog.current;
+		recog.current = null;
+		rec?.abort();
 		const cap = capture.current;
 		capture.current = null;
 		if (cap) {
@@ -171,6 +196,8 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 	);
 
 	const stop = useCallback(() => {
+		// Browser engine: stopping makes the recogniser deliver what it has, then end (see onend).
+		if (recog.current) return recog.current.stop();
 		const cap = capture.current;
 		if (!cap) return;
 		const id = ++take.current; // drafts still in flight are now stale
@@ -186,7 +213,61 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 	}, [release]);
 
 	const start = useCallback(async () => {
-		if (phase !== "idle" || starting.current || capture.current) return;
+		if (phase !== "idle" || starting.current || capture.current || recog.current) return;
+
+		if (state?.engine === "browser") {
+			const Rec = speechCtor();
+			if (!Rec) return toast(messages.browserFailed ?? messages.failed, "error");
+			cancelled.current = false;
+			const id = ++take.current;
+			const r = new Rec();
+			r.lang = state.language ? (state.language === "zh" ? "zh-CN" : state.language) : navigator.language;
+			r.continuous = false; // ends by itself at the first pause, like the silence stop of the gateway engine
+			r.interimResults = true;
+			let text = "";
+			let failed = false;
+			r.onresult = (e) => {
+				let out = "";
+				for (let i = 0; i < e.results.length; i++) out += e.results[i]?.[0]?.transcript ?? "";
+				text = out;
+				if (mounted.current && take.current === id) onTextRef.current(text, false);
+			};
+			r.onerror = (e) => {
+				if (e.error === "no-speech" || e.error === "aborted") return;
+				failed = true;
+				// network / service-not-allowed: this webview's recogniser has no speech service to talk to.
+				toast(e.error === "not-allowed" ? messages.denied : (messages.browserFailed ?? messages.failed), "error");
+			};
+			r.onend = () => {
+				clearInterval(timer.current);
+				if (recog.current === r) recog.current = null;
+				if (mounted.current) setPhase("idle");
+				if (failed || cancelled.current || !mounted.current || take.current !== id) return;
+				if (text) onTextRef.current(text, true);
+				else toast(messages.empty, "warning");
+			};
+			recog.current = r;
+			try {
+				r.start();
+			} catch {
+				recog.current = null;
+				return toast(messages.browserFailed ?? messages.failed, "error");
+			}
+			const startedAt = Date.now();
+			setSeconds(0);
+			setPhase("recording");
+			clearInterval(timer.current);
+			timer.current = setInterval(() => {
+				const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+				setSeconds(elapsed);
+				if (elapsed >= MAX_SECONDS && recog.current === r) {
+					toast(messages.tooLong, "warning");
+					r.stop();
+				}
+			}, 250);
+			return;
+		}
+
 		starting.current = true;
 		cancelled.current = false;
 		let media: MediaStream;
@@ -258,7 +339,7 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 				inflight = false;
 			}
 		}, DRAFT_INTERVAL_MS);
-	}, [phase, messages, send, stop]);
+	}, [phase, messages, send, stop, state]);
 
 	return { phase, seconds, state, start, stop, cancel, refresh };
 }

@@ -6,7 +6,7 @@ import type { GatewayConfig, VoiceSettings, VoiceState } from "@bambao/protocol"
 /** Longest recording accepted: about two minutes of compressed speech, well under the WebSocket frame cap. */
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 const MIN_AUDIO_BYTES = 800;
-const EMPTY: VoiceSettings = { gatewayId: "", model: "", language: "" };
+const EMPTY: VoiceSettings = { engine: "browser", gatewayId: "", model: "", language: "" };
 const AUDIO_TYPES = /^audio\/(webm|ogg|mp4|mpeg|wav|x-wav|flac)$/;
 
 export function decodeAudio(base64: unknown): Uint8Array {
@@ -37,10 +37,16 @@ export default definePlugin({
 	optional: true,
 	setup(ctx) {
 		const store = createJsonStore<VoiceSettings>(join(ctx.dataDir, "voice.json"), () => ({ ...EMPTY }));
-		const read = async (): Promise<VoiceSettings> => ({ ...EMPTY, ...(await store.read()) });
+		const read = async (): Promise<VoiceSettings> => {
+			const saved: Partial<VoiceSettings> = await store.read();
+			// Settings saved before engines existed: keep using the gateway they chose.
+			const engine = saved.engine ?? (saved.gatewayId ? "gateway" : "browser");
+			return { ...EMPTY, ...saved, engine };
+		};
 		const state = async (): Promise<VoiceState> => {
 			const s = await read();
-			return { ...s, configured: Boolean(s.gatewayId && s.model && ctx.gateways().some((g) => g.id === s.gatewayId && g.enabled !== false)) };
+			const gatewayReady = Boolean(s.gatewayId && s.model && ctx.gateways().some((g) => g.id === s.gatewayId && g.enabled !== false));
+			return { ...s, configured: s.engine === "browser" || gatewayReady };
 		};
 
 		ctx.rpc("state", state);
@@ -48,10 +54,11 @@ export default definePlugin({
 		ctx.rpc("configure", async (p): Promise<VoiceState> => {
 			const gatewayId = typeof p.gatewayId === "string" ? p.gatewayId : "";
 			const model = typeof p.model === "string" ? p.model.trim() : "";
+			const engine = p.engine === "browser" || p.engine === "gateway" ? p.engine : gatewayId ? "gateway" : "browser";
 			const language = typeof p.language === "string" ? p.language.trim().toLowerCase() : "";
 			if (gatewayId) pickGateway(ctx.gateways(), gatewayId);
 			if (language && !/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/.test(language)) throw new Error("语言应为 zh、en 这样的代码，或留空自动识别");
-			await store.update(() => ({ gatewayId, model, language }));
+			await store.update(() => ({ engine, gatewayId, model, language }));
 			return state();
 		});
 

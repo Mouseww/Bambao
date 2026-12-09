@@ -64,9 +64,11 @@ describe("voice plugin against a stub transcription server", () => {
 
 	it("reports unconfigured, then configured", async () => {
 		const rpcs = await setup();
-		expect(await rpcs.get("state")!({})).toMatchObject({ configured: false });
+		// A fresh install uses the browser engine, which needs no setup.
+		expect(await rpcs.get("state")!({})).toMatchObject({ engine: "browser", configured: true });
+		expect(await rpcs.get("configure")!({ engine: "gateway" })).toMatchObject({ engine: "gateway", configured: false });
 		await expect(rpcs.get("transcribe")!({ audio: b64(2000), mimeType: "audio/webm" })).rejects.toThrow(/尚未配置/);
-		expect(await rpcs.get("configure")!({ gatewayId: "gw", model: "whisper-1", language: "ZH" })).toMatchObject({ configured: true, language: "zh", model: "whisper-1" });
+		expect(await rpcs.get("configure")!({ gatewayId: "gw", model: "whisper-1", language: "ZH" })).toMatchObject({ engine: "gateway", configured: true, language: "zh", model: "whisper-1" });
 	});
 
 	it("validates configuration", async () => {

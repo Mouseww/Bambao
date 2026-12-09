@@ -1,6 +1,6 @@
 import { Mic } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { VoiceState } from "@bambao/protocol";
+import type { VoiceEngine, VoiceState } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
 import { Button, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
@@ -8,7 +8,12 @@ import { Button, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
 const M = defineMessages({
 	zh: {
 		title: "语音输入",
-		subtitle: "把说的话转成文字填进输入框。需要一个支持语音转文字的网关",
+		subtitle: "把说的话转成文字填进输入框。可以用浏览器自带的识别（免费，不用配置），也可以用自己的转写网关",
+		engine: "识别引擎",
+		engineBrowser: "浏览器自带（免费）",
+		engineGateway: "网关",
+		engineBrowserHint: "使用系统浏览器内核自带的语音识别，不用配置网关。是否可用取决于当前环境，不能用时请改选「网关」",
+		engineGatewayHint: "把录音发给你选择的转写网关识别，需要选择网关和模型",
 		off: "语音插件已停用。到「Bambao 插件」里重新启用后即可使用",
 		gateway: "网关",
 		pick: "选择网关",
@@ -26,7 +31,12 @@ const M = defineMessages({
 	},
 	en: {
 		title: "Voice input",
-		subtitle: "Turn speech into text in the input box. Needs a gateway that can transcribe audio",
+		subtitle: "Turn speech into text in the input box. Use the browser's built-in recogniser (free, no setup) or your own transcription gateway",
+		engine: "Recognition engine",
+		engineBrowser: "Built-in browser (free)",
+		engineGateway: "Gateway",
+		engineBrowserHint: "Uses the speech recognition built into the browser engine; no gateway needed. Whether it works depends on the environment: if it doesn't, choose Gateway",
+		engineGatewayHint: "Sends the recording to the transcription gateway you choose; needs a gateway and a model",
 		off: "The voice plugin is switched off. Re-enable it under Bambao Plugins",
 		gateway: "Gateway",
 		pick: "Choose a gateway",
@@ -48,7 +58,7 @@ export function VoiceSettings() {
 	const t = useT(M);
 	const enabled = useStore((s) => pluginActive(s.plugins, "voice"));
 	const [gateways, setGateways] = useState<{ id: string; name: string; format: string; enabled?: boolean }[]>([]);
-	const [form, setForm] = useState({ gatewayId: "", model: "", language: "" });
+	const [form, setForm] = useState<{ engine: VoiceEngine; gatewayId: string; model: string; language: string }>({ engine: "browser", gatewayId: "", model: "", language: "" });
 	const [loaded, setLoaded] = useState(false);
 	const [busy, setBusy] = useState(false);
 
@@ -57,7 +67,7 @@ export function VoiceSettings() {
 		void client?.rpc("gateway.list", {}).then((list) => setGateways(list.filter((g) => g.enabled !== false)));
 		if (!enabled) return setLoaded(true);
 		void pluginCall<VoiceState>("voice", "state").then((s) => {
-			if (s) setForm({ gatewayId: s.gatewayId, model: s.model, language: s.language });
+			if (s) setForm({ engine: s.engine, gatewayId: s.gatewayId, model: s.model, language: s.language });
 			setLoaded(true);
 		});
 	}, [enabled]);
@@ -72,6 +82,15 @@ export function VoiceSettings() {
 		if (res) toast(t("saved"));
 	};
 
+	const engineField = (
+		<Field label={t("engine")} hint={t(form.engine === "browser" ? "engineBrowserHint" : "engineGatewayHint")}>
+			<Select value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value as VoiceEngine })}>
+				<option value="browser">{t("engineBrowser")}</option>
+				<option value="gateway">{t("engineGateway")}</option>
+			</Select>
+		</Field>
+	);
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<PageHeader title={t("title")} subtitle={t("subtitle")} />
@@ -79,10 +98,16 @@ export function VoiceSettings() {
 				<div className="max-w-2xl space-y-5">
 					{!enabled ? (
 						<Empty icon={<Mic className="size-5" />} title={t("off")} />
-					) : loaded && gateways.length === 0 ? (
-						<Empty icon={<Mic className="size-5" />} title={t("noGateways")} />
+					) : form.engine === "gateway" && loaded && gateways.length === 0 ? (
+						<>
+							{engineField}
+							<Empty icon={<Mic className="size-5" />} title={t("noGateways")} />
+						</>
 					) : (
 						<>
+							{engineField}
+							{form.engine === "gateway" && (
+							<>
 							<Field label={t("gateway")}>
 								<Select value={form.gatewayId} onChange={(e) => setForm({ ...form, gatewayId: e.target.value })}>
 									<option value="">{t("pick")}</option>
@@ -97,10 +122,12 @@ export function VoiceSettings() {
 							<Field label={t("model")} hint={t("modelHint")}>
 								<Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="whisper-1" spellCheck={false} className="font-mono" />
 							</Field>
+							</>
+							)}
 							<Field label={t("language")} hint={t("languageHint")}>
 								<Input value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} placeholder="zh" className="w-32" />
 							</Field>
-							<Button variant="primary" disabled={busy || !form.gatewayId || !form.model.trim()} onClick={() => void save()}>
+							<Button variant="primary" disabled={busy || (form.engine === "gateway" && (!form.gatewayId || !form.model.trim()))} onClick={() => void save()}>
 								{t("save")}
 							</Button>
 							<div className="space-y-1.5 rounded-xl border hairline bg-ink-900/40 p-4 text-xs leading-relaxed text-ink-400">
