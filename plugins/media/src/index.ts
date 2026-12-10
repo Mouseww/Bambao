@@ -170,6 +170,12 @@ export default definePlugin({
 			const { provider, model, ref } = await service.pick("image", text(p.model));
 			return { ref, protocol: provider.protocol, edit: model.caps.edit ?? (provider.protocol === "openai-images" || provider.protocol === "gemini") };
 		});
+		ctx.rpc("estimate", async (p) => {
+			const kind = p.kind === "video" ? "video" : "image";
+			const one = await service.quote(kind, text(p.model), { duration: num(p.duration), count: num(p.count) });
+			const times = Math.max(1, Math.min(num(p.times) ?? 1, 500));
+			return { ...one, times, total: one.estimate ? { amount: Math.round(one.estimate.amount * times * 10000) / 10000, currency: one.estimate.currency } : undefined };
+		});
 		ctx.rpc("job.get", async (p) => ({ job: await service.pollJob(String(p.id)) }));
 		ctx.rpc("job.list", async () => ({ jobs: await service.listJobs() }));
 		ctx.rpc("job.cancel", async (p) => ({ job: await service.cancelJob(String(p.id)) }));

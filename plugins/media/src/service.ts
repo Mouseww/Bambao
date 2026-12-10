@@ -253,6 +253,15 @@ export class MediaService {
 		return { files: await this.save(assets, opts.saveDir, input.prompt, r, opts.signal), model: ref };
 	}
 
+	/** What a call would cost and whether the user must be asked first; nothing is sent or charged. */
+	async quote(kind: MediaKind, ref: string | undefined, o: { duration?: number; count?: number }): Promise<{ model: string; estimate?: Cost; spentToday: number; dailyLimit: number; needsConfirm: boolean }> {
+		const { model, ref: full } = await this.pick(kind, ref);
+		const settings = await this.getSettings();
+		const u = await this.usageToday();
+		const estimate = this.estimate(model, { kind, prompt: "", duration: o.duration, count: o.count });
+		return { model: full, estimate, spentToday: u.spent, dailyLimit: settings.dailyLimit, needsConfirm: kind === "video" && settings.confirmVideo && !settings.noAsk.includes(full) };
+	}
+
 	/** Starts a video job. Returns at once; follow it with `waitJob` or the background poller. */
 	async submitVideo(input: GenerateInput, opts: RunOptions): Promise<MediaJob> {
 		if (opts.unattended) throw new Error("无人值守的运行不允许生成视频");
