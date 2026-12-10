@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang='zh-CN' data-theme='dark'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>创作工作台 · mockup v2</title>
+<style>
+/* All tokens below are copied from apps/web/src/styles.css (@theme, :root, light theme, skins).
+   The rest of this file uses only these variables; it contains no other color values.
+   The only two literal colors are copied from Bambao itself: Button accent's text-white, and the chevron gray inside select-chev. */
+:root {
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+  /* Five sizes only: xs meta, sm controls, base body, lg input / dialog titles, xl page titles */
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-lg: 16px; --text-xl: 26px;
+  --radius-md: 0.5rem; --radius-lg: 0.625rem; --radius-xl: 0.875rem; --radius-2xl: 1.125rem;
+  --color-ink-950: #1b1b1d; --color-ink-900: #212124; --color-ink-850: #252528; --color-ink-800: #2e2e32;
+  --color-ink-700: #3c3c41; --color-ink-600: #56565d; --color-ink-500: #74747c; --color-ink-400: #a6a6ae;
+  --color-ink-300: #c3c3ca; --color-ink-200: #dedee3; --color-ink-100: #f3f3f5; --color-pop: #2a2a2d;
+  --color-ember-600: #e0420f; --color-ember-500: #ff5a1f; --color-ember-400: #ff7a2f; --color-ember-300: #ffa055; --color-ember-200: #ffc061;
+  --color-moss-400: #9bc77a; --color-sky-400: #7fb2d9; --color-rose-400: #f0767a;
+  --glow: 255 90 31; --hair: 255 255 255; --hair-a: 0.08;
+  --hl: rgb(var(--hair) / var(--hair-a));
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --hair: 0 0 0;
+  --color-ink-950: #ffffff; --color-ink-900: #f7f7f8; --color-ink-850: #f4f4f5; --color-ink-800: #ececef;
+  --color-ink-700: #dcdce0; --color-ink-600: #c2c2c8; --color-ink-500: #8e8e93; --color-ink-400: #5d5d63;
+  --color-ink-300: #46464b; --color-ink-200: #2a2a2e; --color-ink-100: #0d0d0f; --color-pop: #ffffff;
+  --color-moss-400: #3f8a2b; --color-sky-400: #2c6fa3; --color-rose-400: #d23a42;
+}
+:root[data-skin='bamboo'] { --glow: 18 165 102; --color-ember-600: #0d8a55; --color-ember-500: #12a566; --color-ember-400: #3fd68a; --color-ember-300: #78e3ae; --color-ember-200: #b8f5d4; }
+:root[data-skin='ocean'] { --glow: 47 140 255; --color-ember-600: #1f6fe0; --color-ember-500: #2f8cff; --color-ember-400: #4fa0ff; --color-ember-300: #7cb8ff; --color-ember-200: #a9d0ff; }
+:root[data-skin='forest'] { --glow: 47 179 107; --color-ember-600: #1f9457; --color-ember-500: #2fb36b; --color-ember-400: #45c47e; --color-ember-300: #72d69c; --color-ember-200: #a3e6be; }
+:root[data-skin='violet'] { --glow: 139 92 246; --color-ember-600: #7444e0; --color-ember-500: #8b5cf6; --color-ember-400: #9d74f8; --color-ember-300: #b89afa; --color-ember-200: #d4c2fc; }
+:root[data-skin='rose'] { --glow: 244 63 110; --color-ember-600: #d92a58; --color-ember-500: #f43f6e; --color-ember-400: #f65c86; --color-ember-300: #f88aa7; --color-ember-200: #fbb6c8; }
+:root[data-skin='slate'] { --glow: 113 113 122; --color-ember-600: #52525b; --color-ember-500: #71717a; --color-ember-400: #8e8e96; --color-ember-300: #a8a8b0; --color-ember-200: #c4c4cb; }
+:root[data-theme='light'][data-skin] { --color-ember-200: var(--color-ember-600); --color-ember-300: var(--color-ember-600); }
+
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.975); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes sheet-up { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+@keyframes backdrop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+[hidden] { display: none !important; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; }
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; background: var(--color-ink-950); color: var(--color-ink-100); font-family: var(--font-sans); font-size: var(--text-base); line-height: 1.6; -webkit-font-smoothing: antialiased; }
+
+/* Font sizes: text-xs .. text-xl */
+.t-xs { font-size: var(--text-xs); line-height: 1.5; }
+.t-sm { font-size: var(--text-sm); line-height: 1.5; }
+.t-lg { font-size: var(--text-lg); line-height: 1.5; }
+.t-xl { font-size: var(--text-xl); line-height: 1.25; font-family: var(--font-display); font-weight: 600; letter-spacing: -0.012em; }
+.fw5 { font-weight: 500; } .fw6 { font-weight: 600; }
+.c200 { color: var(--color-ink-200); } .c300 { color: var(--color-ink-300); } .c400 { color: var(--color-ink-400); } .c500 { color: var(--color-ink-500); }
+/* border-* hairline */
+.br { border-right: 1px solid var(--hl); } .bl { border-left: 1px solid var(--hl); } .bb { border-bottom: 1px solid var(--hl); } .bt { border-top: 1px solid var(--hl); }
+
+/* Mockup-only control bar */
+.mk { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 16px; background: var(--color-ink-900); }
+.mk .f { width: auto; padding-top: 4px; padding-bottom: 4px; }
+.mk label { display: inline-flex; align-items: center; gap: 6px; }
+
+.app { flex: 1; min-height: 0; display: flex; width: 100%; margin: 0 auto; }
+.rail { width: 248px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--color-ink-900); }
+.brand { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-family: var(--font-display); font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 999px; background: var(--color-ember-500); }
+.list { width: 288px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; }
+.bar { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.bar .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
+.main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.main > section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow: auto; }
+.side { width: 320px; flex-shrink: 0; overflow: auto; }
+.lab { padding: 14px 18px 6px; font-size: var(--text-xs); font-weight: 600; color: var(--color-ink-500); }
+.rows { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border-radius: 10px; font-size: var(--text-sm); color: var(--color-ink-300); transition: background-color 0.15s, color 0.15s; }
+.row:hover, .row.on { background: var(--color-ink-800); color: var(--color-ink-100); }
+.row .n { margin-left: auto; font-size: var(--text-xs); color: var(--color-ink-500); display: inline-flex; align-items: center; gap: 4px; }
+.row .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover { width: 30px; height: 40px; border-radius: 6px; flex-shrink: 0; background: color-mix(in srgb, var(--color-ember-500) 22%, var(--color-ink-800)); }
+.cover.b { background: color-mix(in srgb, var(--color-sky-400) 22%, var(--color-ink-800)); }
+
+/* Button: same as the Button component in ui.tsx */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px; padding: 6px 14px; font-size: var(--text-sm); font-weight: 500; line-height: 1.5; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, transform 0.15s; }
+.btn:active { transform: scale(0.97); }
+.btn:focus-visible { outline: 2px solid var(--color-ember-400); outline-offset: 2px; }
+.ghost { color: var(--color-ink-300); } .ghost:hover { background: var(--color-ink-800); color: var(--color-ink-100); }
+.accent { background: var(--color-ember-500); color: white; } .accent:hover { background: var(--color-ember-400); }
+.primary { background: var(--color-ink-100); color: var(--color-ink-950); } .primary:hover { opacity: 0.85; }
+.outline { border: 1px solid var(--color-ink-700); color: var(--color-ink-200); } .outline:hover { background: var(--color-ink-850); }
+.danger { color: var(--color-rose-400); } .danger:hover { background: color-mix(in srgb, var(--color-rose-400) 10%, transparent); }
+.btn.sm { padding: 2px 10px; font-size: var(--text-xs); }
+.btn.icon { padding: 6px; }
+svg.i { width: 16px; height: 16px; flex-shrink: 0; }
+svg.spin { width: 12px; height: 12px; color: var(--color-ember-400); animation: spin 2.4s linear infinite; }
+
+/* Input / Textarea / Select / Field */
+.f { width: 100%; border-radius: 10px; border: 1px solid var(--color-ink-700); background: var(--color-ink-950); padding: 8px 12px; font-size: var(--text-sm); color: var(--color-ink-100); transition: border-color 0.15s, box-shadow 0.15s; }
+.f::placeholder { color: var(--color-ink-500); }
+.f:focus { outline: none; border-color: var(--color-ember-500); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-ember-500) 15%, transparent); }
+textarea.f { resize: vertical; min-height: 76px; }
+select.f { appearance: none; padding-right: 32px; background-repeat: no-repeat; background-position: right 11px center; background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%238e8e93%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m6 9 6 6 6-6%22/%3E%3C/svg%3E'); }
+.fld { display: block; } .fld + .fld { margin-top: 12px; }
+.fld > span { display: block; margin-bottom: 6px; font-size: var(--text-xs); font-weight: 600; color: var(--color-ink-300); }
+
+/* Badge: the five existing tones */
+.badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 8px; font-size: var(--text-xs); font-weight: 500; line-height: 1.5; white-space: nowrap; }
+.b-muted { background: var(--color-ink-800); color: var(--color-ink-300); }
+.b-ember { background: color-mix(in srgb, var(--color-ember-500) 12%, transparent); color: var(--color-ember-400); }
+.b-moss { background: color-mix(in srgb, var(--color-moss-400) 12%, transparent); color: var(--color-moss-400); }
+.b-rose { background: color-mix(in srgb, var(--color-rose-400) 12%, transparent); color: var(--color-rose-400); }
+.b-sky { background: color-mix(in srgb, var(--color-sky-400) 12%, transparent); color: var(--color-sky-400); }
+.b-ember svg.spin { width: 11px; height: 11px; }
+
+.card { border: 1px solid var(--hl); border-radius: var(--radius-xl); background: var(--color-ink-900); padding: 12px; }
+.stack > * + * { margin-top: 8px; }
+.between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Right-column panels: same open/close animation as Collapse (.collapse-grid) */
+.pn { border-bottom: 1px solid var(--hl); }
+.ph { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 16px; font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-200); }
+.ph svg.i { margin-left: auto; color: var(--color-ink-500); transition: transform 0.25s; }
+.pn.open .ph svg.i { transform: rotate(180deg); }
+.cg { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease-out; }
+.pn.open .cg { grid-template-rows: 1fr; opacity: 1; }
+.cg > div { overflow: hidden; }
+.pb { padding: 0 16px 16px; }
+.refs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ref { aspect-ratio: 3 / 4; border-radius: 10px; background: var(--color-ink-850); border: 1px solid var(--hl); display: flex; align-items: flex-end; padding: 6px; }
+
+/* Novel */
+.prose { max-width: 720px; margin: 0 auto; padding: 32px 32px 80px; }
+.prose h2 { margin-bottom: 20px; }
+.prose p { font-size: var(--text-lg); line-height: 1.9; color: var(--color-ink-200); margin-bottom: 14px; }
+.prose .sel { background: color-mix(in srgb, var(--color-ember-500) 16%, transparent); color: var(--color-ink-100); border-radius: 4px; }
+.float { display: inline-flex; gap: 2px; padding: 4px; margin: -4px 0 16px; background: var(--color-pop); border: 1px solid var(--hl); border-radius: 10px; animation: pop 0.32s cubic-bezier(0.2, 0.9, 0.25, 1.05) both; }
+
+/* Comics */
+.page-grid { max-width: 640px; margin: 24px auto 48px; padding: 0 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cell { min-height: 190px; padding: 10px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; border: 1px solid var(--hl); border-radius: 10px; background: var(--color-ink-850); }
+.cell.wide { grid-column: span 2; min-height: 150px; }
+.cell.failed { border-color: color-mix(in srgb, var(--color-rose-400) 40%, transparent); }
+
+/* Video */
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; padding: 16px 24px 32px; }
+.thumb { position: relative; aspect-ratio: 16 / 9; margin-bottom: 10px; border-radius: 10px; background: var(--color-ink-850); display: flex; align-items: center; justify-content: center; font-size: var(--text-xs); color: var(--color-ink-500); }
+.dur { position: absolute; right: 6px; bottom: 6px; padding: 0 6px; border-radius: 6px; background: var(--color-pop); font-size: var(--text-xs); color: var(--color-ink-300); }
+
+/* Publishing / tasks */
+.wrap { padding: 16px 24px 40px; max-width: 960px; }
+.plats { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.sec-t { margin: 24px 0 8px; font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-200); }
+.hrow { display: grid; grid-template-columns: 96px 96px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--hl); font-size: var(--text-sm); }
+.prog { height: 4px; border-radius: 999px; background: var(--color-ink-800); overflow: hidden; margin-top: 8px; }
+.prog > i { display: block; height: 100%; border-radius: 999px; background: var(--color-ember-500); }
+
+/* Dialog / Toast */
+.modal { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; background: color-mix(in srgb, var(--color-ink-950) 60%, transparent); backdrop-filter: blur(6px); animation: backdrop 0.25s ease-out both; }
+.dialog { width: 100%; max-width: 420px; padding: 20px; background: var(--color-pop); border: 1px solid var(--hl); border-radius: var(--radius-2xl); animation: pop 0.32s cubic-bezier(0.2, 0.9, 0.25, 1.05) both; }
+.kv { margin: 14px 0 18px; border: 1px solid var(--hl); border-radius: 10px; }
+.kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: var(--text-sm); }
+.kv > div + div { border-top: 1px solid var(--hl); }
+.acts { display: flex; justify-content: flex-end; gap: 8px; }
+.toasts { position: fixed; left: 0; right: 0; bottom: 24px; z-index: 50; display: flex; justify-content: center; pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--color-pop); border: 1px solid var(--hl); border-radius: var(--radius-xl); font-size: var(--text-sm); animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.toast .dot { background: var(--color-moss-400); }
+
+/* Phone: list first, then details; the right column becomes a bottom sheet */
+.only-phone { display: none !important; }
+.grab, .scrim { display: none; }
+body.phone .only-phone { display: inline-flex !important; }
+body.phone .only-wide { display: none !important; }
+body.phone .app { width: 390px; border-left: 1px solid var(--hl); border-right: 1px solid var(--hl); }
+body.phone .rail { display: none; }
+body.phone .list { width: 100%; }
+body.phone.detail .list { display: none; }
+body.phone:not(.detail) .main { display: none; }
+body.phone .side { display: none; }
+body.phone.detail.sheet .side { display: block; position: fixed; z-index: 30; bottom: 0; left: calc(50% - 195px); width: 390px; max-height: 72vh; background: var(--color-pop); border: 1px solid var(--hl); border-bottom: 0; border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; animation: sheet-up 0.3s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+body.phone.detail.sheet .scrim { display: block; position: fixed; inset: 0; z-index: 25; background: color-mix(in srgb, var(--color-ink-950) 60%, transparent); animation: backdrop 0.25s ease-out both; }
+body.phone .grab { display: block; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 999px; background: var(--color-ink-600); }
+body.phone .btn:not(.sm) { min-height: 44px; }
+body.phone .bar { padding: 0 8px; }
+body.phone .prose { padding: 20px 16px 64px; }
+body.phone .page-grid { padding: 0 12px; }
+body.phone .shots { padding: 12px; grid-template-columns: 1fr; }
+body.phone .wrap { padding: 12px 16px 32px; }
+body.phone .hrow { grid-template-columns: 1fr auto; }
+body.phone .hc { display: none; }
+body:not(.phone).noside .side { display: none; }
+@media (max-width: 420px) { body.phone .app, body.phone.detail.sheet .side { width: 100%; left: 0; } }
+</style>
+</head>
+<body>
+
+<div class='mk bb'>
+  <b class='t-sm fw6'>创作工作台 · mockup v2</b>
+  <span class='t-xs c500'>颜色、字号、圆角都取自 styles.css。切换主题和换肤，检查是否跟随</span>
+  <span style='flex:1'></span>
+  <label class='t-xs c400'>主题 <select id='theme' class='f'><option value='dark'>暗</option><option value='light'>亮</option></select></label>
+  <label class='t-xs c400'>换肤 <select id='skin' class='f'><option value=''>默认</option><option>bamboo</option><option>ocean</option><option>forest</option><option>violet</option><option>rose</option><option>slate</option></select></label>
+  <label class='t-xs c400'>视图 <select id='vp' class='f'><option value='wide'>桌面</option><option value='phone'>手机</option></select></label>
+</div>
+
+<div class='app'>
+
+  <!-- Bambao sidebar (stub): the studio entry is gated by pluginActive(plugins, 'studio') -->
+  <nav class='rail br'>
+    <div class='brand'><span class='dot'></span>Bambao</div>
+    <button class='row'><i data-i='home'></i>首页</button>
+    <button class='row'><i data-i='chat'></i>对话</button>
+    <button class='row'><i data-i='users'></i>群组</button>
+    <button class='row on'><i data-i='pen'></i>创作<span class='n'><i data-i='spin'></i></span></button>
+    <div class='lab'>工具</div>
+    <button class='row'>自动化</button>
+    <button class='row'>流程</button>
+    <button class='row'>记忆</button>
+    <span style='flex:1'></span>
+    <p class='t-xs c500' style='padding:8px 10px'>Bambao 侧栏（示意）</p>
+  </nav>
+
+  <!-- Left column: w-72 border-r hairline, h-12 header, same as GroupsView -->
+  <aside class='list br'>
+    <div class='bar bb'>
+      <div class='grow'><span class='t-sm fw6'>创作</span><span class='t-xs c500'>2</span></div>
+      <button class='btn ghost icon' title='新建作品' onclick='toast(`新建作品`)'><i data-i='plus'></i></button>
+    </div>
+    <div class='scroll'>
+      <div class='lab'>作品</div>
+      <div class='rows'>
+        <button class='row on'><span class='cover'></span><span class='tt'><span class='fw5'>星轨断章</span><br><span class='t-xs c500'>科幻 · 小说 + 漫画 + 视频</span></span></button>
+        <button class='row'><span class='cover b'></span><span class='tt'><span class='fw5'>雾港</span><br><span class='t-xs c500'>悬疑 · 小说</span></span></button>
+      </div>
+
+      <div class='lab'>分区</div>
+      <div class='rows'>
+        <button class='row' data-nav='novel' onclick='nav(`novel`)'><i data-i='book'></i>小说<span class='n'>43 章</span></button>
+        <button class='row' data-nav='comic' onclick='nav(`comic`)'><i data-i='image'></i>漫画<span class='n'>6 页</span></button>
+        <button class='row' data-nav='video' onclick='nav(`video`)'><i data-i='film'></i>视频<span class='n'>12 镜头</span></button>
+        <button class='row' data-nav='publish' onclick='nav(`publish`)'><i data-i='send'></i>发布<span class='n'>2 平台</span></button>
+        <button class='row' data-nav='tasks' onclick='nav(`tasks`)'><i data-i='list'></i>任务<span class='n'><i data-i='spin'></i>3</span></button>
+      </div>
+
+      <div data-sec='novel'>
+        <div class='lab'>章节</div>
+        <div class='rows'>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 38 章 余烬</span><span class='badge b-moss'>定稿</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 39 章 旧图</span><span class='badge b-moss'>定稿</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 40 章 静默</span><span class='badge b-sky'>已审</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 41 章 回声</span><span class='badge b-sky'>已审</span></button>
+          <button class='row on' onclick='pick(this)'><span class='tt'>第 42 章 断轨</span><span class='badge b-muted'>草稿</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 43 章 未命名</span><span class='badge b-ember'><i data-i='spin'></i>运行中</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt c500'>第 44 章</span><span class='badge b-muted'>未写</span></button>
+        </div>
+      </div>
+      <div data-sec='comic'>
+        <div class='lab'>第 42 章 · 页</div>
+        <div class='rows'>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 1 页</span><span class='badge b-moss'>完成</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 2 页</span><span class='badge b-moss'>完成</span></button>
+          <button class='row on' onclick='pick(this)'><span class='tt'>第 3 页</span><span class='badge b-ember'><i data-i='spin'></i>运行中</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 4 页</span><span class='badge b-ember'>等你确认</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 5 页</span><span class='badge b-muted'>草稿</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 6 页</span><span class='badge b-muted'>草稿</span></button>
+        </div>
+      </div>
+      <div data-sec='video'>
+        <div class='lab'>片段</div>
+        <div class='rows'>
+          <button class='row on' onclick='pick(this)'><span class='tt'>第 42 章预告</span><span class='badge b-ember'>等你确认</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>第 41 章预告</span><span class='badge b-moss'>完成</span></button>
+          <button class='row' onclick='pick(this)'><span class='tt'>角色介绍 · 林澜</span><span class='badge b-muted'>草稿</span></button>
+        </div>
+      </div>
+      <div style='height:16px'></div>
+    </div>
+  </aside>
+
+  <!-- Middle column: switches by section -->
+  <main class='main'>
+
+    <section data-sec='novel'>
+      <div class='bar bb'>
+        <button class='btn ghost icon only-phone' onclick='back()'><i data-i='back'></i></button>
+        <div class='grow'><span class='t-sm fw6'>第 42 章 · 断轨</span><span class='badge b-muted'>草稿</span><span class='t-xs c500 only-wide'>2,318 / 3,000 字</span></div>
+        <button class='btn ghost icon only-wide' title='右栏' onclick='toggleSide()'><i data-i='side'></i></button>
+        <button class='btn ghost only-phone' onclick='sheet()'>辅助</button>
+        <button class='btn outline only-wide' onclick='toast(`已开始审查第 42 章`)'>审查本章</button>
+        <button class='btn accent btn-glow' onclick='toast(`已开始生成第 42 章`)'>生成本章</button>
+      </div>
+      <div class='scroll'>
+        <article class='prose'>
+          <h2 class='t-xl'>第 42 章 断轨</h2>
+          <p>舷窗外的星轨忽然断了。林澜盯着导航屏上那道缺口，指尖在冰冷的控制台边缘停了很久。</p>
+          <p>“三号航道的信标……不见了。”副官周牧的声音压得很低，像怕惊动什么。</p>
+          <p>林澜没有回头。她调出过去七十二小时的航迹记录，一帧一帧往回拖。信标消失前的最后一个信号，比预定时间早了四秒。</p>
+          <p><span class='sel'>四秒。足够一艘小型拖船靠近、摘除、再离开。</span></p>
+          <div class='float'>
+            <button class='btn ghost sm'>改写</button><button class='btn ghost sm'>扩写</button><button class='btn ghost sm'>润色</button><button class='btn ghost sm'>换个说法</button>
+          </div>
+          <p>“通知全舰，进入二级戒备。”她终于开口，“另外，把陆砚叫来。他父亲留下的那张旧星图，我要再看一遍。”</p>
+          <p class='t-xs c500'>（正文编辑区。选中一段后可以只改写这一段，上面高亮的就是选中效果。）</p>
+        </article>
+      </div>
+    </section>
+
+    <section data-sec='comic'>
+      <div class='bar bb'>
+        <button class='btn ghost icon only-phone' onclick='back()'><i data-i='back'></i></button>
+        <div class='grow'><span class='t-sm fw6'>第 3 页 · 第 42 章</span><span class='badge b-sky'>已审</span></div>
+        <button class='btn ghost icon only-wide' title='右栏' onclick='toggleSide()'><i data-i='side'></i></button>
+        <button class='btn ghost only-phone' onclick='sheet()'>辅助</button>
+        <button class='btn outline only-wide'>重新拆格</button>
+        <button class='btn accent btn-glow' onclick='toast(`已开始渲染第 3 页`)'>渲染本页</button>
+      </div>
+      <div class='scroll'>
+        <div class='page-grid'>
+          <div class='cell wide'><div class='between'><span class='t-xs c400'>格 1 · 远景</span><span class='badge b-moss'>完成</span></div><span class='t-sm c300'>断裂的星轨横贯舷窗</span></div>
+          <div class='cell'><div class='between'><span class='t-xs c400'>格 2 · 近景</span><span class='badge b-moss'>完成</span></div><span class='t-sm c300'>林澜盯着导航屏</span></div>
+          <div class='cell'><div class='between'><span class='t-xs c400'>格 3 · 特写</span><span class='badge b-ember'><i data-i='spin'></i>运行中</span></div><span class='t-sm c300'>周牧压低声音<br><span class='c500'>“三号航道的信标……不见了。”</span></span></div>
+          <div class='cell failed'><div class='between'><span class='t-xs c400'>格 4 · 特写</span><span class='badge b-rose'>失败</span></div><div class='between'><span class='t-sm c300'>航迹记录上的 4 秒缺口</span><button class='btn outline sm'>重试</button></div></div>
+          <div class='cell'><div class='between'><span class='t-xs c400'>格 5 · 中景</span><span class='badge b-muted'>草稿</span></div><span class='t-sm c300'>林澜回身下令</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-sec='video'>
+      <div class='bar bb'>
+        <button class='btn ghost icon only-phone' onclick='back()'><i data-i='back'></i></button>
+        <div class='grow'><span class='t-sm fw6'>第 42 章预告</span><span class='badge b-ember'>等你确认</span><span class='t-xs c500 only-wide'>12 个镜头 · 60 秒</span></div>
+        <button class='btn ghost icon only-wide' title='右栏' onclick='toggleSide()'><i data-i='side'></i></button>
+        <button class='btn ghost only-phone' onclick='sheet()'>辅助</button>
+        <button class='btn outline only-wide'>预览拼接</button>
+        <button class='btn accent btn-glow' onclick='dlg(1)'>合成成片</button>
+      </div>
+      <div class='scroll'>
+        <div class='shots'>
+          <div class='card'><div class='thumb'>预览<span class='dur'>5s</span></div><div class='between'><span class='t-sm fw6'>01 远景 · 星轨断裂</span><span class='badge b-moss'>完成</span></div><p class='t-xs c400'>缓慢推近，舷窗外星光拉成断线</p></div>
+          <div class='card'><div class='thumb'>预览<span class='dur'>5s</span></div><div class='between'><span class='t-sm fw6'>02 近景 · 林澜</span><span class='badge b-moss'>完成</span></div><p class='t-xs c400'>侧脸，导航屏的冷光映在脸上</p></div>
+          <div class='card'><div class='thumb'>未生成<span class='dur'>4s</span></div><div class='between'><span class='t-sm fw6'>03 特写 · 导航屏缺口</span><span class='badge b-sky'>已审</span></div><p class='t-xs c400'>屏幕上的航道线断开一截</p></div>
+          <div class='card'><div class='thumb'>未生成<span class='dur'>5s</span></div><div class='between'><span class='t-sm fw6'>04 中景 · 周牧开口</span><span class='badge b-muted'>草稿</span></div><p class='t-xs c400'>压低声音，背景是舰桥</p></div>
+          <div class='card'><div class='thumb'>未生成<span class='dur'>5s</span></div><div class='between'><span class='t-sm fw6'>05 特写 · 四秒</span><span class='badge b-muted'>草稿</span></div><p class='t-xs c400'>航迹时间轴上跳过的四秒</p></div>
+          <div class='card'><div class='thumb'>生成失败<span class='dur'>6s</span></div><div class='between'><span class='t-sm fw6'>06 远景 · 拖船掠过</span><span class='badge b-rose'>失败</span></div><div class='between'><p class='t-xs c400'>内容审核未通过，请改提示词</p><button class='btn outline sm'>重试</button></div></div>
+        </div>
+        <p class='t-xs c500' style='padding:0 24px 32px'>还有 6 个镜头未展开</p>
+      </div>
+    </section>
+
+    <section data-sec='publish'>
+      <div class='bar bb'>
+        <button class='btn ghost icon only-phone' onclick='back()'><i data-i='back'></i></button>
+        <div class='grow'><span class='t-sm fw6'>发布 · 星轨断章</span></div>
+        <button class='btn ghost icon only-wide' title='右栏' onclick='toggleSide()'><i data-i='side'></i></button>
+        <button class='btn ghost only-phone' onclick='sheet()'>设置</button>
+      </div>
+      <div class='scroll'><div class='wrap'>
+        <div class='plats'>
+          <div class='card stack'>
+            <div class='between'><span class='t-sm fw6'>微信公众号</span><span class='badge b-moss'>已授权</span></div>
+            <p class='t-xs c400'>官方接口。只建草稿，到公众号后台确认群发</p>
+            <p class='t-xs c400'>接口要求出口 IP 在白名单里。当前出口 IP：203.0.113.8</p>
+            <div class='between'><button class='btn ghost sm'>复制 IP</button><span style='display:inline-flex;gap:6px'><button class='btn outline sm'>预览排版</button><button class='btn accent sm btn-glow' onclick='toast(`已存为公众号草稿`)'>存为草稿</button></span></div>
+          </div>
+          <div class='card stack'>
+            <div class='between'><span class='t-sm fw6'>番茄小说</span><span class='badge b-ember'>登录已过期</span></div>
+            <p class='t-xs c400'>浏览器自动化。填好内容后停在发布前，由你点发布</p>
+            <p class='t-xs' style='color:var(--color-rose-400)'>番茄没有公开接口：可能违反平台条款、触发风控，后台改版会让流程失效。只保存登录会话，不保存账号密码。</p>
+            <div class='between'><button class='btn outline sm'>扫码登录</button><button class='btn accent sm btn-glow' disabled style='opacity:.4;cursor:not-allowed'>填入第 42 章</button></div>
+          </div>
+        </div>
+        <div class='sec-t'>发布记录</div>
+        <div class='hrow'><span class='c500 hc'>12-10 09:50</span><span class='hc'>公众号</span><span>第 40 章 · 草稿</span><span class='badge b-moss'>完成</span></div>
+        <div class='hrow'><span class='c500 hc'>12-09 21:10</span><span class='hc'>番茄小说</span><span>第 39 章 · 填入待发</span><span class='badge b-moss'>已确认发布</span></div>
+        <div class='hrow'><span class='c500 hc'>12-08 20:30</span><span class='hc'>番茄小说</span><span>第 38 章 · 填入待发</span><span style='display:inline-flex;gap:6px;align-items:center'><span class='badge b-rose'>失败 · 已截图</span><button class='btn ghost sm'>重试</button></span></div>
+        <p class='t-xs c500' style='margin-top:8px'>同一章节再次发布前，会提示「已发布过」。</p>
+      </div></div>
+    </section>
+
+    <section data-sec='tasks'>
+      <div class='bar bb'>
+        <button class='btn ghost icon only-phone' onclick='back()'><i data-i='back'></i></button>
+        <div class='grow'><span class='t-sm fw6'>任务</span><span class='t-xs c500'>3 个运行中</span></div>
+        <button class='btn ghost icon only-wide' title='右栏' onclick='toggleSide()'><i data-i='side'></i></button>
+      </div>
+      <div class='scroll'><div class='wrap stack'>
+        <div class='card'><div class='between'><span class='t-sm fw6'>生成第 43 章正文</span><span class='badge b-ember'><i data-i='spin'></i>运行中</span></div><p class='t-xs c500'>小说 · 已写 1,860 字</p><div class='prog'><i style='width:62%'></i></div></div>
+        <div class='card'><div class='between'><span class='t-sm fw6'>渲染第 3 页 · 格 3</span><span class='badge b-ember'><i data-i='spin'></i>运行中</span></div><p class='t-xs c500'>漫画 · 图片网关</p><div class='prog'><i style='width:40%'></i></div></div>
+        <div class='card'><div class='between'><span class='t-sm fw6'>番茄小说 · 填入第 41 章</span><span class='badge b-ember'><i data-i='spin'></i>运行中</span></div><p class='t-xs c500'>发布 · 填完后停在发布前</p><div class='prog'><i style='width:80%'></i></div></div>
+        <div class='card'><div class='between'><span class='t-sm fw6'>第 42 章预告 · 10 个镜头</span><span class='badge b-ember'>等你确认</span></div><div class='between'><p class='t-xs c500'>视频 · 估价 ¥18.40</p><button class='btn outline sm' onclick='dlg(1)'>确认生成</button></div></div>
+        <div class='card'><div class='between'><span class='t-sm fw6'>渲染第 3 页 · 格 4</span><span class='badge b-rose'>失败</span></div><div class='between'><p class='t-xs c500'>漫画 · 网关超时</p><button class='btn outline sm'>重试</button></div></div>
+        <div class='card'><div class='between'><span class='t-sm fw6'>审查第 41 章</span><span class='badge b-moss'>完成</span></div><p class='t-xs c500'>小说 · 2 条建议</p></div>
+      </div></div>
+    </section>
+  </main>
+
+  <div class='scrim' onclick='sheet()'></div>
+
+  <!-- Right column: collapsible helper panels; on phones this becomes a bottom sheet -->
+  <aside class='side bl'>
+    <div class='grab'></div>
+
+    <div data-sec='novel'>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>本章设置<i data-i='chev'></i></button><div class='cg'><div><div class='pb'>
+        <label class='fld'><span>目标字数</span><input class='f' value='3000'></label>
+        <label class='fld'><span>视角</span><select class='f'><option>林澜 · 第三人称限知</option><option>周牧 · 第三人称限知</option><option>全知</option></select></label>
+        <label class='fld'><span>本章要点</span><textarea class='f'>信标被人为摘除；林澜起疑；引出陆砚和旧星图。</textarea></label>
+      </div></div></div></div>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>剧情推演<i data-i='chev'></i></button><div class='cg'><div><div class='pb stack'>
+        <div class='card'><p class='t-sm c200'>A. 摘除信标的是舰队内部的人，周牧知情</p><div class='between' style='margin-top:6px'><span class='badge b-muted'>冲突强</span><button class='btn ghost sm'>采用</button></div></div>
+        <div class='card'><p class='t-sm c200'>B. 旧星图上本来就没有三号航道</p><div class='between' style='margin-top:6px'><span class='badge b-muted'>回收伏笔</span><button class='btn ghost sm'>采用</button></div></div>
+        <div class='card'><p class='t-sm c200'>C. 四秒缺口是陆砚父亲留下的信号</p><div class='between' style='margin-top:6px'><span class='badge b-muted'>开新线</span><button class='btn ghost sm'>采用</button></div></div>
+        <button class='btn outline' style='width:100%'>再推演一次</button>
+      </div></div></div></div>
+      <div class='pn'><button class='ph' onclick='fold(this)'>伏笔<span class='t-xs c500 fw5'>3</span><i data-i='chev'></i></button><div class='cg'><div><div class='pb stack'>
+        <div class='between t-sm'><span class='c200'>旧星图 · 第 12 章埋</span><span class='badge b-ember'>本章回收</span></div>
+        <div class='between t-sm'><span class='c200'>周牧的旧伤 · 第 27 章埋</span><span class='badge b-muted'>待回收</span></div>
+        <div class='between t-sm'><span class='c200'>余烬号 · 第 38 章埋</span><span class='badge b-moss'>已回收</span></div>
+      </div></div></div></div>
+      <div class='pn'><button class='ph' onclick='fold(this)'>审查<span class='badge b-rose'>2</span><i data-i='chev'></i></button><div class='cg'><div><div class='pb stack'>
+        <div class='card'><span class='badge b-rose'>设定冲突</span><p class='t-sm c300' style='margin-top:6px'>三号航道在第 31 章已停用，这里又写成在用</p></div>
+        <div class='card'><span class='badge b-sky'>节奏</span><p class='t-sm c300' style='margin-top:6px'>前 800 字没有冲突，可以把信标消失提前</p></div>
+        <button class='btn ghost' style='width:100%'>在正文里定位</button>
+      </div></div></div></div>
+      <div class='pn'><button class='ph' onclick='fold(this)'>角色参考图<i data-i='chev'></i></button><div class='cg'><div><div class='pb'>
+        <div class='refs'><div class='ref t-xs c400'>林澜</div><div class='ref t-xs c400'>周牧</div><div class='ref t-xs c400'>陆砚</div></div>
+      </div></div></div></div>
+    </div>
+
+    <div data-sec='comic'>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>本页设置<i data-i='chev'></i></button><div class='cg'><div><div class='pb'>
+        <label class='fld'><span>格数</span><select class='f'><option>5 格</option><option>4 格</option><option>6 格</option></select></label>
+        <label class='fld'><span>画风</span><select class='f'><option>厚涂 · 冷色</option><option>黑白网点</option><option>条漫 · 彩色</option></select></label>
+        <label class='fld'><span>本页提示词</span><textarea class='f'>舰桥内部，冷蓝光，紧张氛围</textarea></label>
+      </div></div></div></div>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>角色参考图<i data-i='chev'></i></button><div class='cg'><div><div class='pb'>
+        <div class='refs'><div class='ref t-xs c400'>林澜</div><div class='ref t-xs c400'>周牧</div><div class='ref t-xs c400'>陆砚</div></div>
+        <p class='t-xs c500' style='margin-top:8px'>渲染时保持人物一致</p>
+      </div></div></div></div>
+    </div>
+
+    <div data-sec='video'>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>镜头设置<i data-i='chev'></i></button><div class='cg'><div><div class='pb'>
+        <label class='fld'><span>视频模型</span><select class='f'><option>默认视频网关</option></select></label>
+        <label class='fld'><span>时长</span><select class='f'><option>5 秒</option><option>4 秒</option><option>6 秒</option></select></label>
+        <label class='fld'><span>运镜</span><select class='f'><option>缓慢推近</option><option>固定</option><option>横移</option></select></label>
+        <label class='fld'><span>提示词</span><textarea class='f'>舷窗外星光拉成断线，冷色，电影感</textarea></label>
+        <p class='t-xs c500' style='margin-top:8px'>网关在「设置 › 网关」里配置</p>
+      </div></div></div></div>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>费用估算<i data-i='chev'></i></button><div class='cg'><div><div class='pb stack t-sm'>
+        <div class='between'><span class='c400'>待生成</span><span>10 个镜头 · 50 秒</span></div>
+        <div class='between'><span class='c400'>估价</span><span class='fw6'>¥18.40</span></div>
+        <div class='between'><span class='c400'>今日已用</span><span>¥18 / 上限 ¥50</span></div>
+        <p class='t-xs c500'>估价按网关报价计算。用自己的网关时 Bambao 不收费；每日上限只是成本护栏。</p>
+      </div></div></div></div>
+    </div>
+
+    <div data-sec='publish'>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>发布内容<i data-i='chev'></i></button><div class='cg'><div><div class='pb'>
+        <label class='fld'><span>章节</span><select class='f'><option>第 42 章 断轨</option><option>第 41 章 回声</option></select></label>
+        <label class='fld'><span>公众号封面</span><select class='f'><option>用第 3 页漫画</option><option>不加封面</option></select></label>
+        <label class='fld'><span>摘要</span><textarea class='f'>三号航道的信标，在第四秒消失。</textarea></label>
+      </div></div></div></div>
+      <div class='pn'><button class='ph' onclick='fold(this)'>凭证<i data-i='chev'></i></button><div class='cg'><div><div class='pb stack t-sm'>
+        <div class='between'><span class='c400'>公众号 AppID</span><span>wx3f…a91c</span></div>
+        <div class='between'><span class='c400'>番茄会话</span><span class='c500'>已过期</span></div>
+        <p class='t-xs c500'>凭证只存在本机插件数据目录，不会发给前端，也不会写进日志。</p>
+      </div></div></div></div>
+    </div>
+
+    <div data-sec='tasks'>
+      <div class='pn open'><button class='ph' onclick='fold(this)'>筛选<i data-i='chev'></i></button><div class='cg'><div><div class='pb'>
+        <label class='fld'><span>分区</span><select class='f'><option>全部</option><option>小说</option><option>漫画</option><option>视频</option><option>发布</option></select></label>
+        <label class='fld'><span>状态</span><select class='f'><option>全部</option><option>运行中</option><option>等你确认</option><option>失败</option></select></label>
+      </div></div></div></div>
+    </div>
+  </aside>
+</div>
+
+<!-- Video cost confirmation: uses Dialog; no separate confirmation card on the page -->
+<div id='dlg' class='modal' hidden onclick='if(event.target===this)dlg(0)'>
+  <div class='dialog'>
+    <div class='between'><span class='t-lg fw6'>确认生成视频</span><button class='btn ghost icon' onclick='dlg(0)'><i data-i='x'></i></button></div>
+    <p class='t-sm c400' style='margin-top:6px'>视频由网关按秒计费，提交后无法撤回。请确认：</p>
+    <div class='kv'>
+      <div><span class='c400'>镜头</span><span>10 个待生成 · 共 50 秒</span></div>
+      <div><span class='c400'>模型</span><span>veo-3.1-fast · 我的网关</span></div>
+      <div><span class='c400'>估价</span><span class='fw6'>¥18.40</span></div>
+      <div><span class='c400'>今日已用</span><span>¥18 / 上限 ¥50</span></div>
+    </div>
+    <div class='acts'><button class='btn ghost' onclick='dlg(0)'>取消</button><button class='btn outline' onclick='dlg(0);toast(`此模型以后不再询问`)'>此模型不再询问</button><button class='btn accent btn-glow' onclick='confirmVid()'>确认生成</button></div>
+  </div>
+</div>
+
+<div class='toasts'><div id='toast' class='toast' hidden></div></div>
+
+<script>
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const B = document.body, R = document.documentElement;
+/* Icons follow lucide's paths; at runtime they become svg with stroke=currentColor */
+const IC = {
+  chev: `<path d='m6 9 6 6 6-6'/>`, plus: `<path d='M12 5v14M5 12h14'/>`, back: `<path d='m15 18-6-6 6-6'/>`, x: `<path d='M18 6 6 18M6 6l12 12'/>`,
+  spin: `<path d='M21 12a9 9 0 1 1-6.219-8.56'/>`, side: `<rect x='3' y='3' width='18' height='18' rx='2'/><path d='M15 3v18'/>`,
+  book: `<path d='M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20'/>`,
+  image: `<rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='9' cy='9' r='2'/><path d='m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21'/>`,
+  film: `<rect x='2' y='4' width='20' height='16' rx='2'/><path d='M7 4v16M17 4v16M2 12h20'/>`,
+  send: `<path d='m22 2-7 20-4-9-9-4Z'/><path d='M22 2 11 13'/>`,
+  list: `<path d='M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'/>`,
+  home: `<path d='m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z'/>`,
+  chat: `<path d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/>`,
+  users: `<circle cx='9' cy='7' r='4'/><path d='M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.1a4 4 0 0 1 0 7.8M21 21v-2a4 4 0 0 0-3-3.9'/>`,
+  pen: `<path d='M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/>`,
+};
+$$('[data-i]').forEach((e) => { const k = e.dataset.i; e.outerHTML = `<svg class='i${k === 'spin' ? ' spin' : ''}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>${IC[k]}</svg>`; });
+
+const SUB = { novel: 1, comic: 1, video: 1 };
+function setSec(n) {
+  $$('[data-sec]').forEach((e) => (e.hidden = e.dataset.sec !== n));
+  $$('[data-nav]').forEach((e) => e.classList.toggle('on', e.dataset.nav === n));
+  B.classList.remove('sheet');
+}
+/* Phone: sections with a sub-list (chapters, pages, clips) show the list first; the others open details directly */
+function nav(n) { setSec(n); if (!SUB[n]) B.classList.add('detail'); }
+function pick(el) { el.parentNode.querySelectorAll('.row').forEach((r) => r.classList.remove('on')); el.classList.add('on'); B.classList.add('detail'); }
+function back() { B.classList.remove('detail', 'sheet'); }
+function sheet() { B.classList.toggle('sheet'); }
+function toggleSide() { B.classList.toggle('noside'); }
+function fold(h) { h.parentNode.classList.toggle('open'); }
+function dlg(v) { $('#dlg').hidden = !v; }
+function confirmVid() { dlg(0); toast('已提交 10 个镜头，进度见「任务」'); }
+let tt;
+function toast(m) {
+  const t = $('#toast');
+  t.innerHTML = `<span class='dot'></span>${m}`;
+  t.hidden = true; void t.offsetWidth; t.hidden = false;
+  clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2400);
+}
+$('#theme').onchange = (e) => (R.dataset.theme = e.target.value);
+$('#skin').onchange = (e) => { if (e.target.value) R.dataset.skin = e.target.value; else R.removeAttribute('data-skin'); };
+$('#vp').onchange = (e) => { B.classList.toggle('phone', e.target.value === 'phone'); back(); };
+if (innerWidth < 768) { $('#vp').value = 'phone'; B.classList.add('phone'); }
+setSec('novel');
+</script>
+</body>
+</html>

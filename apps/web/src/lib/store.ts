@@ -201,7 +201,7 @@ export interface PendingQuestion {
 	at: number;
 }
 
-export type View = "chat" | "home" | "groups" | "knowledge" | "memory" | "automations" | "flows" | "git" | "settings" | { panel: string };
+export type View = "chat" | "home" | "groups" | "studio" | "knowledge" | "memory" | "automations" | "flows" | "git" | "settings" | { panel: string };
 
 interface State {
 	client: BambaoClient | null;

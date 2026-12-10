@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { AlarmClock, BookOpen, Brain, CornerDownLeft, GitBranch, MessageSquare, Plus, Search, Settings, Workflow } from "lucide-react";
+import { AlarmClock, BookOpen, Brain, CornerDownLeft, GitBranch, MessageSquare, PenLine, Plus, Search, Settings, Workflow } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { openSession, openSettings, pluginActive, type SettingsTab, setView, startNewChat, startPersonalChat, useSpace, useStore } from "../lib/store.ts";
@@ -16,6 +16,7 @@ const M = defineMessages({
 		memory: "记忆",
 		automations: "自动化",
 		flows: "流程编排",
+		studio: "打开创作",
 		git: "Git",
 		openSettings: "打开设置",
 		hint: "↑↓ 选择 · 回车打开 · Esc 关闭",
@@ -56,6 +57,7 @@ const M = defineMessages({
 		memory: "Memory",
 		automations: "Automations",
 		flows: "Flows",
+		studio: "Open studio",
 		git: "Git",
 		openSettings: "Open settings",
 		hint: "↑↓ select · Enter open · Esc close",
@@ -153,6 +155,7 @@ export function CommandPalette() {
 			{ id: "memory", group: "actions", label: t("memory"), icon: Brain, run: close(() => setView("memory")) },
 		];
 		if (pluginActive(plugins, "automations")) list.push({ id: "automations", group: "actions", label: t("automations"), icon: AlarmClock, run: close(() => setView("automations")) });
+		if (pluginActive(plugins, "studio")) list.push({ id: "studio", group: "actions", label: t("studio"), icon: PenLine, run: close(() => setView("studio")) });
 		if (pluginActive(plugins, "flows")) list.push({ id: "flows", group: "actions", label: t("flows"), icon: Workflow, run: close(() => setView("flows")) });
 		if (space === "work" && pluginActive(plugins, "git")) list.push({ id: "git", group: "actions", label: t("git"), icon: GitBranch, run: close(() => setView("git")) });
 		for (const tab of TABS) list.push({ id: `set-${tab}`, group: "settings", label: t(tab), hint: t("settings"), icon: Settings, run: close(() => openSettings(tab)) });

@@ -19,6 +19,7 @@ import {
 	FolderPlus,
 	GitBranch,
 	Home,
+	PenLine,
 	Users,
 	LoaderCircle,
 	
@@ -97,6 +98,7 @@ const M = defineMessages({
 		startChat: "新对话",
 		home: "主页",
 		groups: "群组",
+		studio: "创作",
 		delegated: "委派",
 		asking: "等你回答",
 		worktreeHint: "独立工作树：这个对话在自己的 git 分支里改文件，不影响主目录",
@@ -152,6 +154,7 @@ const M = defineMessages({
 		startChat: "New chat",
 		home: "Home",
 		groups: "Groups",
+		studio: "Studio",
 		delegated: "Delegated",
 		asking: "Needs you",
 		worktreeHint: "Own worktree: this chat edits files on its own git branch, leaving the main folder alone",
@@ -709,6 +712,7 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 	const tools = [
 		...(space === "personal" ? [{ view: "home" as const, label: t("home"), icon: Home }] : []),
 		...(pluginActive(plugins, "groups") ? [{ view: "groups" as const, label: t("groups"), icon: Users }] : []),
+		...(pluginActive(plugins, "studio") ? [{ view: "studio" as const, label: t("studio"), icon: PenLine }] : []),
 		...(pluginActive(plugins, "automations") ? [{ view: "automations" as const, label: t("automations"), icon: AlarmClock }] : []),
 		...(pluginActive(plugins, "flows") ? [{ view: "flows" as const, label: t("flows"), icon: Workflow }] : []),
 		...(space === "work" && pluginActive(plugins, "git") ? [{ view: "git" as const, label: t("git"), icon: GitBranch }] : []),
@@ -728,13 +732,14 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 	const extras = [
 		{ key: "memory", label: t("memory"), icon: Brain, on: view === "memory", run: () => setView("memory") },
 		{ key: "connectors", label: t("connectors"), icon: Plug, on: false, run: () => openSettings("connectors") },
-		...tools.filter((x) => x.view !== "home" && x.view !== "groups").map((x) => ({ key: x.view, label: x.label, icon: x.icon, on: view === x.view, run: () => setView(x.view) })),
+		...tools.filter((x) => x.view !== "home" && x.view !== "groups" && x.view !== "studio").map((x) => ({ key: x.view, label: x.label, icon: x.icon, on: view === x.view, run: () => setView(x.view) })),
 		...panels.map((p) => ({ key: `${p.plugin}:${p.id}`, label: p.title, icon: PuzzleIcon, on: typeof view === "object" && view.panel === p.url, run: () => setView({ panel: p.url }) })),
 	];
 	const extraActive = extras.some((x) => x.on);
 	const more = usePopover();
 	const home = tools.find((x) => x.view === "home");
 	const groupsEntry = tools.find((x) => x.view === "groups");
+	const studioEntry = tools.find((x) => x.view === "studio");
 
 	return (
 		<aside className="glass flex w-full min-w-0 shrink-0 flex-col border-r hairline max-md:w-full">
@@ -760,6 +765,12 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 					<button type="button" onClick={() => setView("groups")} className={navClass(view === "groups")}>
 						<groupsEntry.icon className={clsx("size-4", view === "groups" ? "text-ink-100" : "text-ink-400")} />
 						{groupsEntry.label}
+					</button>
+				)}
+				{studioEntry && (
+					<button type="button" onClick={() => setView("studio")} className={navClass(view === "studio")}>
+						<studioEntry.icon className={clsx("size-4", view === "studio" ? "text-ink-100" : "text-ink-400")} />
+						{studioEntry.label}
 					</button>
 				)}
 				{nav.map((n) => (

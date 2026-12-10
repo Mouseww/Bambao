@@ -28,6 +28,7 @@
     "@bambao/plugin-sdk": "workspace:*",
     "@bambao/plugin-skills": "workspace:*",
     "@bambao/plugin-ssh": "workspace:*",
+    "@bambao/plugin-studio": "workspace:*",
     "@bambao/plugin-subagents": "workspace:*",
     "@bambao/plugin-pet": "workspace:*",
     "@bambao/plugin-suggestions": "workspace:*",

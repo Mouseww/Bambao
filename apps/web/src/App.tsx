@@ -42,6 +42,7 @@ import { haptic } from "./lib/haptics.ts";
 
 // Pages away from the chat stay out of the first bundle (start-up parses less) and are fetched once the app is idle.
 const { Component: SettingsView } = lazyView(() => import("./components/SettingsView.tsx").then((m) => m.SettingsView));
+const { Component: StudioView } = lazyView(() => import("./components/studio/StudioView.tsx").then((m) => m.StudioView));
 const { Component: GroupsView } = lazyView(() => import("./components/groups/GroupsView.tsx").then((m) => m.GroupsView));
 const { Component: KnowledgeView } = lazyView(() => import("./components/KnowledgeView.tsx").then((m) => m.KnowledgeView));
 const { Component: MemoryView } = lazyView(() => import("./components/MemoryView.tsx").then((m) => m.MemoryView));
@@ -332,7 +333,8 @@ export function App() {
 			(view === "automations" && !pluginActive(plugins, "automations")) ||
 			(view === "flows" && !pluginActive(plugins, "flows")) ||
 			(view === "git" && !pluginActive(plugins, "git")) ||
-			(view === "groups" && !pluginActive(plugins, "groups"))
+			(view === "groups" && !pluginActive(plugins, "groups")) ||
+			(view === "studio" && !pluginActive(plugins, "studio"))
 		)
 			setView("chat");
 	}, [view, plugins]);
@@ -532,9 +534,9 @@ export function App() {
 		<>
 			<main className="relative flex min-w-0 flex-1 flex-col">
 				<Suspense fallback={<ViewLoading />}>
-					{view === "settings" ? <SettingsView /> : view === "home" ? <PersonalHome /> : view === "groups" ? <GroupsView /> : <ChatView />}
+					{view === "settings" ? <SettingsView /> : view === "home" ? <PersonalHome /> : view === "groups" ? <GroupsView /> : view === "studio" ? <StudioView /> : <ChatView />}
 				</Suspense>
-				{view !== "chat" && view !== "home" && view !== "groups" && view !== "settings" && (
+				{view !== "chat" && view !== "home" && view !== "groups" && view !== "studio" && view !== "settings" && (
 					<Modal key={typeof view === "object" ? view.panel : view} onClose={closeView} floatingClose={typeof view === "object"}>
 						<Suspense fallback={<ViewLoading />}>
 							{view === "knowledge" && <KnowledgeView />}
@@ -549,7 +551,7 @@ export function App() {
 			</main>
 			{/* The groups page is not a workspace conversation: keep the file viewer, leave the chat's other side panels behind. */}
 			<WorkbenchPanel />
-			{view !== "groups" && (
+			{view !== "groups" && view !== "studio" && (
 				<>
 					<SubagentPanel />
 					<SessionPanel />

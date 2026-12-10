@@ -17,6 +17,7 @@ import modes from "@bambao/plugin-modes";
 import type { BambaoPlugin } from "@bambao/plugin-sdk";
 import skills from "@bambao/plugin-skills";
 import ssh from "@bambao/plugin-ssh";
+import studio from "@bambao/plugin-studio";
 import subagents from "@bambao/plugin-subagents";
 import suggestions from "@bambao/plugin-suggestions";
 import terminal from "@bambao/plugin-terminal";
@@ -63,6 +64,8 @@ export const builtinPlugins: BambaoPlugin[] = [
 	terminal,
 	folder,
 	workbench,
+	// AI creation studio: novels, comics, video, publishing
+	studio,
 	// Rewrites the final system prompt: keep it after everything above.
 	modes,
 ];
