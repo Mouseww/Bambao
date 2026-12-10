@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { decodeWav16 } from "../src/index.ts";
-import { encodeWav16, localTtsPaths, synthesizeLocal } from "../src/localTts.ts";
+import { encodeWav16, localTtsPaths, normalizePeak, synthesizeLocal } from "../src/localTts.ts";
 
 describe("encodeWav16", () => {
 	it("halves the rate and averages neighbouring samples", () => {
@@ -20,6 +20,19 @@ describe("encodeWav16", () => {
 		const back = decodeWav16(encodeWav16(new Float32Array([3, 3, -3, -3]), 44100).wav);
 		expect(back.samples[0]).toBeCloseTo(1, 3);
 		expect(back.samples[1]).toBeCloseTo(-1, 3);
+	});
+});
+
+describe("normalizePeak", () => {
+	it("lifts a quiet line so its peak sits at the target", () => {
+		const out = normalizePeak(new Float32Array([0.1, -0.17, 0.05]), 0.85);
+		expect(Math.max(...out.map(Math.abs))).toBeCloseTo(0.85, 5);
+		expect(out[0]).toBeCloseTo(0.5, 5);
+	});
+	it("leaves silence and near-silence alone, and caps the gain", () => {
+		const silent = new Float32Array([0, 0.001, -0.002]);
+		expect(normalizePeak(silent)).toBe(silent);
+		expect(normalizePeak(new Float32Array([0.02]), 0.85, 8)[0]).toBeCloseTo(0.16, 5);
 	});
 });
 

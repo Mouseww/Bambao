@@ -6,7 +6,7 @@ import { Badge, Button, Field, Input, Select, Textarea } from "../ui.tsx";
 import type { StudioJob } from "./api.ts";
 import { type ChapterMeta, type Novel, type NovelSettings, novelApi } from "./novelApi.ts";
 import { N } from "./novelCopy.ts";
-import { SidePanel } from "./layout.tsx";
+import { Face, PersonChip } from "./people.tsx";
 import { activeJobs } from "./useNovel.ts";
 
 interface Ctx {
@@ -20,6 +20,45 @@ interface Ctx {
 }
 
 const small = "px-2.5 py-0.5 text-xs";
+
+/** The body of one side tab. The tab itself carries the title, so there is no collapsible header any more. */
+function Panel({ children }: { children: React.ReactNode }) {
+	return <div className="space-y-3">{children}</div>;
+}
+
+/** Who is in this chapter: the characters whose names appear in the text. */
+export function ChapterCast({ novel, text }: { novel: Novel; text: string }) {
+	const t = useT(N);
+	const here = novel.characters.filter((c) => c.name && text.includes(c.name));
+	return (
+		<div>
+			<span className="mb-1.5 block text-xs font-semibold text-ink-300">{t("cast")}</span>
+			{here.length === 0 ? <p className="text-xs text-ink-500">{t("castEmpty")}</p> : <div className="flex flex-wrap gap-1.5">{here.map((c) => <PersonChip key={c.id} name={c.name} on title={c.role} />)}</div>}
+		</div>
+	);
+}
+
+/** Open foreshadows that are due about now: expected within the next few chapters, or already late. */
+export function DueForeshadows({ novel, chapter }: { novel: Novel; chapter: number }) {
+	const t = useT(N);
+	const due = novel.foreshadows.filter((f) => f.status === "open" && f.expectedChapter !== undefined && f.expectedChapter <= chapter + 3).slice(0, 3);
+	if (due.length === 0) return null;
+	return (
+		<div>
+			<span className="mb-1.5 block text-xs font-semibold text-ink-300">{t("due")}</span>
+			<div className="space-y-1.5">
+				{due.map((f) => (
+					<div key={f.id} className="rounded-r-lg border-l-[3px] bg-[color-mix(in_srgb,var(--zhusha)_8%,transparent)] px-2.5 py-1.5" style={{ borderColor: "var(--zhusha)" }}>
+						<div className="serif text-sm font-semibold text-ink-100">{f.title}</div>
+						<div className="mt-0.5 text-xs text-ink-500">{[f.plantedChapter && t("foreshadowPlanted", { n: f.plantedChapter }), f.expectedChapter && t("foreshadowExpect", { n: f.expectedChapter })].filter(Boolean).join(", ")}</div>
+					</div>
+				))}
+			</div>
+		</div>
+	);
+}
+
+export { Face };
 
 /** Starts a job and says so. */
 export async function startJob(c: Pick<Ctx, "workspace" | "work">, kind: Parameters<typeof novelApi.run>[2], input: Record<string, unknown>, title: string): Promise<boolean> {
@@ -51,7 +90,7 @@ export function WritingSettings(c: Ctx) {
 		</label>
 	);
 	return (
-		<SidePanel title={t("writingSettings")} defaultOpen={false}>
+		<Panel>
 			<div className="space-y-3">
 				<Field label={t("targetWords")}>
 					<Input type="number" min={300} step={100} defaultValue={s.targetWords} key={s.targetWords} onBlur={(e) => void save({ targetWords: Number(e.target.value) })} />
@@ -93,7 +132,7 @@ export function WritingSettings(c: Ctx) {
 					{step("plotNext", t("stepPlotNext"))}
 				</div>
 			</div>
-		</SidePanel>
+		</Panel>
 	);
 }
 
@@ -107,7 +146,7 @@ export function PlotPanel(c: Ctx & { chapter: number }) {
 		if (r) c.setNovel(r.novel);
 	};
 	return (
-		<SidePanel title={t("plots")} badge={plots.length > 0 ? <span className="text-xs font-normal text-ink-500">{plots.length}</span> : undefined}>
+		<Panel>
 			<div className="space-y-2">
 				{plots.length === 0 && <p className="text-xs text-ink-500">{t("plotsEmpty")}</p>}
 				{plots.map((p, i) => (
@@ -139,7 +178,7 @@ export function PlotPanel(c: Ctx & { chapter: number }) {
 					{plots.length ? t("plotsAgain") : t("plotsRun", { n: c.chapter })}
 				</Button>
 			</div>
-		</SidePanel>
+		</Panel>
 	);
 }
 
@@ -152,7 +191,7 @@ export function ForeshadowPanel(c: Ctx) {
 		if (r) c.setNovel(r.novel);
 	};
 	return (
-		<SidePanel title={t("foreshadows")} badge={open.length > 0 ? <Badge tone="ember">{open.length}</Badge> : undefined} defaultOpen={false}>
+		<Panel>
 			<div className="space-y-2">
 				{list.length === 0 && <p className="text-xs text-ink-500">{t("foreshadowEmpty")}</p>}
 				{list.map((f) => (
@@ -178,7 +217,7 @@ export function ForeshadowPanel(c: Ctx) {
 					</div>
 				))}
 			</div>
-		</SidePanel>
+		</Panel>
 	);
 }
 
@@ -193,7 +232,7 @@ export function ReviewPanel(c: Ctx & { chapter: number }) {
 	const fixing = activeJobs(c.jobs, c.work, "novel.fix", c.chapter).length > 0;
 	const sev = (s: "high" | "medium" | "low") => (s === "high" ? t("sevHigh") : s === "medium" ? t("sevMedium") : t("sevLow"));
 	return (
-		<SidePanel title={t("review")} badge={issues.length > 0 ? <Badge tone="rose">{issues.length}</Badge> : undefined}>
+		<Panel>
 			<div className="space-y-2">
 				{meta?.note && (
 					<p className="rounded-lg bg-rose-400/10 p-2 text-xs text-rose-400">
@@ -225,7 +264,7 @@ export function ReviewPanel(c: Ctx & { chapter: number }) {
 					</Button>
 				</div>
 			</div>
-		</SidePanel>
+		</Panel>
 	);
 }
 
@@ -235,7 +274,7 @@ export function ChapterSettings(c: Ctx & { chapter: number; brief: string; setBr
 	const next = (c.chapters.at(-1)?.number ?? 0) + 1;
 	const batching = activeJobs(c.jobs, c.work, "novel.batch").length > 0;
 	return (
-		<SidePanel title={t("chapterSettings")}>
+		<Panel>
 			<div className="space-y-3">
 				<Field label={t("brief")} hint={t("briefHint")}>
 					<Textarea rows={3} value={c.brief} onChange={(e) => c.setBrief(e.target.value)} />
@@ -254,6 +293,6 @@ export function ChapterSettings(c: Ctx & { chapter: number; brief: string; setBr
 					<p className="mt-2 text-xs text-ink-500">{t("autoHint", { n: next })}</p>
 				</div>
 			</div>
-		</SidePanel>
+		</Panel>
 	);
 }

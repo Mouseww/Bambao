@@ -54,6 +54,7 @@ export const S = defineMessages({
 		pagesN: "{n} 页",
 		shotsN: "{n} 镜头",
 		justNow: "刚刚",
+		failedN: "{n} 失败",
 	},
 	en: {
 		title: "Studio",
@@ -108,5 +109,6 @@ export const S = defineMessages({
 		pagesN: "{n} pp.",
 		shotsN: "{n} shots",
 		justNow: "just now",
+		failedN: "{n} failed",
 	},
 });

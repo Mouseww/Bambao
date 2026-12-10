@@ -47,6 +47,18 @@ export function localTtsPaths(env: Record<string, string | undefined> = process.
 	return existsSync(paths.pkg) && existsSync(paths.model) && existsSync(paths.tokens) && existsSync(paths.lexicon) ? paths : undefined;
 }
 
+/** The model's output peaks around 0.15 of full scale, which plays back as barely audible; lift it so the loudest point sits near `target`. */
+export function normalizePeak(samples: Float32Array, target = 0.85, maxGain = 8): Float32Array {
+	let peak = 0;
+	for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i] ?? 0));
+	// silence stays silence; a tiny peak is noise, not speech, so the gain is capped
+	if (peak < 0.01) return samples;
+	const gain = Math.min(maxGain, target / peak);
+	const out = new Float32Array(samples.length);
+	for (let i = 0; i < samples.length; i++) out[i] = (samples[i] ?? 0) * gain;
+	return out;
+}
+
 /** Halves the sample rate by averaging neighbours, and encodes mono 16-bit PCM as a WAV file. */
 export function encodeWav16(samples: Float32Array, sampleRate: number): { wav: Uint8Array; sampleRate: number } {
 	const rate = Math.floor(sampleRate / OUT_RATE_DIVISOR);
@@ -99,6 +111,11 @@ function engine(paths: LocalTtsPaths): Promise<{ tts: LocalTts; mod: SherpaTtsMo
 	return created;
 }
 
+/** Loads the model in the background (takes a few seconds), so the first line spoken does not sit in silence. Never throws. */
+export function warmLocalTts(paths: LocalTtsPaths | undefined): void {
+	if (paths) void engine(paths).catch(() => {});
+}
+
 /** Speak `text` offline. Returns a WAV file. `speed` is 0.5..2, 1 is normal. */
 export function synthesizeLocal(text: string, speed: number, paths: LocalTtsPaths | undefined): Promise<{ audio: Uint8Array; mimeType: string }> {
 	if (!paths) return Promise.reject(new Error("本地语音合成还没有安装，请到 设置 → 八宝 → 语音朗读 点「安装」"));
@@ -109,7 +126,7 @@ export function synthesizeLocal(text: string, speed: number, paths: LocalTtsPath
 		const generationConfig = new mod.GenerationConfig({ sid: 0, speed: Math.min(2, Math.max(0.5, speed || 1)), silenceScale: 0.2 });
 		const audio = await tts.generateAsync({ text: input, enableExternalBuffer: false, generationConfig });
 		if (!audio.samples.length) throw new Error("本地语音合成没有产生声音");
-		return { audio: encodeWav16(audio.samples, audio.sampleRate).wav, mimeType: "audio/wav" };
+		return { audio: encodeWav16(normalizePeak(audio.samples), audio.sampleRate).wav, mimeType: "audio/wav" };
 	};
 	const result = queue.then(run, run);
 	queue = result.catch(() => {});

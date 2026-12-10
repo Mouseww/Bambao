@@ -9,7 +9,8 @@ import type { StudioJob } from "./api.ts";
 import { type Comic, type ComicCharacter, type ComicPage, type Panel, SHOTS, comicApi } from "./comicApi.ts";
 import { C } from "./comicCopy.ts";
 import { type PageSvg, download, longImage, pagesToPdf, pagesToZip, pagesToPngs } from "./comicRaster.ts";
-import { PaneLayout, SidePanel } from "./layout.tsx";
+import { PaneLayout, type SideTab } from "./layout.tsx";
+import { Face, PersonChip } from "./people.tsx";
 import { type ChapterMeta, novelApi } from "./novelApi.ts";
 import type { PaneProps, SubListProps } from "./sections.tsx";
 
@@ -93,11 +94,24 @@ function StateBadge({ state }: { state: ReturnType<typeof pageState> }) {
 	return state === "failed" ? <Badge tone="rose">{t("stFailed")}</Badge> : state === "done" ? <Badge tone="moss">{t("stDone")}</Badge> : <Badge>{t("stEmpty")}</Badge>;
 }
 
+/** A thumbnail of how a page is cut up: one frame per panel, laid out the way a storyboard usually is. */
+function MiniPage({ n }: { n: number }) {
+	const frames: [number, number, number, number][] =
+		n <= 1 ? [[2, 2, 26, 36]] : n === 2 ? [[2, 2, 26, 17], [2, 21, 26, 17]] : n === 3 ? [[2, 2, 26, 17], [2, 21, 12, 17], [16, 21, 12, 17]] : [[2, 2, 12, 17], [16, 2, 12, 17], [2, 21, 12, 17], [16, 21, 12, 17]];
+	return (
+		<svg width="30" height="40" viewBox="0 0 30 40" className="shrink-0 rounded-[2px] border border-ink-700 bg-white" aria-hidden>
+			{frames.map(([x, y, w, h], i) => (
+				<rect key={i} x={x} y={y} width={w} height={h} fill="none" stroke="#222" strokeWidth="1.4" />
+			))}
+		</svg>
+	);
+}
+
 /** Left column under "Comic": the pages. */
 export function ComicSubList({ workspace, work, item, onPick, jobs }: SubListProps) {
 	const t = useT(C);
 	const { comic, reload } = useComic(workspace, work, jobs);
-	const row = (on: boolean) => clsx("flex min-h-8 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors max-md:min-h-11", on ? "bg-[rgb(var(--hair)/0.08)] text-ink-100" : "text-ink-300 hover:bg-[rgb(var(--hair)/0.05)]");
+	const row = (on: boolean) => clsx("mx-2 flex min-h-[52px] w-[calc(100%-1rem)] items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-left text-sm transition-colors max-md:min-h-14", on ? "bg-[rgb(var(--hair)/0.08)] text-ink-100" : "text-ink-300 hover:bg-[rgb(var(--hair)/0.05)]");
 	const current = item ?? comic?.pages[0]?.id;
 	return (
 		<>
@@ -131,10 +145,15 @@ export function ComicSubList({ workspace, work, item, onPick, jobs }: SubListPro
 	);
 }
 
-function PanelPicture({ workspace, work, path }: { workspace: string; work: string; path?: string }) {
-	const t = useT(C);
+function PanelPicture({ workspace, work, path, n, caption, children }: { workspace: string; work: string; path?: string; n: number; caption?: string; children?: React.ReactNode }) {
 	const src = useImage(workspace, work, path);
-	return src ? <img src={src} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" /> : <div className="grid aspect-[4/3] w-full place-items-center rounded-lg bg-ink-850 text-xs text-ink-500">{t("noPicture")}</div>;
+	return (
+		<div className="manga aspect-[4/3] w-full">
+			<span className="manga-no">{n}</span>
+			{src ? <img src={src} alt="" className="size-full object-cover" /> : children}
+			{caption && <span className="serif absolute bottom-2 left-2 max-w-[85%] border-[1.5px] border-[#222] bg-white px-2 py-0.5 text-xs text-[#222]">{caption}</span>}
+		</div>
+	);
 }
 
 function PanelCard({ n, panel, page, comic, workspace, work, jobs, onChange }: { n: number; panel: Panel; page: ComicPage; comic: Comic; workspace: string; work: string; jobs: StudioJob[]; onChange: (c: Comic) => void }) {
@@ -153,8 +172,8 @@ function PanelCard({ n, panel, page, comic, workspace, work, jobs, onChange }: {
 		if (r) onChange(r.comic);
 	};
 	return (
-		<div className="rounded-xl border hairline bg-ink-900 p-3">
-			<div className="mb-2 flex items-center gap-2">
+		<div className="studio-card group p-4">
+			<div className="mb-2.5 flex items-center gap-2">
 				<span className="text-sm font-semibold text-ink-100">{t("panelN", { n })}</span>
 				{running ? (
 					<Badge tone="ember">
@@ -168,7 +187,7 @@ function PanelCard({ n, panel, page, comic, workspace, work, jobs, onChange }: {
 				) : (
 					<Badge>{t("stEmpty")}</Badge>
 				)}
-				<span className="ml-auto flex gap-0.5">
+				<span className="hover-reveal ml-auto flex gap-0.5">
 					<Button variant="ghost" className={small} aria-label={t("up")} disabled={n === 1} onClick={() => void act("move", { to: n - 2 })}>
 						<ArrowUp className="size-3.5" />
 					</Button>
@@ -180,8 +199,37 @@ function PanelCard({ n, panel, page, comic, workspace, work, jobs, onChange }: {
 					</Button>
 				</span>
 			</div>
-			<div className="grid gap-3 @3xl:grid-cols-[12rem_1fr]">
-				<PanelPicture workspace={workspace} work={work} path={panel.imagePath} />
+			<div className="grid gap-4 @3xl:grid-cols-[14.5rem_1fr]">
+				<div className="space-y-2">
+					<PanelPicture workspace={workspace} work={work} path={panel.imagePath} n={n} caption={panel.caption}>
+						<Button
+							variant="outline"
+							className={clsx(small, "bg-white !text-[#222]")}
+							disabled={running}
+							onClick={async () => {
+								const r = await comicApi.run(workspace, work, "comic.panel", { panelId: panel.id });
+								if (r) toast(t("started", { title: t("panelN", { n }) }));
+							}}
+						>
+							{running && <LoaderCircle className="size-3.5 animate-spin" />}
+							{t("draw")}
+						</Button>
+					</PanelPicture>
+					{panel.imagePath && (
+						<Button
+							variant="outline"
+							className={small}
+							disabled={running}
+							onClick={async () => {
+								const r = await comicApi.run(workspace, work, "comic.panel", { panelId: panel.id });
+								if (r) toast(t("started", { title: t("panelN", { n }) }));
+							}}
+						>
+							{running && <LoaderCircle className="size-3.5 animate-spin" />}
+							{t("redraw")}
+						</Button>
+					)}
+				</div>
 				<div className="space-y-2.5">
 					<div className="grid grid-cols-[6rem_1fr] gap-2.5">
 						<Field label={t("shot")}>
@@ -246,15 +294,16 @@ function DialogueRow({ line, comic, onSave, onRemove }: { line: { speaker?: stri
 	const t = useT(C);
 	const [text, setText] = useState(line.text);
 	return (
-		<div className="flex gap-1.5">
-			<Select className="w-28" aria-label={t("speaker")} value={line.speaker ?? ""} onChange={(e) => onSave({ speaker: e.target.value || undefined, text })}>
+		<div className="group flex items-center gap-1.5">
+			<Face name={line.speaker || "?"} />
+			<Select className="w-24" aria-label={t("speaker")} value={line.speaker ?? ""} onChange={(e) => onSave({ speaker: e.target.value || undefined, text })}>
 				<option value="" />
 				{comic.characters.map((c) => (
 					<option key={c.id}>{c.name}</option>
 				))}
 			</Select>
-			<Input aria-label={t("line")} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== line.text && onSave({ speaker: line.speaker, text })} />
-			<Button variant="danger" className={small} aria-label={t("remove")} onClick={onRemove}>
+			<Input className="serif" aria-label={t("line")} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== line.text && onSave({ speaker: line.speaker, text })} />
+			<Button variant="danger" className={clsx(small, "hover-reveal")} aria-label={t("remove")} onClick={onRemove}>
 				<Trash2 className="size-3.5" />
 			</Button>
 		</div>
@@ -475,9 +524,11 @@ export function ComicPane({ workspace, work, item, jobs }: PaneProps) {
 		if (r) setComic(r.comic);
 	};
 
-	const side = (
-		<>
-			<SidePanel title={t("style")}>
+	const sideTabs: SideTab[] = [
+		{
+			id: "style",
+			label: t("style"),
+			node: (
 				<div className="space-y-3">
 					<Field label={t("preset")}>
 						<Select value={comic.style.preset} onChange={(e) => void savePatch({ style: { preset: e.target.value, prompt: presets[e.target.value] ?? comic.style.prompt } })}>
@@ -501,27 +552,38 @@ export function ComicPane({ workspace, work, item, jobs }: PaneProps) {
 						</Select>
 					</Field>
 				</div>
-			</SidePanel>
-			<SidePanel title={t("characters")} badge={comic.characters.length ? <span className="text-xs font-normal text-ink-500">{comic.characters.length}</span> : undefined}>
-				<p className="mb-2 text-xs text-ink-500">{t("charsHint")}</p>
-				<div className="space-y-2">
-					{comic.characters.map((c) => (
-						<CharacterCard key={c.id} ch={c} workspace={workspace} work={w} jobs={jobs} onChange={setComic} />
-					))}
-					<Button
-						variant="outline"
-						className="w-full"
-						onClick={async () => {
-							const r = await comicApi.character(workspace, w, "upsert", { name: `角色 ${comic.characters.length + 1}` });
-							if (r) setComic(r.comic);
-						}}
-					>
-						<Plus className="size-4" />
-						{t("addCharacter")}
-					</Button>
-				</div>
-			</SidePanel>
-			<SidePanel title={t("export")} defaultOpen={false}>
+			),
+		},
+		{
+			id: "characters",
+			label: t("characters"),
+			count: comic.characters.length,
+			node: (
+				<>
+					<p className="text-xs text-ink-500">{t("charsHint")}</p>
+					<div className="space-y-2">
+						{comic.characters.map((c) => (
+							<CharacterCard key={c.id} ch={c} workspace={workspace} work={w} jobs={jobs} onChange={setComic} />
+						))}
+						<Button
+							variant="outline"
+							className="w-full"
+							onClick={async () => {
+								const r = await comicApi.character(workspace, w, "upsert", { name: `角色 ${comic.characters.length + 1}` });
+								if (r) setComic(r.comic);
+							}}
+						>
+							<Plus className="size-4" />
+							{t("addCharacter")}
+						</Button>
+					</div>
+				</>
+			),
+		},
+		{
+			id: "export",
+			label: t("export"),
+			node: (
 				<div className="grid gap-1.5">
 					{(["png", "long", "pdf", "zip", "svg"] as const).map((k) => (
 						<Button key={k} variant="outline" disabled={busy || (k === "png" && !svg)} onClick={() => void doExport(k)}>
@@ -530,13 +592,13 @@ export function ComicPane({ workspace, work, item, jobs }: PaneProps) {
 						</Button>
 					))}
 				</div>
-			</SidePanel>
-		</>
-	);
+			),
+		},
+	];
 
 	if (!page) {
 		return (
-			<PaneLayout title={t("pages")} side={side}>
+			<PaneLayout title={t("pages")} sideTabs={sideTabs} accent="tenghuang">
 				<Empty icon={<ImageIcon className="size-5" />} title={t("emptyTitle")}>
 					<p>{t("emptyHint")}</p>
 					<Button variant="accent" className="mt-3" onClick={() => setAsking(true)}>
@@ -551,8 +613,20 @@ export function ComicPane({ workspace, work, item, jobs }: PaneProps) {
 	return (
 		<PaneLayout
 			title={page.title ? `${t("pageN", { n: page.number })} · ${page.title}` : t("pageN", { n: page.number })}
-			state={<StateBadge state={pageState(page, jobs, w)} />}
-			side={side}
+			state={
+				<>
+					<StateBadge state={pageState(page, jobs, w)} />
+					<div className="ml-2 inline-flex gap-0.5 rounded-[10px] bg-ink-850 p-0.5">
+						{(["preview", "panels"] as const).map((k) => (
+							<button key={k} type="button" onClick={() => setTab(k)} className={clsx("h-7 rounded-lg px-3 text-sm", tab === k ? "bg-pop font-medium text-ink-100 shadow-[0_1px_2px_rgb(0_0_0/0.1)]" : "text-ink-500 hover:text-ink-200")}>
+								{t(k === "preview" ? "tabPreview" : "tabPanels")}
+							</button>
+						))}
+					</div>
+				</>
+			}
+			sideTabs={sideTabs}
+			accent="tenghuang"
 			actions={
 				<>
 					<Button variant="outline" className="max-md:hidden" onClick={() => setAsking(true)}>
@@ -574,13 +648,6 @@ export function ComicPane({ workspace, work, item, jobs }: PaneProps) {
 			}
 		>
 			<div className="mx-auto max-w-3xl p-4 @3xl:p-6">
-				<div className="mb-3 flex gap-1.5">
-					{(["preview", "panels"] as const).map((k) => (
-						<Button key={k} variant={tab === k ? "outline" : "ghost"} onClick={() => setTab(k)} className={clsx(tab === k && "border-ember-500/50")}>
-							{t(k === "preview" ? "tabPreview" : "tabPanels")}
-						</Button>
-					))}
-				</div>
 				{tab === "preview" ? (
 					svg ? (
 						<img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.svg)}`} alt="" className="mx-auto w-full max-w-xl rounded-lg border hairline bg-white" />

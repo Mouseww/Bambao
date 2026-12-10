@@ -11,6 +11,7 @@ import { openFolderInFiles } from "../lib/native.ts";
 import { call, NO_SUBAGENTS, openFolderTab, pluginActive, toggleSubagentPanel, toggleWorkbenchKind, toggleWorkbenchPanel, useSessionPick, useStore } from "../lib/store.ts";
 import { TURN_DONE_EVENT } from "../lib/notify.ts";
 import { SpaceSwitcher } from "./SpaceSwitcher.tsx";
+import { useStudioCrumbs } from "./studio/crumbs.ts";
 import { BrandMark } from "./ui.tsx";
 import { ShareDialog } from "./share/ShareDialog.tsx";
 import { setPrefs, usePrefs } from "../lib/prefs.ts";
@@ -51,6 +52,7 @@ const M = defineMessages({
 		close: "关闭",
 		newChat: "新会话",
 		groups: "群组",
+		studio: "创作",
 		knowledge: "知识库",
 		memory: "记忆",
 		settings: "设置",
@@ -83,6 +85,7 @@ const M = defineMessages({
 		close: "Close",
 		newChat: "New chat",
 		groups: "Groups",
+		studio: "Studio",
 		knowledge: "Knowledge",
 		memory: "Memory",
 		settings: "Settings",
@@ -515,7 +518,10 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 	const mac = isMac();
 	// The groups page is not the open chat: name the page and leave the chat's project out.
 	const onGroups = useStore((s) => s.view === "groups");
-	const ws = onGroups ? undefined : workspaces.find((w) => w.id === session?.workspaceId);
+	// The creation page likewise: its own breadcrumb (创作 > work > page) instead of the chat's name.
+	const onStudio = useStore((s) => s.view === "studio");
+	const crumbs = useStudioCrumbs();
+	const ws = onGroups || onStudio ? undefined : workspaces.find((w) => w.id === session?.workspaceId);
 	// The chat's own name first; the runtime-set window title tracks the latest prompt, so it only fills in when nothing else names the chat. The server's first message beats the loaded page, which may start mid-chat.
 	const chatName = session?.name || summary?.name || localizeError(summary?.firstMessage ?? "").replace(/\s+/g, " ").slice(0, 60) || firstText.trim().replace(/\s+/g, " ").slice(0, 60) || title || t("newChat");
 	const name = onGroups ? t("groups") : chatName;
@@ -523,6 +529,20 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 	let heading: React.ReactNode = null;
 	if (bare) {
 		heading = null;
+	} else if (onStudio) {
+		const parts = [t("studio"), crumbs.work, crumbs.section, crumbs.page].filter((p, i, all) => p && p !== all[i - 1]);
+		heading = (
+			<span className="flex min-w-0 items-center gap-1.5 text-sm" data-tauri-drag-region>
+				{parts.map((p, i) => (
+					<span key={i} className="contents" data-tauri-drag-region>
+						{i > 0 && <span className="shrink-0 text-ink-600">›</span>}
+						<span className={clsx("truncate", i === parts.length - 1 ? "font-semibold text-ink-100" : "shrink-0 text-ink-400 max-sm:hidden")} data-tauri-drag-region>
+							{p}
+						</span>
+					</span>
+				))}
+			</span>
+		);
 	} else {
 		const branch = session?.worktree?.branch;
 		const plain = Boolean(ws) && !session?.worktree;
@@ -579,7 +599,7 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 			<div className="flex min-w-0 flex-1 items-center gap-2 self-stretch px-1" data-tauri-drag-region>
 				{heading}
 			</div>
-			{!bare && !onGroups && <SessionTools />}
+			{!bare && !onGroups && !onStudio && <SessionTools />}
 			{desktop && !mac ? <WindowControls /> : <span className="w-2" />}
 		</header>
 	);

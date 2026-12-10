@@ -244,7 +244,7 @@ export function AccountView() {
 										<Coins className="size-3.5" /> {t("points")}: <b className="text-ink-100">{status.points ?? "—"}</b>
 									</div>
 								</div>
-								<Button variant="outline" onClick={() => void openExternal(status.portalUrl)}>
+								<Button variant="outline" onClick={() => void openExternal(`${status.portalUrl}/billing`)}>
 									<ExternalLink className="size-4" /> {t("topUp")}
 								</Button>
 							</div>

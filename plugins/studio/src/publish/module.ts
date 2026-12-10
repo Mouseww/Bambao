@@ -1,5 +1,5 @@
-import { chmod, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, readdir, writeFile } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { Type } from "typebox";
 import { inWork } from "../comic/model.ts";
 import { readJson } from "../fsx.ts";
@@ -16,6 +16,24 @@ export const PUBLISH_KINDS = ["publish.wechat", "publish.fanqie"] as const;
 interface Secrets {
 	wechat?: WechatConfig;
 	fanqie?: { url?: string };
+}
+
+const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const SKIP_DIRS = new Set([".history", "node_modules", "export"]);
+
+/** Image files inside a work folder (relative paths, at most 4 levels deep), for the cover picker. */
+async function listImages(root: string, dir = "", depth = 0): Promise<string[]> {
+	if (depth > 4) return [];
+	const entries = await readdir(join(root, dir), { withFileTypes: true }).catch(() => []);
+	const out: string[] = [];
+	for (const e of entries) {
+		const rel = dir ? `${dir}/${e.name}` : e.name;
+		if (e.isDirectory()) {
+			if (!SKIP_DIRS.has(e.name)) out.push(...(await listImages(root, rel, depth + 1)));
+		} else if (IMAGE_EXT.has(extname(e.name).toLowerCase())) out.push(rel);
+		if (out.length >= 200) break;
+	}
+	return out;
 }
 
 const opt = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -61,6 +79,10 @@ export function setupPublish(rt: StudioRuntime, rpc: Rpc, deps: { dataDir: strin
 	};
 	rpc("publish.fanqie.login", () => startLogin(browser));
 	rpc("publish.fanqie.loginStatus", (p) => loginStatus(browser, str(p.tab, "tab")));
+	rpc("publish.images", async (p) => {
+		const w = await workOf(ctx, p);
+		return { images: await listImages(w.dir) };
+	});
 	rpc("publish.records", async (p) => {
 		const w = await workOf(ctx, p);
 		return { records: await listRecords(w.dir) };

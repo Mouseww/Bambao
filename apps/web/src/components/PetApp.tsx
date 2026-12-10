@@ -56,14 +56,32 @@ async function openMain(): Promise<void> {
 	await main?.setFocus();
 }
 
-/** Keep the feet where they are when the window changes size. */
-async function resizeWindow(w: number, h: number): Promise<void> {
-	const { getCurrentWindow } = await tauriWindow();
-	const { LogicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
-	const win = getCurrentWindow();
-	const [pos, size, f] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
-	await win.setSize(new LogicalSize(w, h));
-	await win.setPosition(new PhysicalPosition(Math.round(pos.x + (size.width - w * f) / 2), Math.round(pos.y + size.height - h * f)));
+/**
+ * Where her feet are (bottom centre of the window, physical px). Resizes are anchored to this instead of re-reading the window, so
+ * rounding at fractional DPI and overlapping resizes (the card grows and shrinks in steps) cannot make her creep across the screen.
+ */
+let feet: { cx: number; bottom: number } | null = null;
+let resizeChain: Promise<void> = Promise.resolve();
+let quietUntil = 0; // moves reported before this time are our own resize, not the user dragging
+
+/** Keep the feet where they are when the window changes size. Calls run one after another. */
+function resizeWindow(w: number, h: number): Promise<void> {
+	resizeChain = resizeChain
+		.then(async () => {
+			const { getCurrentWindow } = await tauriWindow();
+			const { LogicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
+			const win = getCurrentWindow();
+			const [pos, size, f] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
+			if (!feet) feet = { cx: pos.x + size.width / 2, bottom: pos.y + size.height };
+			quietUntil = Date.now() + 60_000; // until this resize is done
+			await win.setSize(new LogicalSize(w, h));
+			await win.setPosition(new PhysicalPosition(Math.round(feet.cx - (w * f) / 2), Math.round(feet.bottom - h * f)));
+			quietUntil = Date.now() + 400; // the move events arrive a little later
+		})
+		.catch(() => {
+			quietUntil = 0;
+		});
+	return resizeChain;
 }
 
 /**
@@ -226,7 +244,17 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 			} else {
 				const { getCurrentWindow, cursorPosition } = await tauriWindow();
 				const win = getCurrentWindow();
-				void win.onMoved(({ payload }) => saveWinPos({ x: payload.x, y: payload.y })).then((off) => (dead ? off() : undo.push(off)));
+				// A move that is not our own resize is the user dragging: remember where her feet are now, and save the spot of her body
+				// (not of the window, which is taller while the card is open) so she comes back to the same place.
+				void win
+					.onMoved(({ payload }) => {
+						if (Date.now() < quietUntil) return;
+						void Promise.all([win.outerSize(), win.scaleFactor()]).then(([s, f]) => {
+							feet = { cx: payload.x + s.width / 2, bottom: payload.y + s.height };
+							saveWinPos({ x: Math.round(feet.cx - (dimsRef.current.w * f) / 2), y: Math.round(feet.bottom - dimsRef.current.h * f) });
+						});
+					})
+					.then((off) => (dead ? off() : undo.push(off)));
 				// The window is a transparent rectangle bigger than she is. Only her body (opaque pixels) and the card above her take the
 				// mouse; everywhere else clicks fall through to whatever is underneath. The cursor is polled anyway, so the check rides on it.
 				let passing = false;

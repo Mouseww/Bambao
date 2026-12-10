@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { EDGE_VOICES, edgeSynthesize, synthesize, transcribe } from "@bambao/gateway";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
-import { localTtsPaths, synthesizeLocal } from "./localTts.ts";
+import { localTtsPaths, synthesizeLocal, warmLocalTts } from "./localTts.ts";
 import type { GatewayConfig, VoiceSettings, VoiceState } from "@bambao/protocol";
 
 /** Longest recording accepted: about two minutes of compressed speech, well under the WebSocket frame cap. */
@@ -202,6 +202,8 @@ export default definePlugin({
 		const readTts = async (): Promise<TtsSettings> => ({ ...EMPTY_TTS, ...(await ttsStore.read()) });
 		const ttsState = async () => {
 			const s = await readTts();
+			// the settings page asks for this state: load the voice model now so the first "试听" answers at once
+			warmLocalTts(localTtsPaths());
 			return {
 				...s,
 				configured: Boolean(s.gatewayId && s.model && s.voice && ctx.gateways().some((g) => g.id === s.gatewayId && g.enabled !== false)),

@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>创作工作台 UI 优化 · mockup</title>
+<style>
+:root {
+	--ink: #0d0d0f; --ink2: #2a2a2e; --ink3: #46464b; --mute: #74747c; --faint: #a6a6ae; --line: rgba(0,0,0,.08); --line2: #dcdce0;
+	--hover: rgba(0,0,0,.05); --on: rgba(0,0,0,.08); --surface: #f6f6f7; --accent: #12a566; --accent-soft: rgba(18,165,102,.12);
+	--moss: #3f8a2b; --moss-bg: rgba(63,138,43,.12); --sky: #0369a1; --sky-bg: rgba(3,105,161,.10); --rose: #be123c; --rose-bg: rgba(190,18,60,.09);
+	--amber: #b45309; --amber-bg: rgba(180,83,9,.09);
+	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+	-webkit-font-smoothing: antialiased; color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9e9ec; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+.mono { font-family: "SF Mono", "JetBrains Mono", Consolas, monospace; }
+
+/* mockup chrome (outside the app) */
+.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 6px; padding: 10px 20px; background: #fff; border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 14px; margin: 0 14px 0 0; }
+.top .tab { padding: 6px 12px; border-radius: 999px; font-size: 13px; color: var(--ink3); }
+.top .tab.on { background: var(--ink); color: #fff; }
+.top .sp { flex: 1; }
+.top label { font-size: 12px; color: var(--mute); display: flex; gap: 6px; align-items: center; }
+.screen { display: none; padding: 20px; }
+.screen.on { display: block; }
+.pair { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.cap { font-size: 12px; color: var(--mute); margin: 0 0 6px; font-weight: 600; letter-spacing: .02em; }
+.before img { width: 100%; max-width: 1440px; border-radius: 10px; border: 1px solid var(--line); display: block; }
+.before { display: none; }
+body.show-before .before { display: block; }
+.notes { background: #fff; border-radius: 12px; padding: 14px 18px; margin-bottom: 16px; font-size: 13px; line-height: 1.7; max-width: 1440px; }
+.notes b { font-weight: 600; }
+.notes ol { margin: 4px 0 0; padding-left: 20px; }
+body.dash .new { outline: 1.5px dashed #ff5a1f; outline-offset: 2px; border-radius: 10px; }
+
+/* app frame */
+.app { width: 1440px; height: 900px; background: #fff; border-radius: 12px; overflow: hidden; display: grid; grid-template-columns: 248px 1fr; box-shadow: 0 6px 30px rgba(0,0,0,.10); position: relative; }
+.nav { border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 10px 8px; font-size: 13px; }
+.nav .brand { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; font-weight: 600; margin-bottom: 10px; }
+.nav .brand i { width: 18px; height: 18px; border-radius: 6px; background: var(--ink); display: inline-block; }
+.nav .it { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 10px; color: var(--ink2); }
+.nav .it.on { background: var(--on); }
+.nav .it .ic { width: 16px; height: 16px; border: 1.6px solid var(--ink3); border-radius: 4px; opacity: .7; }
+.nav .grp { font-size: 12px; color: var(--mute); padding: 14px 10px 6px; font-weight: 600; }
+.nav .foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px; font-size: 12px; color: var(--mute); }
+.nav .foot i { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); display: inline-block; }
+.body { display: grid; grid-template-rows: 44px 1fr; min-width: 0; min-height: 0; }
+.titlebar { display: flex; align-items: center; gap: 6px; padding: 0 16px; font-size: 13px; border-bottom: 1px solid var(--line); color: var(--mute); }
+.titlebar b { color: var(--ink); font-weight: 600; }
+.titlebar .sep { color: var(--faint); }
+.cols { display: flex; min-height: 0; }
+
+/* studio list column */
+.list { width: 264px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; font-size: 13px; }
+.switch { margin: 10px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); text-align: left; }
+.switch:hover { background: var(--hover); }
+.av { width: 32px; height: 32px; flex: none; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+.switch .t { font-weight: 600; font-size: 13px; }
+.switch .s { font-size: 12px; color: var(--mute); }
+.switch .chev { margin-left: auto; color: var(--faint); font-size: 12px; }
+.row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; margin: 0 8px; border-radius: 10px; color: var(--ink3); }
+.row.on { background: var(--on); color: var(--ink); }
+.row:hover:not(.on) { background: var(--hover); }
+.row .ic { width: 15px; height: 15px; border: 1.6px solid currentColor; border-radius: 4px; opacity: .55; flex: none; }
+.row .n { color: var(--faint); font-size: 12px; width: 18px; text-align: right; flex: none; }
+.row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .meta { font-size: 12px; color: var(--faint); }
+.hd { display: flex; align-items: center; padding: 14px 18px 6px; font-size: 12px; font-weight: 600; color: var(--mute); }
+.hd .grow { flex: 1; }
+.hd .plus { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--mute); font-size: 15px; }
+.divider { height: 1px; background: var(--line); margin: 8px 18px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.d-final { background: var(--moss); } .d-rev { background: var(--sky); } .d-draft { background: #c3c3ca; } .d-run { background: var(--accent); animation: br 1.6s infinite; } .d-fail { background: var(--rose); }
+@keyframes br { 50% { opacity: .3; } }
+.count { font-size: 11px; padding: 0 6px; border-radius: 999px; line-height: 18px; }
+.c-rose { background: var(--rose-bg); color: var(--rose); }
+.c-mute { background: var(--on); color: var(--ink3); }
+
+/* pane */
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.ph { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--line); }
+.ph .title { font-size: 14px; font-weight: 600; }
+.ph .meta { font-size: 12px; color: var(--mute); }
+.ph .grow { flex: 1; }
+.pbody { flex: 1; overflow: auto; min-height: 0; }
+.side { width: 320px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; font-size: 13px; }
+.stabs { display: flex; gap: 2px; padding: 10px 12px 0; border-bottom: 1px solid var(--line); }
+.stabs button { padding: 8px 10px; font-size: 13px; color: var(--mute); border-bottom: 2px solid transparent; margin-bottom: -1px; display: flex; gap: 6px; align-items: center; }
+.stabs button.on { color: var(--ink); border-color: var(--ink); font-weight: 600; }
+.sbody { padding: 16px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+
+/* controls (mirror ui.tsx sizes) */
+.btn { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn.acc { background: var(--accent); color: #fff; }
+.btn.acc[disabled] { opacity: .45; cursor: default; }
+.btn.out { border: 1px solid var(--line2); color: var(--ink2); }
+.btn.ghost { color: var(--ink3); }
+.btn.ghost:hover, .btn.out:hover { background: var(--hover); }
+.btn.sm { height: 26px; padding: 0 9px; font-size: 12px; border-radius: 8px; }
+.icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--mute); font-size: 15px; }
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.seg { display: inline-flex; padding: 2px; border-radius: 10px; background: var(--surface); gap: 2px; }
+.seg button { height: 28px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: var(--mute); display: inline-flex; align-items: center; gap: 6px; }
+.seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 500; }
+.lbl { font-size: 12px; font-weight: 600; color: var(--ink3); margin-bottom: 6px; display: block; }
+.hint { font-size: 12px; color: var(--mute); margin-top: 6px; line-height: 1.6; }
+.in { white-space: nowrap; overflow: hidden; width: 100%; height: 36px; border: 1px solid var(--line2); border-radius: 10px; padding: 0 12px; font: inherit; font-size: 13px; color: var(--ink); background: #fff; display: flex; align-items: center; }
+.in.sel::after { content: "⌄"; margin-left: auto; color: var(--mute); }
+.ta { width: 100%; min-height: 72px; border: 1px solid var(--line2); border-radius: 10px; padding: 9px 12px; font-size: 13px; line-height: 1.6; color: var(--ink); }
+.ta.empty { color: var(--faint); }
+.badge { font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; line-height: 20px; white-space: nowrap; }
+.b-moss { background: var(--moss-bg); color: var(--moss); } .b-sky { background: var(--sky-bg); color: var(--sky); } .b-mute { background: var(--on); color: var(--ink3); }
+.b-rose { background: var(--rose-bg); color: var(--rose); } .b-acc { background: var(--accent-soft); color: var(--accent); } .b-amber { background: var(--amber-bg); color: var(--amber); }
+.pill-sel::after { content: "⌄"; margin-left: 2px; }
+.card { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: #fff; }
+.toggle { width: 30px; height: 18px; border-radius: 999px; background: var(--accent); position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+.toggle.off { background: #d4d4d8; } .toggle.off::after { right: auto; left: 2px; }
+.kv { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--ink2); min-height: 30px; }
+.banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; font-size: 13px; }
+.banner.amber { background: var(--amber-bg); color: var(--amber); }
+.menu { position: absolute; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.12); padding: 4px; font-size: 13px; min-width: 180px; z-index: 5; }
+.menu div { padding: 7px 10px; border-radius: 8px; display: flex; gap: 8px; align-items: center; }
+.menu div:hover, .menu .hl { background: var(--hover); }
+.menu .danger { color: var(--rose); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.ph-img { background: repeating-linear-gradient(45deg, #f1f1f3, #f1f1f3 8px, #ebebee 8px, #ebebee 16px); border-radius: 10px; display: grid; place-items: center; color: var(--mute); font-size: 12px; }
+.chip { height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line2); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink3); }
+.chip.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 500; }
+.doc-field { padding: 10px 12px; margin: 0 -12px; border-radius: 10px; border: 1px solid transparent; font-size: 14px; line-height: 1.8; color: var(--ink2); white-space: pre-wrap; }
+.doc-field:hover { border-color: var(--line2); }
+.sect-t { font-size: 12px; font-weight: 600; color: var(--mute); margin: 26px 0 4px; display: flex; align-items: center; gap: 8px; }
+</style>
+</head>
+<body class="dash">
+<div class="top">
+	<h1>创作工作台 · UI 优化</h1>
+	<button class="tab on" data-s="s1">1 作品与设定</button>
+	<button class="tab" data-s="s2">2 角色</button>
+	<button class="tab" data-s="s3">3 写章节</button>
+	<button class="tab" data-s="s4">4 漫画</button>
+	<button class="tab" data-s="s5">5 视频</button>
+	<button class="tab" data-s="s6">6 发布</button>
+	<button class="tab" data-s="s7">7 任务</button>
+	<span class="sp"></span>
+	<label><input type="checkbox" id="dash" checked /> 标出改动（橙色虚线）</label>
+	<label><input type="checkbox" id="before" /> 同时看现在的样子</label>
+</div>
+
+<!-- ============ 1 作品与设定 ============ -->
+<section class="screen on" id="s1">
+	<div class="notes">
+		<b>左栏和设定页</b>
+		<ol>
+			<li>标题栏显示「创作 › 作品 › 当前页」，不再显示「新会话」。</li>
+			<li>作品列表收进顶部的作品切换卡，点开是下拉菜单（换作品、新建作品、切换工作区），左栏腾给章节。</li>
+			<li>分区只列这部作品有的（小说 / 漫画 / 视频），发布和任务放在分隔线下面，任务有失败时显示红色计数。</li>
+			<li>章节行显示序号、标题、字数，状态用小圆点表示（绿 定稿 · 蓝 已审 · 灰 草稿），不再每行一个徽章。</li>
+			<li>设定页拆成标签：概要、角色、分卷、事件、伏笔、写作设置；概要页的文字像文档一样直接读，悬停出现边框，点进去就能改。</li>
+			<li>「初始化全书设定」和单独重做收进右上角「重新生成」菜单；「创意」只在作品还没设定时出现，不再和「简介」重复。</li>
+			<li>设定页不再挂右侧栏：写作设置成为一个标签，伏笔也是一个标签。</li>
+		</ol>
+	</div>
+	<div class="before"><p class="cap">现在</p><img src="studio-before/01-setup.png" /></div>
+	<p class="cap">改后</p>
+	<div class="app" data-shell="设定" data-sec="novel" data-item="setup">
+		<div class="pane">
+			<div class="ph">
+				<span class="title">设定</span>
+				<span class="meta">已生成：蓝图与世界观 · 分卷 · 角色 · 事件</span>
+				<span class="grow"></span>
+				<div style="position:relative">
+					<button class="btn out new">重新生成 <span style="color:var(--mute)">⌄</span></button>
+					<div class="menu new" style="right:0;top:38px">
+						<div class="hl">全部重新生成…</div>
+						<hr />
+						<div>只重做 蓝图与世界观</div>
+						<div>只重做 分卷</div>
+						<div>只重做 角色</div>
+						<div>只重做 事件</div>
+					</div>
+				</div>
+			</div>
+			<div style="padding:12px 24px 0;border-bottom:1px solid var(--line)" class="new">
+				<div class="stabs" style="padding:0;border:0">
+					<button class="on">概要</button><button>角色 <span class="count c-mute">3</span></button><button>分卷 <span class="count c-mute">2</span></button><button>事件 <span class="count c-mute">1</span></button><button>伏笔 <span class="count c-mute">2</span></button><button>写作设置</button>
+				</div>
+			</div>
+			<div class="pbody">
+				<div style="max-width:760px;margin:0 auto;padding:8px 32px 40px">
+					<div class="sect-t">简介</div>
+					<div class="doc-field new" style="border-color:var(--line2)">失业的邮差林渡在雾港旧邮局里发现一叠三十年前没送出去的信，每封信的收件人都在信到之后的第七天死去。</div>
+					<div class="sect-t">全书蓝图</div>
+					<div class="doc-field">全书三卷。第一卷「无主之信」：林渡送出第一封信，收件人七天后死去，他被卷入调查。
+第二卷「雾中邮路」：追查当年的邮局大火，发现寄信人仍活着。
+第三卷「回信」：林渡必须写一封回信，才能终止诅咒。</div>
+					<div class="sect-t">世界观</div>
+					<div class="doc-field">雾港是北方一座常年起雾的海港小城，老城区靠一条电车线和外界连着。旧邮局三十年前失火，之后一直封着。</div>
+					<div class="sect-t">文风要求</div>
+					<div class="doc-field">冷静克制的第三人称，短句多，少用形容词。</div>
+					<p class="hint">点任意一段就能改，离开时自动保存。</p>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- ============ 2 角色 ============ -->
+<section class="screen" id="s2">
+	<div class="notes">
+		<b>设定 › 角色（分卷、事件、伏笔同一套样式）</b>
+		<ol>
+			<li>平时是只读卡片，宽屏两列：名字、身份、简介最多三行，关系和现状放在卡片底部。</li>
+			<li>点「编辑」才在原地展开表单，一次只开一张；删除收进卡片右上角的「⋯」菜单，不再每张卡片挂一个红色按钮。</li>
+			<li>表单用上原本写好的宽屏布局（外层补上 <span class="mono">@container</span>，现在宽屏样式没有生效）。</li>
+		</ol>
+	</div>
+	<div class="before"><p class="cap">现在（角色在设定页最下面，每个角色都是一整块表单）</p><img src="studio-before/01-setup.png" /></div>
+	<p class="cap">改后</p>
+	<div class="app" data-shell="设定 › 角色" data-sec="novel" data-item="setup">
+		<div class="pane">
+			<div class="ph">
+				<span class="title">设定</span>
+				<span class="meta">已生成：蓝图与世界观 · 分卷 · 角色 · 事件</span>
+				<span class="grow"></span>
+				<button class="btn out">重新生成 <span style="color:var(--mute)">⌄</span></button>
+			</div>
+			<div style="padding:12px 24px 0;border-bottom:1px solid var(--line)">
+				<div class="stabs" style="padding:0;border:0">
+					<button>概要</button><button class="on">角色 <span class="count c-mute">3</span></button><button>分卷 <span class="count c-mute">2</span></button><button>事件 <span class="count c-mute">1</span></button><button>伏笔 <span class="count c-mute">2</span></button><button>写作设置</button>
+				</div>
+			</div>
+			<div class="pbody">
+				<div style="max-width:960px;margin:0 auto;padding:20px 32px 40px">
+					<div style="display:flex;align-items:center;margin-bottom:14px"><span style="font-size:13px;color:var(--mute);flex:1">3 个角色</span><button class="btn out sm">＋ 添加角色</button></div>
+					<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px" class="new">
+						<div class="card">
+							<div style="display:flex;gap:10px;align-items:center"><span class="av">林</span><div style="flex:1"><div style="font-weight:600;font-size:14px">林渡</div><div style="font-size:12px;color:var(--mute)">主角</div></div><button class="btn ghost sm">编辑</button><button class="icon-btn">⋯</button></div>
+							<p style="font-size:13px;line-height:1.7;color:var(--ink2);margin:10px 0">二十九岁，失业邮差，记性极好，不爱说话。</p>
+							<div style="font-size:12px;color:var(--mute);display:flex;gap:14px"><span>关系　沈雁的旧同学</span><span>现状　在调查第一封信</span></div>
+						</div>
+						<div class="card" style="grid-row:span 2;border-color:var(--line2)">
+							<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><span class="av">沈</span><div style="flex:1;font-weight:600;font-size:14px">编辑角色</div></div>
+							<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+								<div><span class="lbl">名字</span><div class="in">沈雁</div></div>
+								<div><span class="lbl">身份</span><div class="in">女主</div></div>
+								<div style="grid-column:span 2"><span class="lbl">简介</span><div class="ta">雾港分局刑警，做事急，嘴硬心软。</div></div>
+								<div><span class="lbl">关系</span><div class="in">林渡的旧同学</div></div>
+								<div><span class="lbl">现状</span><div class="in">怀疑林渡</div></div>
+							</div>
+							<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn ghost sm">取消</button><button class="btn acc sm">保存</button></div>
+						</div>
+						<div class="card">
+							<div style="display:flex;gap:10px;align-items:center"><span class="av">周</span><div style="flex:1"><div style="font-weight:600;font-size:14px">老周</div><div style="font-size:12px;color:var(--mute)">配角</div></div><button class="btn ghost sm">编辑</button><button class="icon-btn">⋯</button></div>
+							<p style="font-size:13px;line-height:1.7;color:var(--ink2);margin:10px 0">旧邮局的看门人，七十岁，知道火灾的真相。</p>
+							<div style="font-size:12px;color:var(--mute);display:flex;gap:14px"><span>现状　失踪</span></div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- ============ 3 写章节 ============ -->
+<section class="screen" id="s3">
+	<div class="notes">
+		<b>写章节</b>
+		<ol>
+			<li>章节标题直接写在正文上方，大字号可直接改，去掉和标题栏重复的输入框。</li>
+			<li>状态改成标题旁可点的小标签（定稿 ⌄），去掉单独占一整行的下拉框。</li>
+			<li>「去 AI 味」和「删除章节」收进「⋯」菜单；标题栏右侧只留保存（有改动时）和主按钮。</li>
+			<li>选中文字后，改写工具条浮在选区上方，不再出现在正文顶部。</li>
+			<li>右侧五个折叠面板改成四个标签：本章、推演、审查、伏笔，有待处理的显示计数；写作设置挪到设定页。</li>
+			<li>自动连写压成一行：「从第 5 章起连写 [3] 章 [开始]」。</li>
+			<li>标题栏实时显示保存状态（已保存 / 未保存）。</li>
+		</ol>
+	</div>
+	<div class="before"><p class="cap">现在</p><img src="studio-before/02-chapter.png" /></div>
+	<p class="cap">改后</p>
+	<div class="app" data-shell="第一章 封着的邮局" data-sec="novel" data-item="1">
+		<div class="pane">
+			<div class="ph">
+				<span class="title">第一章 封着的邮局</span>
+				<button class="badge b-moss pill-sel new">定稿</button>
+				<span class="meta new">432 字 · 已保存</span>
+				<span class="grow"></span>
+				<button class="icon-btn" title="侧栏">▥</button>
+				<div style="position:relative">
+					<button class="icon-btn new">⋯</button>
+					<div class="menu" style="right:0;top:34px;display:none" id="moremenu"><div>去 AI 味</div><div>历史版本</div><hr /><div class="danger">删除章节</div></div>
+				</div>
+				<button class="btn acc">重写本章</button>
+			</div>
+			<div class="pbody" style="position:relative">
+				<div style="max-width:720px;margin:0 auto;padding:36px 40px 60px">
+					<div class="new" style="font-size:26px;font-weight:650;letter-spacing:-.01em;margin-bottom:22px">第一章 封着的邮局</div>
+					<div style="font-size:16px;line-height:1.95;color:var(--ink2)">
+						<p style="margin:0 0 1em">雾是从海上来的。林渡站在旧邮局门口，看着铁门上那把锈死的锁，想起自己已经三个月没有送过一封信了。</p>
+						<p style="margin:0 0 1em;position:relative">他把手伸进口袋，摸到那封信。<span style="background:rgba(18,165,102,.18)">信封很薄，边角已经发黄，封口处压着一块蓝色的火漆，图案是一只断了翅的鸟。</span>
+							<span class="menu new" style="position:absolute;left:220px;top:-44px;display:flex;gap:2px;padding:4px;min-width:0">
+								<button class="btn ghost sm">改写</button><button class="btn ghost sm">扩写</button><button class="btn ghost sm">润色</button><button class="btn ghost sm">换种说法</button>
+							</span>
+						</p>
+						<p style="margin:0 0 1em">雾港的十一月总是这样，雾从早上一直压到天黑。电车从老城区那头开过来，铃声闷在雾里，像隔着一层湿棉花。</p>
+						<p style="margin:0 0 1em">他在门口站了很久，直到看门的老周从门房里探出头来，问他找谁。</p>
+						<p style="margin:0 0 1em">林渡说，我来送信。</p>
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="side">
+			<div class="stabs new"><button class="on">本章</button><button>推演</button><button>审查 <span class="count c-rose">1</span></button><button>伏笔 <span class="count c-mute">2</span></button></div>
+			<div class="sbody">
+				<div><span class="lbl">本章要点</span><div class="ta empty" style="min-height:96px">这一章要写什么；可以留空，让它按事件和走向写</div></div>
+				<div class="card new" style="padding:12px">
+					<div style="font-size:13px;font-weight:600;margin-bottom:8px">自动连写</div>
+					<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink3)">从第 5 章起连写 <span class="in" style="width:56px;height:30px">3</span> 章 <span class="grow" style="flex:1"></span><button class="btn out sm">开始</button></div>
+					<p class="hint">每写完一章，会先更新设定再写下一章。</p>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- ============ 4 漫画 ============ -->
+<section class="screen" id="s4">
+	<div class="notes">
+		<b>漫画</b>
+		<ol>
+			<li>「预览 / 分镜」做成标题栏里的分段切换，不再用两个按钮充当标签。</li>
+			<li>分镜里每一格左边放图、右边放字段（宽屏样式现在没生效，图片会占满整行，有一屏高）。没图时图位上直接放「画这一格」按钮。</li>
+			<li>上移、下移、删除平时隐藏，鼠标悬停才出现；对白一行一句，说话人用小标签表示。</li>
+			<li>左栏每页显示格数和状态圆点。</li>
+			<li>右侧三个折叠面板改成标签：画风、角色、导出；角色做成紧凑的行（设定图、名字、是否锁定）。</li>
+		</ol>
+	</div>
+	<div class="before"><p class="cap">现在（分镜）</p><img src="studio-before/04-comic-panels.png" /></div>
+	<p class="cap">改后</p>
+	<div class="app" data-shell="漫画 › 第 1 页" data-sec="comic" data-item="p1">
+		<div class="pane">
+			<div class="ph">
+				<span class="title">第 1 页</span><span class="badge b-mute">未画</span>
+				<div class="seg new" style="margin-left:12px"><button>预览</button><button class="on">分镜</button></div>
+				<span class="grow"></span>
+				<button class="btn out">重新拆分镜</button><button class="btn acc">渲染本页</button>
+			</div>
+			<div class="pbody">
+				<div style="max-width:960px;margin:0 auto;padding:20px 32px 40px;display:flex;flex-direction:column;gap:12px">
+					<div style="display:flex;align-items:center;gap:10px"><span class="lbl" style="margin:0">页标题</span><div class="in" style="max-width:360px;color:var(--faint)">可留空</div></div>
+					<div class="card new" style="display:grid;grid-template-columns:240px 1fr;gap:16px">
+						<div class="ph-img" style="aspect-ratio:4/3;flex-direction:column;gap:8px"><span>还没有图</span><button class="btn out sm" style="background:#fff">画这一格</button></div>
+						<div style="display:flex;flex-direction:column;gap:10px">
+							<div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">第 1 格</b><span class="badge b-mute">未画</span><span style="flex:1"></span><span style="color:var(--faint);font-size:12px">↑ ↓ 🗑 悬停时出现</span></div>
+							<div style="display:grid;grid-template-columns:110px 1fr;gap:10px"><div><span class="lbl">景别</span><div class="in sel">远景</div></div><div><span class="lbl">旁白</span><div class="in">雾港，十一月</div></div></div>
+							<div><span class="lbl">画面</span><div class="ta" style="min-height:52px">雾中的旧邮局，铁门紧锁，林渡站在门口</div></div>
+							<div style="display:flex;align-items:center;gap:6px"><span class="lbl" style="margin:0 6px 0 0">出场</span><span class="chip on">林渡</span><span class="chip">沈雁</span></div>
+						</div>
+					</div>
+					<div class="card" style="display:grid;grid-template-columns:240px 1fr;gap:16px">
+						<div class="ph-img" style="aspect-ratio:4/3;flex-direction:column;gap:8px"><span>还没有图</span><button class="btn out sm" style="background:#fff">画这一格</button></div>
+						<div style="display:flex;flex-direction:column;gap:10px">
+							<div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">第 2 格</b><span class="badge b-mute">未画</span></div>
+							<div style="display:grid;grid-template-columns:110px 1fr;gap:10px"><div><span class="lbl">景别</span><div class="in sel">中景</div></div><div><span class="lbl">旁白</span><div class="in" style="color:var(--faint)">无</div></div></div>
+							<div><span class="lbl">画面</span><div class="ta" style="min-height:52px">林渡推开门房的门，桌上一杯茶还冒着热气</div></div>
+							<div style="display:flex;align-items:center;gap:6px"><span class="lbl" style="margin:0 6px 0 0">出场</span><span class="chip on">林渡</span><span class="chip">沈雁</span></div>
+							<div class="new"><span class="lbl">对白</span>
+								<div style="display:flex;align-items:center;gap:8px;font-size:13px"><span class="chip on" style="height:24px">林渡</span><span style="flex:1">老周？</span><span style="color:var(--faint)">✕</span></div>
+								<button class="btn ghost sm" style="margin-top:4px;padding-left:0">＋ 加一句</button>
+							</div>
+						</div>
+					</div>
+					<button class="btn out" style="align-self:flex-start">＋ 加一格</button>
+				</div>
+			</div>
+		</div>
+		<div class="side">
+			<div class="stabs new"><button>画风</button><button class="on">角色 <span class="count c-mute">2</span></button><button>导出</button></div>
+			<div class="sbody">
+				<p class="hint" style="margin:0">先给每个角色出设定图，满意了点「锁定」，之后的格子才会拿它当参考。</p>
+				<div class="new" style="display:flex;flex-direction:column;gap:4px">
+					<div style="display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px">
+						<div class="ph-img" style="width:44px;height:58px;flex:none">图</div>
+						<div style="flex:1;min-width:0"><div style="font-weight:600">林渡</div><div style="font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">瘦高，深灰旧邮差制服，背帆布邮包</div></div>
+						<span class="badge b-mute">没出图</span>
+					</div>
+					<div style="display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px;background:var(--hover)">
+						<div class="ph-img" style="width:44px;height:58px;flex:none">图</div>
+						<div style="flex:1;min-width:0"><div style="font-weight:600">沈雁</div><div style="font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">短发，黑色风衣，警徽挂在腰间</div></div>
+						<span class="badge b-mute">没出图</span>
+					</div>
+				</div>
+				<p class="hint" style="margin:0">点一行展开：改外貌描述、生成设定图、锁定、删除。</p>
+				<button class="btn out" style="justify-content:center">＋ 添加角色</button>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- ============ 5 视频 ============ -->
+<section class="screen" id="s5">
+	<div class="notes">
+		<b>视频</b>
+		<ol>
+			<li>标题栏按钮统一为常规尺寸；「写剧本」和「重新拆镜头」并进「剧本 ⌄」菜单，主按钮只留「合成成片」。</li>
+			<li>缺 ffmpeg 的提示改成正式的提示条，附「怎么安装」链接（现在是一行绿色小字）。</li>
+			<li>顶部加一条时间轴：镜头按时长占宽度，带首帧缩略图和状态圆点，一眼看清整片节奏，点一下跳到对应镜头。</li>
+			<li>每个镜头做成三步：① 首帧、② 确认、③ 视频，当前该做哪步就高亮哪步的按钮（现在三个按钮挤在首帧下面，看不出先后）。</li>
+			<li>正文限宽，和其他页一致。</li>
+		</ol>
+	</div>
+	<div class="before"><p class="cap">现在</p><img src="studio-before/05-video.png" /></div>
+	<p class="cap">改后</p>
+	<div class="app" data-shell="视频" data-sec="video">
+		<div class="pane">
+			<div class="ph">
+				<span class="title">雾港来信</span><span class="meta">3 个镜头 · 15 秒</span>
+				<span class="grow"></span>
+				<button class="btn out new">剧本 <span style="color:var(--mute)">⌄</span></button>
+				<button class="btn acc" disabled title="需要 ffmpeg">合成成片</button>
+			</div>
+			<div class="pbody">
+				<div style="max-width:1000px;margin:0 auto;padding:20px 32px 40px;display:flex;flex-direction:column;gap:14px">
+					<div class="banner amber new">⚠ 没有找到 ffmpeg，合成成片需要它。<span style="flex:1"></span><button class="btn sm" style="color:var(--amber);text-decoration:underline">怎么安装</button></div>
+					<div class="new">
+						<div style="display:flex;align-items:center;margin-bottom:8px"><span class="lbl" style="margin:0;flex:1">时间轴</span><button class="btn ghost sm">画全部首帧</button><button class="btn ghost sm">生成全部视频</button></div>
+						<div style="display:flex;gap:4px;height:64px">
+							<div class="ph-img" style="flex:4;position:relative;outline:2px solid var(--ink);outline-offset:-2px"><span style="position:absolute;left:8px;top:6px;font-size:11px;color:var(--ink3)">1 · 4s</span><span class="dot d-draft" style="position:absolute;right:8px;top:8px"></span></div>
+							<div class="ph-img" style="flex:5;position:relative"><span style="position:absolute;left:8px;top:6px;font-size:11px;color:var(--ink3)">2 · 5s</span><span class="dot d-draft" style="position:absolute;right:8px;top:8px"></span></div>
+							<div class="ph-img" style="flex:6;position:relative"><span style="position:absolute;left:8px;top:6px;font-size:11px;color:var(--ink3)">3 · 6s</span><span class="dot d-draft" style="position:absolute;right:8px;top:8px"></span></div>
+						</div>
+					</div>
+					<div class="card" style="display:grid;grid-template-columns:220px 1fr;gap:16px">
+						<div style="display:flex;flex-direction:column;gap:10px">
+							<div class="ph-img" style="aspect-ratio:16/9">还没有首帧</div>
+							<div class="new" style="display:flex;align-items:center;gap:6px;font-size:12px">
+								<button class="btn acc sm">① 画首帧</button><span style="color:var(--faint)">›</span>
+								<button class="btn out sm" disabled style="opacity:.45">② 确认</button><span style="color:var(--faint)">›</span>
+								<button class="btn out sm" disabled style="opacity:.45">③ 视频</button>
+							</div>
+						</div>
+						<div style="display:flex;flex-direction:column;gap:10px">
+							<div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">镜头 1</b><span class="badge b-mute">未做</span></div>
+							<div style="display:grid;grid-template-columns:1fr 1fr 64px;gap:10px"><div><span class="lbl">景别</span><div class="in sel">远景</div></div><div><span class="lbl">运镜</span><div class="in sel">缓慢推进</div></div><div><span class="lbl">秒</span><div class="in">4</div></div></div>
+							<div><span class="lbl">画面</span><div class="ta" style="min-height:52px">雾中的电车驶过老城区</div></div>
+							<div><span class="lbl">台词</span><div class="ta empty" style="min-height:40px">每行一句，格式「角色：台词」</div></div>
+						</div>
+					</div>
+					<div class="card" style="display:grid;grid-template-columns:220px 1fr;gap:16px">
+						<div style="display:flex;flex-direction:column;gap:10px">
+							<div class="ph-img" style="aspect-ratio:16/9">还没有首帧</div>
+							<div style="display:flex;align-items:center;gap:6px;font-size:12px"><button class="btn acc sm">① 画首帧</button><span style="color:var(--faint)">›</span><button class="btn out sm" disabled style="opacity:.45">② 确认</button><span style="color:var(--faint)">›</span><button class="btn out sm" disabled style="opacity:.45">③ 视频</button></div>
+						</div>
+						<div style="display:flex;flex-direction:column;gap:10px">
+							<div style="display:flex;align-items:center;gap:8px"><b style="font-size:13px">镜头 2</b><span class="badge b-mute">未做</span></div>
+							<div style="display:grid;grid-template-columns:1fr 1fr 64px;gap:10px"><div><span class="lbl">景别</span><div class="in sel">中景</div></div><div><span class="lbl">运镜</span><div class="in sel">固定镜头</div></div><div><span class="lbl">秒</span><div class="in">5</div></div></div>
+							<div><span class="lbl">画面</span><div class="ta" style="min-height:52px">林渡站在邮局门口抬头看招牌</div></div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="side">
+			<div class="stabs new"><button class="on">风格</button><button>角色</button></div>
+			<div class="sbody">
+				<div><span class="lbl">画面风格</span><div class="ta">冷色调，低饱和，胶片颗粒</div></div>
+				<div><span class="lbl">画幅</span><div class="seg new"><button class="on">16:9</button><button>9:16</button><button>1:1</button></div></div>
+				<div><span class="lbl">配音</span><div class="in sel">Edge 朗读</div></div>
+				<div><span class="lbl">图片模型</span><div class="in sel">默认</div></div>
+				<div><span class="lbl">视频模型</span><div class="in sel">默认</div></div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- ============ 6 发布 ============ -->
+<section class="screen" id="s6">
+	<div class="notes">
+		<b>发布</b>
+		<ol>
+			<li>按平台分成两张卡片并排：公众号、番茄小说，每张卡片标出连接状态（未配置 / 已登录），只放这个平台的按钮和说明。</li>
+			<li>平台设置从右侧栏挪进各自卡片里的「设置」折叠区，页面不再需要右侧栏。</li>
+			<li>章节下拉改用统一样式的选择框（现在是浏览器原生下拉）；封面图从输入路径改成「选择图片」，弹出作品里已有的图片。</li>
+			<li>发布记录改成表格：时间、平台、方式、章节、结果。</li>
+		</ol>
+	</div>
+	<div class="before"><p class="cap">现在</p><img src="studio-before/06-publish.png" /></div>
+	<p class="cap">改后</p>
+	<div class="app" data-shell="发布" data-sec="publish">
+		<div class="pane">
+			<div class="ph"><span class="title">发布</span><span class="grow"></span></div>
+			<div class="pbody">
+				<div style="max-width:1000px;margin:0 auto;padding:24px 32px 40px;display:flex;flex-direction:column;gap:18px">
+					<div style="display:grid;grid-template-columns:320px 1fr;gap:14px">
+						<div><span class="lbl">发布哪一章</span><div class="in sel new">第四章 看门人 · 1,120 字</div></div>
+						<div><span class="lbl">摘要（可选）</span><div class="in" style="color:var(--faint)">公众号文章列表里显示的一句话</div></div>
+					</div>
+					<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px" class="new">
+						<div class="card" style="display:flex;flex-direction:column;gap:12px">
+							<div style="display:flex;align-items:center;gap:8px"><b style="font-size:14px">公众号</b><span class="badge b-amber">未配置</span><span style="flex:1"></span><button class="btn ghost sm">设置 ⌄</button></div>
+							<div><span class="lbl">封面图</span><div style="display:flex;gap:8px;align-items:center"><div class="ph-img" style="width:96px;height:54px">无</div><button class="btn out sm">选择图片…</button></div></div>
+							<button class="btn acc" style="align-self:flex-start" disabled>存为公众号草稿</button>
+							<p class="hint" style="margin:0">只建草稿，不会群发；到公众号后台检查后自己发送。先在「设置」里填 AppID 和 AppSecret。</p>
+						</div>
+						<div class="card" style="display:flex;flex-direction:column;gap:12px">
+							<div style="display:flex;align-items:center;gap:8px"><b style="font-size:14px">番茄小说</b><span class="badge b-mute">未登录</span><span style="flex:1"></span><button class="btn ghost sm">设置 ⌃</button></div>
+							<div style="background:var(--surface);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px">
+								<div><span class="lbl">新建章节页面地址</span><div class="in" style="color:var(--faint)">https://fanqienovel.com/main/writer/…/publish/</div></div>
+								<div style="display:flex;gap:8px;align-items:center"><button class="btn out sm">扫码登录番茄</button><span class="hint" style="margin:0">用番茄作家助手 App 扫码，不保存密码</span></div>
+							</div>
+							<div style="display:flex;gap:8px"><button class="btn out">填进番茄后台</button><button class="btn out">存为番茄草稿</button></div>
+							<p class="hint" style="margin:0">用内置浏览器填好章节后停下，由你点发布。番茄没有公开接口，靠浏览器自动化，可能随改版失效。</p>
+						</div>
+					</div>
+					<div>
+						<span class="lbl">发布记录</span>
+						<div class="card new" style="padding:0;overflow:hidden">
+							<div style="display:grid;grid-template-columns:150px 100px 80px 1fr 70px;padding:9px 14px;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line)"><span>时间</span><span>平台</span><span>方式</span><span>章节</span><span>结果</span></div>
+							<div style="display:grid;grid-template-columns:150px 100px 80px 1fr 70px;padding:10px 14px;font-size:13px;border-bottom:1px solid var(--line)"><span style="color:var(--mute)">12-10 14:02</span><span>番茄小说</span><span>草稿</span><span>第三章 第七天</span><span class="badge b-moss" style="justify-self:start;align-self:start">成功</span></div>
+							<div style="display:grid;grid-template-columns:150px 100px 80px 1fr 70px;padding:10px 14px;font-size:13px"><span style="color:var(--mute)">12-10 13:40</span><span>公众号</span><span>草稿</span><span>第二章 码头仓库<div class="hint" style="margin:2px 0 0">IP 不在白名单里</div></span><span class="badge b-rose" style="justify-self:start;align-self:start">失败</span></div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- ============ 7 任务 ============ -->
+<section class="screen" id="s7">
+	<div class="notes">
+		<b>任务</b>
+		<ol>
+			<li>筛选改成标题栏里的分段切换并带数量：全部 · 进行中 · 等你处理 · 失败；去掉只放了一个下拉框的右侧栏。</li>
+			<li>任务改成紧凑列表：状态图标、标题、「作品 · 类型 · 多久以前」，操作按钮靠右；内部代号（novel.chapter）换成「写章节」这类说法。</li>
+			<li>错误码翻成人话并给出下一步：<span class="mono">centerNotLoggedIn</span> → 「没有登录 Bambao Center，用不了默认模型」+「去登录」。</li>
+			<li>进度条只在运行中显示（现在失败的任务也挂着一截进度条）。</li>
+		</ol>
+	</div>
+	<div class="before"><p class="cap">现在</p><img src="studio-before/07-tasks.png" /></div>
+	<p class="cap">改后</p>
+	<div class="app" data-shell="任务" data-sec="tasks">
+		<div class="pane">
+			<div class="ph">
+				<span class="title">任务</span>
+				<div class="seg new" style="margin-left:12px"><button class="on">全部 3</button><button>进行中 1</button><button>等你处理 0</button><button>失败 2</button></div>
+				<span class="grow"></span>
+				<button class="btn ghost">清除已结束</button>
+			</div>
+			<div class="pbody">
+				<div style="max-width:900px;margin:0 auto;padding:16px 32px 40px" class="new">
+					<div style="display:flex;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line);align-items:flex-start">
+						<span class="dot d-run" style="margin-top:7px"></span>
+						<div style="flex:1;min-width:0">
+							<div style="display:flex;gap:8px;align-items:center"><b style="font-size:13px">写第 6 章</b><span class="badge b-acc">进行中</span></div>
+							<div style="font-size:12px;color:var(--mute);margin-top:2px">雾港来信 · 写章节 · 正在审稿 · 1 分钟前</div>
+							<div style="height:4px;border-radius:99px;background:var(--surface);margin-top:8px;max-width:320px"><i style="display:block;width:60%;height:100%;border-radius:99px;background:var(--accent)"></i></div>
+						</div>
+						<button class="btn out sm">暂停</button><button class="btn ghost sm">取消</button>
+					</div>
+					<div style="display:flex;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line);align-items:flex-start">
+						<span class="dot d-fail" style="margin-top:7px"></span>
+						<div style="flex:1;min-width:0">
+							<div style="display:flex;gap:8px;align-items:center"><b style="font-size:13px">推演第 5 章</b><span class="badge b-rose">失败</span></div>
+							<div style="font-size:12px;color:var(--mute);margin-top:2px">雾港来信 · 剧情推演 · 3 分钟前</div>
+							<div style="font-size:12px;color:var(--rose);margin-top:6px">没有生成出任何方案</div>
+						</div>
+						<button class="btn out sm">重试</button>
+					</div>
+					<div style="display:flex;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line);align-items:flex-start">
+						<span class="dot d-fail" style="margin-top:7px"></span>
+						<div style="flex:1;min-width:0">
+							<div style="display:flex;gap:8px;align-items:center"><b style="font-size:13px">写第 5 章</b><span class="badge b-rose">失败</span></div>
+							<div style="font-size:12px;color:var(--mute);margin-top:2px">雾港来信 · 写章节 · 3 分钟前</div>
+							<div style="font-size:12px;color:var(--rose);margin-top:6px">没有登录 Bambao Center，用不了默认模型。<button style="color:var(--accent);text-decoration:underline;font-size:12px">去登录</button> 或在写作设置里换一个模型。</div>
+						</div>
+						<button class="btn out sm">重试</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<script>
+// Shared shell: app sidebar, title bar breadcrumb and the studio list column, filled per screen.
+const NAV = `<div class="nav"><div class="brand"><i></i>Bambao</div>
+	<div class="it"><span class="ic"></span>新对话</div><div class="it"><span class="ic"></span>搜索</div><div class="it"><span class="ic"></span>群组</div>
+	<div class="it on"><span class="ic"></span>创作</div><div class="it"><span class="ic"></span>知识库</div><div class="it"><span class="ic"></span>更多</div>
+	<div class="grp">工作区</div><div class="it"><span class="ic" style="border-radius:3px"></span>ws</div>
+	<div class="foot"><i></i>测试 · 已连接</div></div>`;
+const CHAPTERS = [["1", "第一章 封着的邮局", "432", "final"], ["2", "第二章 码头仓库", "1.1k", "rev"], ["3", "第三章 第七天", "980", "draft"], ["4", "第四章 看门人", "1.1k", "draft"], ["5", "第五章", "", "run"]];
+function list(sec, item) {
+	const secs = [["novel", "小说"], ["comic", "漫画"], ["video", "视频"]].map(([k, l]) => `<div class="row ${sec === k ? "on" : ""}"><span class="ic"></span><span class="grow">${l}</span></div>`).join("");
+	const tail = `<div class="divider"></div><div class="row ${sec === "publish" ? "on" : ""}"><span class="ic"></span><span class="grow">发布</span></div><div class="row ${sec === "tasks" ? "on" : ""}"><span class="ic"></span><span class="grow">任务</span><span class="count c-rose new">2 失败</span></div>`;
+	let sub = "";
+	if (sec === "novel") {
+		sub = `<div class="hd"><span class="grow">章节 · 4</span><button class="plus">＋</button></div>
+		<div class="row ${item === "setup" ? "on" : ""}"><span class="ic"></span><span class="grow">设定</span></div>
+		<div class="new" style="margin:2px 0">${CHAPTERS.map(([n, t, w, s]) => `<div class="row ${item === n ? "on" : ""}"><span class="n">${n}</span><span class="grow">${t}</span><span class="meta">${w}</span><span class="dot d-${s}" title="${{ final: "定稿", rev: "已审", draft: "草稿", run: "正在写" }[s]}"></span></div>`).join("")}</div>`;
+	} else if (sec === "comic") {
+		sub = `<div class="hd"><span class="grow">页 · 2</span><button class="plus">＋</button></div>
+		<div class="new">${[["p1", "第 1 页", "3 格"], ["p2", "第 2 页", "3 格"]].map(([id, t, m]) => `<div class="row ${item === id ? "on" : ""}"><span class="grow">${t}</span><span class="meta">${m}</span><span class="dot d-draft"></span></div>`).join("")}</div>`;
+	}
+	return `<div class="list">
+		<button class="switch new"><span class="av">雾</span><span><div class="t">雾港来信</div><div class="s">悬疑 · 4 章 · 3,632 字</div></span><span class="chev">⌄</span></button>
+		<div class="hd" style="padding-top:4px"><span class="grow">分区</span></div>
+		<div class="new" style="margin:0">${secs}${tail}</div>
+		${sub}
+	</div>`;
+}
+for (const app of document.querySelectorAll(".app")) {
+	const inner = app.innerHTML;
+	const crumb = app.dataset.shell;
+	app.innerHTML = `${NAV}<div class="body"><div class="titlebar new"><span>创作</span><span class="sep">›</span><span>雾港来信</span><span class="sep">›</span><b>${crumb}</b></div><div class="cols">${list(app.dataset.sec, app.dataset.item)}${inner}</div></div>`;
+}
+for (const b of document.querySelectorAll(".top .tab"))
+	b.onclick = () => {
+		document.querySelectorAll(".top .tab").forEach((x) => x.classList.toggle("on", x === b));
+		document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === b.dataset.s));
+		scrollTo(0, 0);
+	};
+document.getElementById("dash").onchange = (e) => document.body.classList.toggle("dash", e.target.checked);
+document.getElementById("before").onchange = (e) => document.body.classList.toggle("show-before", e.target.checked);
+const want = new URLSearchParams(location.search);
+if (want.get("s")) document.querySelector(`.top .tab[data-s="${want.get("s")}"]`)?.click();
+if (want.get("before")) document.getElementById("before").click();
+</script>
+</body>
+</html>

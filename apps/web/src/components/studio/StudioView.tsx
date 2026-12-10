@@ -1,6 +1,6 @@
 import clsx from "clsx";
-import { BookOpen, Film, Image as ImageIcon, ListChecks, LoaderCircle, PenLine, Plus, Send } from "lucide-react";
-import { type ComponentType, useEffect, useMemo, useState } from "react";
+import { ChevronDown, LoaderCircle, PenLine, Plus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../lib/i18n.ts";
 import { showContextMenu } from "../../lib/contextMenu.ts";
 import { confirmDialog, promptDialog } from "../../lib/dialogs.ts";
@@ -10,18 +10,21 @@ import { Button, Dialog, Empty, Field, Input, Select } from "../ui.tsx";
 import { type Section, type StudioJob, type WorkKind, type WorkMeta, studioApi, useStudioData, useStudioJobs } from "./api.ts";
 import { S } from "./copy.ts";
 import { BackContext } from "./layout.tsx";
+import { setStudioCrumbs } from "./crumbs.ts";
+import { WorkCover } from "./WorkCover.tsx";
 import { JobsPane } from "./JobsPane.tsx";
 import { SECTION_MODULES, type SectionModule } from "./sections.tsx";
 
 const LAST_WS = "bambao.studio.workspace";
 const LAST_WORK = "bambao.studio.work";
 
-const SECTIONS: { id: Section; icon: ComponentType<{ className?: string }> }[] = [
-	{ id: "novel", icon: BookOpen },
-	{ id: "comic", icon: ImageIcon },
-	{ id: "video", icon: Film },
-	{ id: "publish", icon: Send },
-	{ id: "tasks", icon: ListChecks },
+/** Each section has a colour and a character that carry through its pages: 文 teal, 画 ochre, 影 indigo, 发 vermilion. */
+const SECTIONS: { id: Section; mark: string; tone: string; kind?: WorkKind }[] = [
+	{ id: "novel", mark: "文", tone: "text-[var(--daiqing)] bg-[color-mix(in_srgb,var(--daiqing)_14%,transparent)]", kind: "novel" },
+	{ id: "comic", mark: "画", tone: "text-[var(--tenghuang)] bg-[color-mix(in_srgb,var(--tenghuang)_16%,transparent)]", kind: "comic" },
+	{ id: "video", mark: "影", tone: "text-[var(--dian)] bg-[color-mix(in_srgb,var(--dian)_14%,transparent)]", kind: "video" },
+	{ id: "publish", mark: "发", tone: "text-[var(--zhusha)] bg-[color-mix(in_srgb,var(--zhusha)_12%,transparent)]" },
+	{ id: "tasks", mark: "✓", tone: "text-ink-300 bg-[rgb(var(--hair)/0.08)] font-sans !text-xs" },
 ];
 
 /** The creation page: works and sections on the left, the open section in the middle, helper panels on the right. */
@@ -44,6 +47,10 @@ export function StudioView() {
 	const [creating, setCreating] = useState(false);
 
 	useEffect(() => setItem(null), [work?.name, section]);
+		useEffect(() => {
+			setStudioCrumbs(work ? { work: work.title, section: t(section) } : undefined);
+			return () => setStudioCrumbs(undefined);
+		}, [work?.title, section, t]);
 
 	const pickWork = (name: string) => {
 		setWorkName(name);
@@ -56,40 +63,32 @@ export function StudioView() {
 	const running = jobs.filter((j) => j.status === "running").length;
 	const mod: SectionModule | undefined = section === "tasks" ? undefined : SECTION_MODULES[section];
 
-	const workMenu = (w: WorkMeta, x: number, y: number) =>
-		showContextMenu(x, y, [
-			{
-				label: t("rename"),
-				run: () =>
-					void (async () => {
-						const title = await promptDialog(t("renamePrompt"), w.title);
-						if (!title || !workspace) return;
-						const r = await studioApi.rename(workspace, w.name, title);
-						if (r) pickWork(r.work.name);
-					})(),
-			},
-			{
-				label: t("remove"),
-				danger: true,
-				run: () =>
-					void (async () => {
-						if (!workspace || !(await confirmDialog(t("removeConfirm", { name: w.title }), { danger: true }))) return;
-						await studioApi.remove(workspace, w.name);
-					})(),
-			},
+	const workMenuAction = (w: WorkMeta, what: "rename" | "remove") =>
+		void (async () => {
+			if (!workspace) return;
+			if (what === "rename") {
+				const title = await promptDialog(t("renamePrompt"), w.title);
+				if (!title) return;
+				const r = await studioApi.rename(workspace, w.name, title);
+				if (r) pickWork(r.work.name);
+			} else if (await confirmDialog(t("removeConfirm", { name: w.title }), { danger: true })) {
+				await studioApi.remove(workspace, w.name);
+			}
+		})();
+
+	const failed = jobs.filter((j) => j.status === "failed").length;
+	const openSwitcher = (e: React.MouseEvent<HTMLElement>) => {
+		const r = e.currentTarget.getBoundingClientRect();
+		showContextMenu(r.left, r.bottom + 4, [
+			...works.map((w) => ({ label: `${w.name === work?.name ? "✓ " : "　"}${w.title}`, run: () => pickWork(w.name) })),
+			{ label: `＋ ${t("newWork")}`, run: () => setCreating(true) },
+			...(work ? [{ label: t("rename"), run: () => workMenuAction(work, "rename") }, { label: t("remove"), danger: true, run: () => workMenuAction(work, "remove") }] : []),
 		]);
+	};
+	const rowClass = (on: boolean) => clsx("mx-2 flex h-[34px] items-center gap-2.5 rounded-[10px] px-2.5 text-sm transition-colors max-md:min-h-11", on ? "bg-[rgb(var(--hair)/0.08)] text-ink-100" : "text-ink-300 hover:bg-[rgb(var(--hair)/0.05)]");
 
 	const listPane = (
-		<aside className={clsx("flex min-h-0 flex-col border-r hairline", isMobile ? "w-full" : "w-72 shrink-0")}>
-			<div className="flex h-12 shrink-0 items-center justify-between border-b hairline px-4">
-				<span className="flex min-w-0 items-baseline gap-1.5">
-					<span className="text-sm font-semibold text-ink-100">{t("title")}</span>
-					{works.length > 0 && <span className="text-xs text-ink-500">{works.length}</span>}
-				</span>
-				<button type="button" onClick={() => setCreating(true)} disabled={!workspace} title={t("newWork")} aria-label={t("newWork")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100 disabled:opacity-40">
-					<Plus className="size-4" />
-				</button>
-			</div>
+		<aside className={clsx("flex min-h-0 flex-col border-r hairline", isMobile ? "w-full" : "w-[260px] shrink-0")}>
 			<div className="min-h-0 flex-1 overflow-y-auto pb-3">
 				{workspaces.length > 1 && (
 					<div className="px-3 pt-3">
@@ -109,54 +108,54 @@ export function StudioView() {
 						</Select>
 					</div>
 				)}
-				<p className="px-4 pt-3.5 pb-1.5 text-xs font-semibold text-ink-500">{t("works")}</p>
-				<div className="space-y-0.5 px-2">
-					{works.length === 0 && workspace && worksData && (
-						<div className="px-2 py-4 text-center">
-							<p className="text-sm text-ink-300">{t("noWorks")}</p>
-							<p className="mt-1 text-xs text-ink-500">{t("noWorksHint")}</p>
-							<Button variant="outline" className="mt-3" onClick={() => setCreating(true)}>
-								<Plus className="size-3.5" />
-								{t("newWork")}
-							</Button>
-						</div>
-					)}
-					{works.map((w) => (
-						<button
-							key={w.name}
-							type="button"
-							onClick={() => pickWork(w.name)}
-							onContextMenu={(e) => {
-								e.preventDefault();
-								workMenu(w, e.clientX, e.clientY);
-							}}
-							className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors max-md:min-h-14", w.name === work?.name ? "bg-[rgb(var(--hair)/0.08)]" : "hover:bg-[rgb(var(--hair)/0.05)]")}
-						>
-							<span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-ember-500/15 text-sm font-semibold text-ember-400" aria-hidden>
-								{[...w.title][0] ?? "#"}
-							</span>
-							<span className="min-w-0 flex-1">
-								<span className="block truncate text-sm text-ink-100">{w.title}</span>
-								<span className="block truncate text-xs text-ink-500">{[w.genre, w.kinds.map((k) => t(k)).join(" + ")].filter(Boolean).join(" · ")}</span>
-							</span>
+				{work ? (
+					<button type="button" onClick={openSwitcher} className="mx-2.5 mt-3 mb-1.5 flex w-[calc(100%-1.25rem)] items-center gap-3 rounded-xl p-2 text-left hover:bg-[rgb(var(--hair)/0.05)]" aria-label={t("works")}>
+						<WorkCover name={work.name} title={work.title} />
+						<span className="min-w-0 flex-1">
+							<span className="serif block truncate text-[15px] font-semibold text-ink-100">{work.title}</span>
+							<span className="mt-0.5 block truncate text-xs text-ink-500">{[work.genre, work.kinds.map((k) => t(k)).join(" ")].filter(Boolean).join(", ")}</span>
+						</span>
+						<ChevronDown className="size-3.5 shrink-0 text-ink-500" />
+					</button>
+				) : (
+					<div className="flex items-center justify-between px-4 pt-4 pb-2">
+						<span className="text-xs font-semibold text-ink-500">{t("works")}</span>
+						<button type="button" onClick={() => setCreating(true)} disabled={!workspace} title={t("newWork")} aria-label={t("newWork")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100 disabled:opacity-40">
+							<Plus className="size-4" />
 						</button>
-					))}
-				</div>
+					</div>
+				)}
+				{!work && works.length === 0 && workspace && worksData && (
+					<div className="px-4 py-4 text-center">
+						<p className="text-sm text-ink-300">{t("noWorks")}</p>
+						<p className="mt-1 text-xs text-ink-500">{t("noWorksHint")}</p>
+						<Button variant="outline" className="mt-3" onClick={() => setCreating(true)}>
+							<Plus className="size-3.5" />
+							{t("newWork")}
+						</Button>
+					</div>
+				)}
+				{!work && works.map((w) => (
+					<button key={w.name} type="button" onClick={() => pickWork(w.name)} className={clsx(rowClass(false), "w-[calc(100%-1rem)] gap-3")}>
+						<WorkCover name={w.name} title={w.title} />
+						<span className="serif min-w-0 flex-1 truncate text-left">{w.title}</span>
+					</button>
+				))}
 				{work && (
 					<>
-						<p className="px-4 pt-3.5 pb-1.5 text-xs font-semibold text-ink-500">{t("sections")}</p>
-						<div className="space-y-0.5 px-2">
-							{SECTIONS.map(({ id, icon: Icon }) => (
-								<button
-									key={id}
-									type="button"
-									onClick={() => pickSection(id)}
-									className={clsx("flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors max-md:min-h-11", section === id ? "bg-[rgb(var(--hair)/0.08)] text-ink-100" : "text-ink-300 hover:bg-[rgb(var(--hair)/0.05)]")}
-								>
-									<Icon className={clsx("size-4", section === id ? "text-ink-100" : "text-ink-400")} />
-									<span className="flex-1 text-left">{t(id)}</span>
-									{id === "tasks" && running > 0 && <LoaderCircle className="size-3 animate-spin text-ember-400" />}
-								</button>
+						<div className="mt-1.5 space-y-0.5">
+							{SECTIONS.filter((x) => !x.kind || work.kinds.includes(x.kind)).map(({ id, mark, tone }, i, all) => (
+								<div key={id}>
+									{id === "publish" && <div className="mx-[18px] my-2 h-px bg-[rgb(var(--hair)/0.08)]" />}
+									<button type="button" onClick={() => pickSection(id)} className={clsx(rowClass(section === id), "w-[calc(100%-1rem)]")} data-section={all.length ? id : undefined}>
+										<span className={clsx("tile", tone)} aria-hidden>
+											{mark}
+										</span>
+										<span className="flex-1 text-left">{t(id)}</span>
+										{id === "tasks" && running > 0 && <LoaderCircle className="size-3 animate-spin text-ember-400" />}
+										{id === "tasks" && failed > 0 && <span className="rounded-full bg-rose-400/15 px-1.5 text-xs leading-[18px] text-rose-400">{t("failedN", { n: failed })}</span>}
+									</button>
+								</div>
 							))}
 						</div>
 						{workspace && mod?.SubList && <mod.SubList workspace={workspace} work={work.name} item={item} onPick={(id) => (setItem(id), setDetail(true))} jobs={jobs} />}
@@ -193,7 +192,7 @@ export function StudioView() {
 
 	return (
 		<BackContext.Provider value={back}>
-			<div className="relative flex h-full min-h-0">
+			<div className="studio relative flex h-full min-h-0">
 				{isMobile ? detail && work ? <div className="flex min-w-0 flex-1">{main}</div> : listPane : (
 					<>
 						{listPane}

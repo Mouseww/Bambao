@@ -4,6 +4,7 @@ export const V = defineMessages({
 	zh: {
 		title: "视频",
 		noFfmpeg: "没有找到 ffmpeg，合成成片前请先安装并加入 PATH",
+		howInstall: "怎么安装",
 		script: "剧本",
 		scriptEmpty: "还没有剧本",
 		scriptHint: "选一章小说或贴一段故事，写成短片剧本",
@@ -79,6 +80,7 @@ export const V = defineMessages({
 	en: {
 		title: "Video",
 		noFfmpeg: "ffmpeg was not found; install it and add it to PATH before composing",
+		howInstall: "How to install",
 		script: "Script",
 		scriptEmpty: "No script yet",
 		scriptHint: "Pick a novel chapter or paste a story to write a short-film script",
