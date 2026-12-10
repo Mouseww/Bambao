@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import type { Section, StudioJob, WorkMeta } from "./api.ts";
 import { ComicPane, ComicSubList } from "./ComicPane.tsx";
 import { NovelPane, NovelSubList } from "./NovelPane.tsx";
+import { PublishPane } from "./PublishPane.tsx";
 import { VideoPane } from "./VideoPane.tsx";
 
 export interface PaneProps {
@@ -31,4 +32,5 @@ export const SECTION_MODULES: Partial<Record<Exclude<Section, "tasks">, SectionM
 	novel: { Pane: NovelPane, SubList: NovelSubList },
 	comic: { Pane: ComicPane, SubList: ComicSubList },
 	video: { Pane: VideoPane },
+	publish: { Pane: PublishPane },
 };

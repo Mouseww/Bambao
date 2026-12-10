@@ -3,6 +3,7 @@ import { definePlugin } from "@bambao/plugin-sdk";
 import { JobQueue, type StudioJob } from "./jobs.ts";
 import { setupComic } from "./comic/module.ts";
 import { setupNovel } from "./novel/module.ts";
+import { setupPublish } from "./publish/module.ts";
 import { setupVideo } from "./video/module.ts";
 import { type StudioRuntime, str, workspaceOf } from "./runtime.ts";
 import { createWork, deleteWork, getWork, listWorks, renameWork, updateWork } from "./works.ts";
@@ -68,6 +69,7 @@ export default definePlugin({
 		setupNovel(rt, rpc);
 		setupComic(rt, rpc);
 		setupVideo(rt, rpc);
+		setupPublish(rt, rpc, { dataDir: ctx.dataDir });
 		await jobs.load();
 		ctx.onDispose(() => jobs.dispose());
 	},
