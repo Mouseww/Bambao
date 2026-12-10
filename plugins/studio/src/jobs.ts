@@ -58,6 +58,7 @@ export class JobQueue {
 	private token = 0;
 	private saving: Promise<void> = Promise.resolve();
 	private loaded = false;
+	private waiters = new Map<string, Array<(job: StudioJob) => void>>();
 
 	private opts: JobQueueOptions;
 
@@ -181,7 +182,32 @@ export class JobQueue {
 		return job;
 	}
 
+	/** Resolves when the job is done, failed or cancelled (a pause does not count). Rejects if `signal` aborts first. */
+	wait(id: string, signal?: AbortSignal): Promise<StudioJob> {
+		const job = this.must(id);
+		if (job.status === "done" || job.status === "failed" || job.status === "cancelled") return Promise.resolve(job);
+		return new Promise((resolve, reject) => {
+			const list = this.waiters.get(id) ?? [];
+			const fn = (j: StudioJob) => {
+				signal?.removeEventListener("abort", onAbort);
+				resolve(j);
+			};
+			const onAbort = () => {
+				this.waiters.set(id, (this.waiters.get(id) ?? []).filter((x) => x !== fn));
+				reject(signal!.reason);
+			};
+			list.push(fn);
+			this.waiters.set(id, list);
+			signal?.addEventListener("abort", onAbort, { once: true });
+		});
+	}
+
 	private changed(job: StudioJob): void {
+		if (job.status === "done" || job.status === "failed" || job.status === "cancelled") {
+			const list = this.waiters.get(job.id);
+			this.waiters.delete(job.id);
+			for (const fn of list ?? []) fn(job);
+		}
 		this.save();
 		try {
 			this.opts.onChange?.(job);

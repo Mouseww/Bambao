@@ -161,4 +161,24 @@ describe("JobQueue", () => {
 		q.forget("w", "a");
 		expect(q.list().map((j) => j.work)).toEqual(["b"]);
 	});
+
+	it("wait resolves when a job finishes and rejects when its signal aborts", async () => {
+		const q = new JobQueue({ file });
+		await q.load();
+		const g = gate();
+		q.register("t", async () => {
+			await g.p;
+			return "x";
+		});
+		const job = q.enqueue(base);
+		const waiting = q.wait(job.id);
+		g.open();
+		expect((await waiting).status).toBe("done");
+		expect((await q.wait(job.id)).status).toBe("done");
+		const slow = q.enqueue({ ...base, kind: "none" });
+		const ac = new AbortController();
+		const p = q.wait(slow.id, ac.signal);
+		ac.abort(new Error("stop"));
+		await expect(p).rejects.toThrow("stop");
+	});
 });
