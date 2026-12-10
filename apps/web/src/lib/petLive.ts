@@ -52,7 +52,7 @@ export interface PetLive {
 	device: { cpu: number; memPct: number; at: number } | null;
 	jarvis: boolean;
 	/** How she talks and listens (absent from an older server). */
-	voice?: { tts: "off" | "system" | "api" | "edge"; ttsVoice: string; wake: boolean; wakeWord: string };
+	voice?: { tts: "off" | "system" | "api" | "edge" | "local"; ttsVoice: string; wake: boolean; wakeWord: string };
 	now: number;
 }
 

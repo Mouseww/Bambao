@@ -79,8 +79,11 @@ const M = defineMessages({
 
 const LOCAL_RUNTIMES = ["sherpa-onnx", "sensevoice"];
 
-/** Install status and the install button of the two runtimes the local engine is made of. */
-function LocalEngine({ ready, onChange }: { ready: boolean; onChange: () => void }) {
+/**
+ * Install status and the install button of the runtimes a local engine is made of (recognition by default; speech output passes
+ * its own list and wording). Outside the desktop app it can only say so.
+ */
+export function LocalEngine({ ready, onChange, runtimes = LOCAL_RUNTIMES, labels }: { ready: boolean; onChange: () => void; runtimes?: string[]; labels?: { install: string; ready: string } }) {
 	const t = useT(M);
 	const available = useRuntimes((s) => s.available);
 	const allItems = useRuntimes((s) => s.items);
@@ -88,7 +91,7 @@ function LocalEngine({ ready, onChange }: { ready: boolean; onChange: () => void
 	const [busy, setBusy] = useState(false);
 	if (!available) return <p className="text-xs text-ink-400">{t("localDesktopOnly")}</p>;
 	const installed = (id: string) => Boolean(allItems.find((i) => i.id === id)?.installed);
-	const missing = LOCAL_RUNTIMES.filter((id) => !installed(id));
+	const missing = runtimes.filter((id) => !installed(id));
 	const install = async () => {
 		setBusy(true);
 		for (const id of missing) {
@@ -101,7 +104,7 @@ function LocalEngine({ ready, onChange }: { ready: boolean; onChange: () => void
 	};
 	return (
 		<div className="space-y-3 rounded-xl border hairline p-4 text-sm">
-			{LOCAL_RUNTIMES.map((id) => {
+			{runtimes.map((id) => {
 				const item = allItems.find((i) => i.id === id);
 				const job = jobs[id];
 				const running = Boolean(job && !job.finished);
@@ -121,10 +124,10 @@ function LocalEngine({ ready, onChange }: { ready: boolean; onChange: () => void
 			})}
 			{missing.length > 0 ? (
 				<Button variant="primary" disabled={busy} onClick={() => void install()}>
-					{busy ? t("localInstalling") : t("localInstall")}
+					{busy ? t("localInstalling") : (labels?.install ?? t("localInstall"))}
 				</Button>
 			) : (
-				<p className={ready ? "text-xs text-emerald-400" : "text-xs text-amber-400"}>{t(ready ? "localReady" : "localRestart")}</p>
+				<p className={ready ? "text-xs text-emerald-400" : "text-xs text-amber-400"}>{ready ? (labels?.ready ?? t("localReady")) : t("localRestart")}</p>
 			)}
 		</div>
 	);
@@ -169,7 +172,7 @@ export function VoiceSettings() {
 			<Select value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value as VoiceEngine })}>
 				<option value="browser">{t("engineBrowser")}</option>
 				<option value="gateway">{t("engineGateway")}</option>
-				{(runtimesAvailable || form.engine === "local") && <option value="local">{t("engineLocal")}</option>}
+				{(runtimesAvailable || form.engine === "local" || localReady) &&<option value="local">{t("engineLocal")}</option>}
 			</Select>
 		</Field>
 	);

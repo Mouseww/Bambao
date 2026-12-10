@@ -2,8 +2,11 @@
 // "Online (Natural)" voices show up here when the system has them), or a gateway's text-to-speech API (voice plugin, `speak`).
 import type { BambaoClient } from "./client.ts";
 
-/** `edge`: Edge's online voices, straight from the server (no gateway, no key). `api`: a gateway's speech API. `system`: the webview's own voices. */
-export type TtsMode = "off" | "system" | "api" | "edge";
+/**
+ * `local`: an offline neural voice run by the server (needs the local speech runtimes). `edge`: Edge's online voices, straight from the
+ * server (no gateway, no key). `api`: a gateway's speech API. `system`: the webview's own voices.
+ */
+export type TtsMode = "off" | "system" | "api" | "edge" | "local";
 
 let audio: HTMLAudioElement | null = null;
 let take = 0;
@@ -77,7 +80,7 @@ async function speakSystem(text: string, voiceName: string, id: number): Promise
 	});
 }
 
-async function speakRemote(client: BambaoClient, text: string, id: number, engine: "edge" | "gateway"): Promise<void> {
+async function speakRemote(client: BambaoClient, text: string, id: number, engine: "edge" | "gateway" | "local"): Promise<void> {
 	const r = (await client.rpc("plugin.call", { plugin: "voice", method: "speak", params: { text, engine } })) as { audio: string; mimeType: string };
 	if (id !== take) return;
 	const el = new Audio(`data:${r.mimeType};base64,${r.audio}`);
@@ -92,20 +95,32 @@ async function speakRemote(client: BambaoClient, text: string, id: number, engin
 }
 
 /**
- * Say it. A new line cuts off the one before. When the gateway voice fails (not set up, offline) the webview's voice
- * takes over, so she is never silent just because one path broke. Never throws.
+ * Say it. A new line cuts off the one before. When the server-side voice fails (not set up, not installed, offline) the webview's
+ * voice takes over, so she is never silent just because one path broke; `onFallback` is told why, so a settings page can say so. Never throws.
  */
-export async function speak(text: string, o: { mode: TtsMode; voice: string; client: BambaoClient | null; /** Longest text to read; the pet's bubbles are short, a chat answer can be longer. */ max?: number }): Promise<void> {
+export async function speak(
+	text: string,
+	o: {
+		mode: TtsMode;
+		voice: string;
+		client: BambaoClient | null;
+		/** Longest text to read; the pet's bubbles are short, a chat answer can be longer. */
+		max?: number;
+		/** The chosen voice could not speak and the system voice is used instead. */
+		onFallback?: (reason: string) => void;
+	},
+): Promise<void> {
 	const line = speakable(text, o.max);
 	if (o.mode === "off" || !line) return;
 	stopSpeaking();
 	const id = ++take;
 	try {
-		if ((o.mode === "api" || o.mode === "edge") && o.client) {
+		if ((o.mode === "api" || o.mode === "edge" || o.mode === "local") && o.client) {
 			try {
-				return await speakRemote(o.client, line, id, o.mode === "edge" ? "edge" : "gateway");
-			} catch {
+				return await speakRemote(o.client, line, id, o.mode === "edge" ? "edge" : o.mode === "local" ? "local" : "gateway");
+			} catch (err) {
 				if (id !== take) return;
+				o.onFallback?.(err instanceof Error ? err.message : String(err));
 			}
 		}
 		await speakSystem(line, o.voice, id);

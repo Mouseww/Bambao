@@ -18,7 +18,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { toolNote } from "../lib/toolNote.ts";
 import { imagesOf } from "../lib/images.ts";
 import { usePrefs } from "../lib/prefs.ts";
-import { deleteMessage, editMessage, fetchToolResult, forkMessage, openChangesTab, openFile, pluginActive, retryMessage, type ToolRun, toast, useStore } from "../lib/store.ts";
+import { deleteMessage, editMessage, fetchToolResult, forkMessage, openChangesTab, openFile, pluginActive, pluginCall, retryMessage, type ToolRun, toast, useStore } from "../lib/store.ts";
 import { advanceFreshTracker, createFreshTracker } from "../lib/freshMessages.ts";
 import { assistantTurnLive, ponderingGate, showsPondering, showsThinkingStatus, turnPresentation } from "../lib/turnLive.ts";
 import { ImageStrip } from "./ImageStrip.tsx";
@@ -883,8 +883,10 @@ function Actions({ index, indices, text, canRetry, align, onEdit }: { index: num
 				onClick={() => {
 					if (reading) return stopSpeaking();
 					setReading(true);
-					// Edge's online voice first (no setup); the webview's own voice takes over if that cannot be reached
-					void speak(text, { mode: "edge", voice: "", client: useStore.getState().client ?? null, max: 1500 }).finally(() => setReading(false));
+					// The local offline voice when it is installed, else Edge's online voice; the webview's own voice takes over if neither works
+					void pluginCall<{ localReady?: boolean }>("voice", "tts.state")
+						.then((x) => speak(text, { mode: x?.localReady ? "local" : "edge", voice: "", client: useStore.getState().client ?? null, max: 1500 }))
+						.finally(() => setReading(false));
 				}}
 			>
 				{reading ? <Square className="size-3.5 text-moss-400" /> : <Volume2 className="size-3.5" />}

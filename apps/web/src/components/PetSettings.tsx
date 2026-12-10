@@ -6,6 +6,7 @@ import { pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Empty, Input, PageHeader, Select } from "./ui.tsx";
 import { listVoices, speak } from "../lib/petVoice.ts";
 import { Row, Section, Segmented, Toggle } from "./SettingsView.tsx";
+import { LocalEngine } from "./VoiceSettings.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -78,7 +79,12 @@ const M = defineMessages({
 		ttsApi: "第三方 API",
 		ttsEdge: "Edge 在线语音",
 		ttsOffHint: "八宝不出声，只显示气泡",
-		ttsEdgeHint: "直连 Edge 的在线自然语音，不需要密钥和网关，音质最好。这是非官方接口，可能随时变化；失败时自动退回系统语音。要读的文字会发送到微软的语音服务",
+		ttsEdgeHint: "直连 Edge 的在线自然语音，不需要密钥和网关。这是非官方接口，微软改过校验后可能被拒绝（403），失败时自动退回系统语音。要读的文字会发送到微软的语音服务。想要稳定的好音质，请用「本地离线」",
+		ttsLocal: "本地离线",
+		ttsLocalHint: "在本机用神经网络语音（MeloTTS）朗读，中英文混读，不联网、不要密钥，文字不出本机。首次需下载约 160 MB；一次最多读约 400 字，更长的会截断",
+		ttsLocalInstall: "安装本地语音合成",
+		ttsLocalReady: "本地语音合成已就绪，可以点「试听」",
+		ttsFallback: "所选语音用不了，已改用系统语音：",
 		edgeVoice: "Edge 音色",
 		edgeVoiceAuto: "自动（按文字语言选）",
 		ttsSystemHint: "用本机的语音。在 Windows 上装有 Edge 在线自然语音时优先用它（如 Xiaoxiao Online (Natural)）",
@@ -168,8 +174,13 @@ const M = defineMessages({
 		ttsSystem: "System / Edge voice",
 		ttsApi: "Third-party API",
 		ttsEdge: "Edge online voice",
+		ttsLocal: "Local, offline",
+		ttsLocalHint: "Reads aloud on this machine with a neural voice (MeloTTS): Chinese and English mixed, no internet, no key, and the text never leaves it. About 160 MB to download once; up to about 400 characters per line, longer text is cut",
+		ttsLocalInstall: "Install local speech synthesis",
+		ttsLocalReady: "Local speech synthesis is ready; try Listen",
+		ttsFallback: "The chosen voice isn't available, so the system voice was used: ",
 		ttsOffHint: "She stays silent and only shows bubbles",
-		ttsEdgeHint: "Connects straight to Edge's online natural voices: no key or gateway, best quality. It is an unofficial endpoint that may change; falls back to the system voice on failure. The text to read is sent to Microsoft's speech service",
+		ttsEdgeHint: "Connects straight to Edge's online natural voices: no key or gateway. It is an unofficial endpoint, and Microsoft has changed its checks so it may be refused (403); it falls back to the system voice on failure. The text to read is sent to Microsoft's speech service. For stable, good quality use Local, offline",
 		edgeVoice: "Edge voice",
 		edgeVoiceAuto: "Automatic (by language of the text)",
 		ttsSystemHint: "Uses this computer's voices. On Windows she prefers Edge's online natural voices when installed (e.g. Xiaoxiao Online (Natural))",
@@ -210,7 +221,7 @@ interface Settings {
 	observeModel: string;
 	proactive: boolean;
 	proactiveMinutes: number;
-	ttsMode: "off" | "system" | "api" | "edge";
+	ttsMode: "off" | "system" | "api" | "edge" | "local";
 	ttsVoice: string;
 	wake: boolean;
 	wakeWord: string;
@@ -224,7 +235,12 @@ interface TtsState {
 	edgeVoice: string;
 	edgeRate: number;
 	edgeVoices: { id: string; label: string; lang: string }[];
+	/** The local speech runtimes are installed and active on the server. */
+	localReady?: boolean;
 }
+
+/** The two runtimes local speech output is made of: the sherpa-onnx addon (shared with local recognition) and the voice model. */
+const LOCAL_TTS_RUNTIMES = ["sherpa-onnx", "melo-tts"];
 interface Trait {
 	id: string;
 	text: string;
@@ -244,6 +260,8 @@ function VoiceSection({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
 	const [gateways, setGateways] = useState<{ id: string; name: string; format: string; enabled?: boolean }[]>([]);
 	const [api, setApi] = useState({ gatewayId: "", model: "", voice: "", speed: 1 });
 	const [edge, setEdge] = useState<{ voice: string; rate: number; voices: TtsState["edgeVoices"] }>({ voice: "", rate: 1, voices: [] });
+	const [localReady, setLocalReady] = useState(false);
+	const reloadLocalReady = useCallback(() => void pluginCall<TtsState>("voice", "tts.state").then((x) => x && setLocalReady(Boolean(x.localReady))), []);
 	useEffect(() => {
 		void listVoices().then(setVoices);
 		const client = useStore.getState().client;
@@ -252,6 +270,7 @@ function VoiceSection({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
 			if (!x) return;
 			setApi({ gatewayId: x.gatewayId, model: x.model, voice: x.voice, speed: x.speed });
 			setEdge({ voice: x.edgeVoice ?? "", rate: x.edgeRate ?? 1, voices: x.edgeVoices ?? [] });
+			setLocalReady(Boolean(x.localReady));
 		});
 	}, []);
 	// Chinese and English voices only, natural (Edge online) ones first
@@ -268,11 +287,12 @@ function VoiceSection({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
 					<Input type="number" min={1} max={50} value={s.proactiveMinutes} onChange={(e) => void set({ proactiveMinutes: Number(e.target.value) })} className="w-24" />
 				</Row>
 			)}
-			<Row label={t("tts")} hint={t(s.ttsMode === "api" ? "ttsApiHint" : s.ttsMode === "system" ? "ttsSystemHint" : s.ttsMode === "edge" ? "ttsEdgeHint" : "ttsOffHint")}>
+			<Row label={t("tts")} hint={t(s.ttsMode === "api" ? "ttsApiHint" : s.ttsMode === "system" ? "ttsSystemHint" : s.ttsMode === "edge" ? "ttsEdgeHint" : s.ttsMode === "local" ? "ttsLocalHint" : "ttsOffHint")}>
 				<Segmented
 					value={s.ttsMode}
 					options={[
 						{ value: "off", label: t("ttsOff") },
+						{ value: "local", label: t("ttsLocal") },
 						{ value: "edge", label: t("ttsEdge") },
 						{ value: "system", label: t("ttsSystem") },
 						{ value: "api", label: t("ttsApi") },
@@ -280,6 +300,11 @@ function VoiceSection({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
 					onChange={(ttsMode) => void set({ ttsMode })}
 				/>
 			</Row>
+			{s.ttsMode === "local" && (
+				<div className="px-4 py-2">
+					<LocalEngine ready={localReady} onChange={reloadLocalReady} runtimes={LOCAL_TTS_RUNTIMES} labels={{ install: t("ttsLocalInstall"), ready: t("ttsLocalReady") }} />
+				</div>
+			)}
 			{s.ttsMode === "edge" && (
 				<>
 					<Row label={t("edgeVoice")}>
@@ -347,7 +372,7 @@ function VoiceSection({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
 			)}
 			{s.ttsMode !== "off" && (
 				<div className="px-4 py-2">
-					<Button variant="ghost" onClick={() => void speak(t("ttsTestLine"), { mode: s.ttsMode, voice: s.ttsVoice, client: useStore.getState().client ?? null })}>
+					<Button variant="ghost" onClick={() => void speak(t("ttsTestLine"), { mode: s.ttsMode, voice: s.ttsVoice, client: useStore.getState().client ?? null, onFallback: (reason) => toast(`${t("ttsFallback")}${reason}`, "warning") })}>
 						{t("ttsTest")}
 					</Button>
 				</div>

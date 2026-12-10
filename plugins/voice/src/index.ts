@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { EDGE_VOICES, edgeSynthesize, synthesize, transcribe } from "@bambao/gateway";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
+import { localTtsPaths, synthesizeLocal } from "./localTts.ts";
 import type { GatewayConfig, VoiceSettings, VoiceState } from "@bambao/protocol";
 
 /** Longest recording accepted: about two minutes of compressed speech, well under the WebSocket frame cap. */
@@ -167,7 +168,9 @@ export default definePlugin({
 
 		ctx.rpc("transcribe", async (p): Promise<{ text: string }> => {
 			const s = await read();
-			if (s.engine === "local") {
+			// `engine: "local"` lets a client whose own recogniser is unusable (a browser without a speech service) use the local one
+			// without changing the saved setting; it still needs the local engine installed.
+			if (s.engine === "local" || (p.engine === "local" && localPaths())) {
 				const audio = decodeAudio(p.audio);
 				checkMime(p.mimeType);
 				const text = await transcribeLocal(audio, s.language, localPaths());
@@ -199,7 +202,12 @@ export default definePlugin({
 		const readTts = async (): Promise<TtsSettings> => ({ ...EMPTY_TTS, ...(await ttsStore.read()) });
 		const ttsState = async () => {
 			const s = await readTts();
-			return { ...s, configured: Boolean(s.gatewayId && s.model && s.voice && ctx.gateways().some((g) => g.id === s.gatewayId && g.enabled !== false)), edgeVoices: EDGE_VOICES };
+			return {
+				...s,
+				configured: Boolean(s.gatewayId && s.model && s.voice && ctx.gateways().some((g) => g.id === s.gatewayId && g.enabled !== false)),
+				edgeVoices: EDGE_VOICES,
+				localReady: localTtsPaths() !== undefined,
+			};
 		};
 		ctx.rpc("tts.state", ttsState);
 		// Only the fields that are sent change, so picking an Edge voice leaves the gateway setup alone (and the other way round).
@@ -227,6 +235,10 @@ export default definePlugin({
 			const s = await readTts();
 			const text = String(p.text ?? "").replace(/\s+/g, " ").trim().slice(0, 1500);
 			if (!text) throw new Error("没有要朗读的文字");
+			if (p.engine === "local") {
+				const out = await synthesizeLocal(text, s.speed, localTtsPaths());
+				return { audio: Buffer.from(out.audio).toString("base64"), mimeType: out.mimeType };
+			}
 			if (p.engine === "edge") {
 				const out = await edgeSynthesize(text, { voice: s.edgeVoice, rate: s.edgeRate, signal: AbortSignal.timeout(20_000) });
 				return { audio: Buffer.from(out.audio).toString("base64"), mimeType: out.mimeType };

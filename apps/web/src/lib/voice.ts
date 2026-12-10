@@ -113,7 +113,13 @@ interface Capture {
  * every couple of seconds and handed to `onText(text, false)`, and a final pass on stop yields `onText(text, true)`.
  * `messages` supplies the localized error strings.
  */
-export function useVoiceInput(onText: (text: string, final: boolean) => void, messages: { denied: string; failed: string; empty: string; tooLong: string; browserFailed?: string }) {
+/**
+ * Set once this page's own recogniser proved unusable (no such API, or it cannot reach a speech service: Chrome-family browsers
+ * on a network that blocks Google's, and so on). From then on the recording goes to the server's local engine instead, when installed.
+ */
+let browserRecogniserBroken = false;
+
+export function useVoiceInput(onText: (text: string, final: boolean) => void, messages: { denied: string; failed: string; empty: string; tooLong: string; browserFailed?: string; switchedLocal?: string }) {
 	const [phase, setPhase] = useState<VoicePhase>("idle");
 	const [seconds, setSeconds] = useState(0);
 	const [state, setState] = useState<VoiceState | null>(null);
@@ -166,9 +172,12 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 		};
 	}, [refresh, release]);
 
+	/** The recording is transcribed by the server's local engine although the saved setting says browser (see `browserRecogniserBroken`). */
+	const viaLocal = useRef(false);
+
 	const send = useCallback(async (samples: Float32Array, rate: number): Promise<string> => {
 		const wav = encodeWav(resample(samples, rate, WAV_RATE), WAV_RATE);
-		const res = await pluginCall<{ text: string }>("voice", "transcribe", { audio: await toBase64(wav), mimeType: "audio/wav" });
+		const res = await pluginCall<{ text: string }>("voice", "transcribe", { audio: await toBase64(wav), mimeType: "audio/wav", ...(viaLocal.current ? { engine: "local" } : {}) });
 		return res?.text ?? "";
 	}, []);
 
@@ -215,7 +224,9 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 	const start = useCallback(async () => {
 		if (phase !== "idle" || starting.current || capture.current || recog.current) return;
 
-		if (state?.engine === "browser") {
+		// The browser's recogniser is the saved choice, but it is known (or seen now) not to work here, and the local engine is installed.
+		viaLocal.current = state?.engine === "browser" && Boolean(state.localReady) && (browserRecogniserBroken || !speechCtor());
+		if (state?.engine === "browser" && !viaLocal.current) {
 			const Rec = speechCtor();
 			if (!Rec) return toast(messages.browserFailed ?? messages.failed, "error");
 			cancelled.current = false;
@@ -236,6 +247,10 @@ export function useVoiceInput(onText: (text: string, final: boolean) => void, me
 				if (e.error === "no-speech" || e.error === "aborted") return;
 				failed = true;
 				// network / service-not-allowed: this webview's recogniser has no speech service to talk to.
+				if (e.error !== "not-allowed" && state.localReady) {
+					browserRecogniserBroken = true;
+					return toast(messages.switchedLocal ?? messages.browserFailed ?? messages.failed, "warning");
+				}
 				toast(e.error === "not-allowed" ? messages.denied : (messages.browserFailed ?? messages.failed), "error");
 			};
 			r.onend = () => {

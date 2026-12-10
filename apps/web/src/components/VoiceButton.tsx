@@ -15,7 +15,8 @@ const M = defineMessages({
 		unsupported: "当前环境不支持录音",
 		denied: "无法使用麦克风，请在系统或浏览器设置中允许访问",
 		failed: "语音识别失败，请检查 设置 → 语音 中的网关和模型",
-		browserFailed: "浏览器自带的语音识别用不了，请到 设置 → 语音 改用「网关」引擎",
+		browserFailed: "浏览器自带的语音识别用不了，请到 设置 → 语音 改用「本地离线」或「网关」引擎",
+		switchedLocal: "浏览器自带的语音识别用不了，已改用本地离线识别，请再点一次麦克风",
 		empty: "没有录到声音",
 		tooLong: "已达到单次录音上限，正在识别",
 	},
@@ -28,7 +29,8 @@ const M = defineMessages({
 		unsupported: "Recording isn't supported here",
 		denied: "Can't use the microphone. Allow access in your system or browser settings",
 		failed: "Transcription failed. Check the gateway and model in Settings → Voice",
-		browserFailed: "The built-in browser recogniser isn't available. Switch to the Gateway engine in Settings → Voice",
+		browserFailed: "The built-in browser recogniser isn't available. Switch to the Local or Gateway engine in Settings → Voice",
+		switchedLocal: "The browser's own recogniser isn't available, so local recognition is used now. Click the microphone again",
 		empty: "No sound was recorded",
 		tooLong: "Reached the recording limit, transcribing",
 	},
@@ -40,7 +42,7 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "
 export function VoiceButton({ onText }: { onText: (text: string, final: boolean) => void }) {
 	const t = useT(M);
 	const enabled = useStore((s) => pluginActive(s.plugins, "voice"));
-	const messages = { denied: t("denied"), failed: t("failed"), empty: t("empty"), tooLong: t("tooLong"), browserFailed: t("browserFailed") };
+	const messages = { denied: t("denied"), failed: t("failed"), empty: t("empty"), tooLong: t("tooLong"), browserFailed: t("browserFailed"), switchedLocal: t("switchedLocal") };
 	const { phase, seconds, state, start, stop, cancel, refresh } = useVoiceInput(onText, messages);
 	const blocked = voiceUnsupportedReason();
 	if (!enabled) return null;

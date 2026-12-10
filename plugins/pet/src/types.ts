@@ -40,8 +40,8 @@ export interface PetSettings {
 	proactive: boolean;
 	/** At least this many minutes between two unprompted suggestions. */
 	proactiveMinutes: number;
-	/** Read her lines aloud: the webview's own voices (Edge's natural voices on Windows) or a gateway's speech API (voice plugin). */
-	ttsMode: "off" | "system" | "api" | "edge";
+	/** Read her lines aloud: the webview's own voices, Edge's online voices, a gateway's speech API, or the local offline model (voice plugin). */
+	ttsMode: "off" | "system" | "api" | "edge" | "local";
 	/** Name of the webview voice; empty picks a natural one in the language of the line. */
 	ttsVoice: string;
 	/** 语音唤醒: listen for her name through the microphone (opt-in). */

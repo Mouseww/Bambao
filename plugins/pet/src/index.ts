@@ -462,7 +462,7 @@ export default definePlugin({
 				if (k === "jarvisAutonomy") {
 					if ((AUTONOMY as readonly string[]).includes(String(v))) next.jarvisAutonomy = v as PetSettings["jarvisAutonomy"];
 				} else if (k === "askAccess") next.askAccess = v === "edits" ? "edits" : "readonly";
-				else if (k === "ttsMode") next.ttsMode = v === "system" || v === "api" || v === "edge" ? v : "off";
+				else if (k === "ttsMode") next.ttsMode = v === "system" || v === "api" || v === "edge" || v === "local" ? v : "off";
 				else if (k === "petName") next.petName = cleanName(v);
 				else if (typeof d === "boolean") (next as unknown as Record<string, unknown>)[k] = Boolean(v);
 				else if (typeof d === "number") (next as unknown as Record<string, unknown>)[k] = Math.max(1, Math.min(50, num(v, d)));

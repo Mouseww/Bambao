@@ -669,6 +669,29 @@
           "check": "model.int8.onnx"
         }
       }
+    },
+    {
+      "id": "melo-tts",
+      "name": "本地语音合成模型",
+      "version": "zh_en",
+      "desktopOnly": true,
+      "description": "MeloTTS 中英文（VITS），离线朗读，中文和英文混读自然，约 160 MB。与「本地语音识别引擎」（sherpa-onnx）配合使用。",
+      "env": {
+        "MELO_TTS_MODEL_DIR": "{dir}"
+      },
+      "targets": {
+        "*": {
+          "urls": [
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2",
+            "https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2"
+          ],
+          "sha256": "e58351ed7149f290a54534538badd4077cdbe6fddc964b24d0bee870415d1514",
+          "sizeMb": 159,
+          "format": "tar.bz2",
+          "strip": 1,
+          "check": "model.onnx"
+        }
+      }
     }
   ]
 }
