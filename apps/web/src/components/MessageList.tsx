@@ -28,8 +28,6 @@ import { SubagentCard } from "./SubagentCard.tsx";
 
 /** Turns rendered when a conversation opens, and how many more each step adds. Earlier ones load as the user scrolls up. */
 const INITIAL_TURNS = 8;
-/** Browsers without scroll anchoring (Safari) skip `content-visibility`, whose size estimates they cannot absorb. */
-const ANCHORING = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("overflow-anchor", "auto");
 const MORE_TURNS = 10;
 
 /** The element that actually scrolls the conversation (not just the parent: a wrapper sits in between). */
@@ -1019,15 +1017,14 @@ interface UserTurnProps {
 	editing: boolean;
 	streaming: boolean;
 	fresh: boolean;
-	far: boolean;
 	onEditAt: (index: number | null) => void;
 }
 
 /** One user prompt with its actions. Memoized: a streamed frame leaves every earlier prompt untouched. */
-const UserTurn = memo(function UserTurn({ message, index, editing, streaming, fresh, far, onEditAt }: UserTurnProps) {
+const UserTurn = memo(function UserTurn({ message, index, editing, streaming, fresh, onEditAt }: UserTurnProps) {
 	const { text, files: attachedFiles, skill } = userParts(message);
 	return (
-		<div className={clsx("group/msg", fresh && "bubble-in", far && "msg-far")}>
+		<div className={clsx("group/msg", fresh && "bubble-in")}>
 			<div className="flex justify-end">
 				{editing ? <UserEditor index={index} initial={text} files={attachedFiles} skillRaw={skill?.raw} onClose={() => onEditAt(null)} /> : <UserBubble text={text} images={userImages(message)} files={attachedFiles} skill={skill?.name} />}
 			</div>
@@ -1045,7 +1042,6 @@ interface AssistantTurnProps {
 	results: Map<string, ToolResultMessage>;
 	streaming: boolean;
 	fresh: boolean;
-	far: boolean;
 	sessionId: string;
 }
 
@@ -1055,7 +1051,7 @@ interface AssistantTurnProps {
  * change) and the runs and results of its own tool calls. `lastIndex` only matters to the turn that is still live.
  */
 function sameTurn(a: AssistantTurnProps, b: AssistantTurnProps): boolean {
-	if (a.live !== b.live || a.awaitingNext !== b.awaitingNext || a.streaming !== b.streaming || a.fresh !== b.fresh || a.far !== b.far || a.sessionId !== b.sessionId) return false;
+	if (a.live !== b.live || a.awaitingNext !== b.awaitingNext || a.streaming !== b.streaming || a.fresh !== b.fresh || a.sessionId !== b.sessionId) return false;
 	if (b.live && a.lastIndex !== b.lastIndex) return false;
 	if (a.group.length !== b.group.length) return false;
 	for (let i = 0; i < b.group.length; i++) {
@@ -1085,10 +1081,10 @@ function TurnChanges({ group }: { group: TurnGroup }) {
 }
 
 /** A whole assistant turn (all its model rounds) with stats and actions once it is done. */
-const AssistantTurn = memo(function AssistantTurn({ group, live, awaitingNext, lastIndex, tools, results, streaming, fresh, far, sessionId }: AssistantTurnProps) {
+const AssistantTurn = memo(function AssistantTurn({ group, live, awaitingNext, lastIndex, tools, results, streaming, fresh, sessionId }: AssistantTurnProps) {
 	const lastInGroup = group[group.length - 1]?.index ?? 0;
 	return (
-		<div className={clsx("group/msg flex gap-3", fresh && "animate-rise", far && "msg-far")}>
+		<div className={clsx("group/msg flex gap-3", fresh && "animate-rise")}>
 			{/* On a phone the column padding is tight; the reply has no bubble, so it gets a little extra air on the left. */}
 			<div className="min-w-0 flex-1 max-md:pl-1.5">
 				<TurnBody group={group} live={live} awaitingNext={awaitingNext} lastIndex={lastIndex} tools={tools} results={results} />
@@ -1157,9 +1153,9 @@ export function MessageList({
 	}
 	const waitingOnReply = Boolean(pending) || (streaming && messages[lastIndex]?.role === "user");
 	const more = start > 0 || offset > 0;
-	// Far from the end the browser may skip rendering a message until it scrolls near (the last ones stay live for streaming).
-	// Only where the browser keeps the reading position when skipped messages take their real height (scroll anchoring); elsewhere the estimate would make the page jump.
-	const far = (i: number) => ANCHORING && i < lastIndex - 12;
+	// No `content-visibility` skipping of far-away messages: a skipped message only had a 140px estimate, and when it took its real
+	// height on a slight scroll (or the "far" boundary moved with each new message) the view jumped to earlier messages.
+	// Only a bounded number of turns is mounted anyway (INITIAL_TURNS, then MORE_TURNS per step), so stability wins over the saving.
 
 	// Earlier turns appear above what the user is reading: keep that in place. Adding "the height they brought" is not enough,
 	// because messages the browser skipped only have estimated heights that settle later. Instead the first message in view is
@@ -1323,7 +1319,7 @@ export function MessageList({
 				if (m.role === "user") {
 					const goal = parseGoalDirective(rawUserText(m));
 					if (goal) return <GoalMarker key={i + offset} turn={goal.turn} maxTurns={goal.maxTurns} objective={goal.objective} fresh={tracker.fresh.has(i + offset)} />;
-					return <UserTurn key={i + offset} message={m} index={i} editing={editingAt === i && !streaming} streaming={streaming} fresh={tracker.fresh.has(i + offset)} far={far(i)} onEditAt={setEditingAt} />;
+					return <UserTurn key={i + offset} message={m} index={i} editing={editingAt === i && !streaming} streaming={streaming} fresh={tracker.fresh.has(i + offset)} onEditAt={setEditingAt} />;
 				}
 				if (m.role === "assistant") {
 					// Each tool round is its own assistant message; render a whole turn as one block.
@@ -1356,7 +1352,6 @@ export function MessageList({
 							results={results}
 							streaming={streaming}
 							fresh={tracker.fresh.has(i + offset)}
-							far={far(i)}
 							sessionId={sessionId}
 						/>
 					);
