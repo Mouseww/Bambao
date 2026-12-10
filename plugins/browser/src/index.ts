@@ -111,6 +111,15 @@ export default definePlugin({
 			if (str(p.url)) await browser.navigate(t, str(p.url));
 			return { id: t.id };
 		});
+		// For other plugins that drive one known site step by step (not for the model: that goes through browser_eval).
+		rpc("script", async (p) => {
+			const tab = tabOf(p);
+			const expression = str(p.expression, 200_000);
+			if (!expression) throw new UserFacingError("empty script");
+			const r = await tab.send<{ result: { value?: unknown }; exceptionDetails?: { text?: string; exception?: { description?: string } } }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true }, 60_000);
+			if (r.exceptionDetails) throw new Error(str(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "script failed", 1000));
+			return { value: r.result.value ?? null, url: tab.url };
+		});
 		rpc("tab.close", (p) => browser.closeTab(tabOf(p).id));
 		rpc("tab.activate", (p) => browser.activate(tabOf(p).id));
 		rpc("session.focus", (p) => ({ focused: str(p.sessionId) ? browser.focusSession(str(p.sessionId)) : false }));

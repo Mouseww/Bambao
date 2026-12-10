@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fillPrompt, readOutcome } from "../src/publish/fanqie.ts";
+import { type BrowserCall, draftScript, fillChapter, fillScript, loginStatus, startLogin } from "../src/publish/fanqie.ts";
 import { addRecord, lastSent, listRecords } from "../src/publish/records.ts";
 import { WechatClient, chapterHtml, explainWechat } from "../src/publish/wechat.ts";
 
@@ -68,21 +68,62 @@ describe("wechat", () => {
 	});
 });
 
+function fakeBrowser(values: unknown[], urls: string[] = []) {
+	const calls: { method: string; params: Record<string, unknown> }[] = [];
+	const b: BrowserCall = async (method, params) => {
+		calls.push({ method, params });
+		if (method === "tab.new") return { id: "t1" };
+		if (method === "script") return { value: values.length > 1 ? values.shift() : values[0], url: urls[0] };
+		return {};
+	};
+	return { b, calls };
+}
+
 describe("fanqie", () => {
-	it("tells the agent to stop before publishing and not to log in", () => {
-		const p = fillPrompt({ book: "星海", title: "断轨", number: 3, body: "正文一段" });
-		expect(p).toContain("《星海》");
-		expect(p).toContain("章节序号填 3");
-		expect(p).toContain("绝对不要点「发布」");
-		expect(p).toContain("不要尝试登录");
-		expect(p).toContain("正文一段");
+	it("the fill script carries the chapter safely and uses the known selectors", () => {
+		const sc = fillScript({ number: 3, title: '断"轨', body: "他说：\n`走`${x}" });
+		expect(sc).toContain("span.left-input > input");
+		expect(sc).toContain("div.syl-editor > div.ProseMirror");
+		expect(sc).toContain(JSON.stringify('断"轨'));
+		expect(sc).toContain(JSON.stringify("他说：\n`走`${x}"));
+		expect(sc).not.toMatch(/发布/);
+		expect(draftScript()).toContain("存草稿");
 	});
-	it("counts only an explicit fill as success", () => {
-		expect(readOutcome("已填好：第3章，3000 字").ok).toBe(true);
-		expect(readOutcome("需要登录，请先扫码")).toMatchObject({ ok: false, reason: "login" });
-		expect(readOutcome("找不到作品《星海》")).toMatchObject({ ok: false, reason: "book" });
-		expect(readOutcome("我已经发布了")).toMatchObject({ ok: false, reason: "other" });
-		expect(readOutcome("")).toMatchObject({ ok: false });
+	it("starts login on the QR tab and returns the picture", async () => {
+		const f = fakeBrowser(["data:image/png;base64,AAA"]);
+		expect(await startLogin(f.b)).toEqual({ tab: "t1", qr: "data:image/png;base64,AAA" });
+		expect(f.calls[0]).toMatchObject({ method: "tab.new", params: { url: "https://fanqienovel.com/main/writer/login" } });
+	});
+	it("closes the tab and says so when no QR code comes", async () => {
+		const f = fakeBrowser([null]);
+		await expect(startLogin(f.b)).rejects.toThrow("二维码");
+		expect(f.calls.some((c) => c.method === "tab.close")).toBe(true);
+	});
+	it("is logged in once the page has left the login address, and closes the login tab", async () => {
+		const no = fakeBrowser(["https://fanqienovel.com/main/writer/login?x=1"]);
+		expect(await loginStatus(no.b, "t1")).toEqual({ loggedIn: false });
+		expect(no.calls.some((c) => c.method === "tab.close")).toBe(false);
+		const yes = fakeBrowser(["https://fanqienovel.com/main/writer/"]);
+		expect(await loginStatus(yes.b, "t1")).toEqual({ loggedIn: true });
+		expect(yes.calls.some((c) => c.method === "tab.close")).toBe(true);
+	});
+	const chapter = { url: "https://fanqienovel.com/main/writer/1/publish/", number: 3, title: "断轨", body: "一二三四五六七八九十" };
+	it("fill leaves the page open for the user; draft saves and closes", async () => {
+		const fill = { ok: true, words: 10, number: "3", title: "断轨" };
+		const a = fakeBrowser([fill]);
+		expect(await fillChapter(a.b, { ...chapter, draft: false })).toMatchObject({ ok: true });
+		expect(a.calls.some((c) => c.method === "tab.close")).toBe(false);
+		const d = fakeBrowser([fill, true]);
+		expect(await fillChapter(d.b, { ...chapter, draft: true })).toMatchObject({ ok: true, draftSaved: true });
+		expect(d.calls.at(-1)!.method).toBe("tab.close");
+	});
+	it("reports login and layout problems and closes the tab, also when the body did not all go in", async () => {
+		const login = fakeBrowser([{ ok: false, reason: "login", note: "x" }]);
+		expect(await fillChapter(login.b, { ...chapter, draft: false })).toMatchObject({ ok: false, reason: "login" });
+		expect(login.calls.at(-1)!.method).toBe("tab.close");
+		const short = fakeBrowser([{ ok: true, words: 3 }]);
+		expect(await fillChapter(short.b, { ...chapter, draft: false })).toMatchObject({ ok: false, reason: "layout", note: expect.stringContaining("3/10") });
+		expect(short.calls.at(-1)!.method).toBe("tab.close");
 	});
 });
 

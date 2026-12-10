@@ -19,6 +19,14 @@ const P = defineMessages({
 		wechat: "存为公众号草稿",
 		wechatNote: "只建草稿，不会群发；到公众号后台检查后自己发送",
 		fanqie: "填进番茄后台",
+		fanqieDraft: "存为番茄草稿",
+		login: "扫码登录番茄",
+		loginHint: "用番茄作家助手 App 扫码。登录状态留在内置浏览器里，不保存账号密码",
+		loginWaiting: "等待扫码…",
+		loginDone: "已登录",
+		loginFail: "等了两分钟没有登录，请重试",
+		url: "新建章节页面地址",
+		urlHint: "在番茄作家后台打开该书的「新建章节」页，复制地址栏，例如 https://fanqienovel.com/main/writer/…/publish/",
 		fanqieNote: "用内置浏览器打开作家后台，填好章节后停下，由你点发布。需要先在浏览器里登录",
 		resend: "这一章已发过，再发一次？",
 		records: "发布记录",
@@ -50,6 +58,14 @@ const P = defineMessages({
 		wechat: "Save as WeChat draft",
 		wechatNote: "Creates a draft only and never sends it out; review and send it in the account backend",
 		fanqie: "Fill into Fanqie",
+		fanqieDraft: "Save as Fanqie draft",
+		login: "Sign in to Fanqie by QR",
+		loginHint: "Scan with the Fanqie writer app. The login stays in the built-in browser; no password is stored",
+		loginWaiting: "Waiting for the scan…",
+		loginDone: "Signed in",
+		loginFail: "Not signed in after two minutes; try again",
+		url: "New-chapter page address",
+		urlHint: "Open the book's New chapter page in the Fanqie writer backend and copy the address, e.g. https://fanqienovel.com/main/writer/…/publish/",
 		fanqieNote: "Opens the writer backend in the built-in browser, fills the chapter and stops; you press publish. Sign in there first",
 		resend: "This chapter was sent before. Send again?",
 		records: "History",
@@ -86,7 +102,7 @@ interface Rec {
 }
 interface Settings {
 	wechat?: { appId: string; appSecretMasked: string; author: string };
-	fanqie: { book: string };
+	fanqie: { url: string };
 }
 const small = "px-2.5 py-0.5 text-xs";
 
@@ -102,7 +118,8 @@ export function PublishPane({ workspace, work, jobs }: PaneProps) {
 	const [appId, setAppId] = useState("");
 	const [secret, setSecret] = useState("");
 	const [author, setAuthor] = useState("");
-	const [book, setBook] = useState("");
+	const [url, setUrl] = useState("");
+	const [qr, setQr] = useState<{ tab: string; src: string } | undefined>();
 	const busy = jobs.some((j) => j.work === w && j.kind.startsWith("publish.") && (j.status === "running" || j.status === "queued"));
 
 	const reload = useCallback(() => {
@@ -124,22 +141,50 @@ export function PublishPane({ workspace, work, jobs }: PaneProps) {
 			setSettings(s);
 			setAppId(s.wechat?.appId ?? "");
 			setAuthor(s.wechat?.author ?? "");
-			setBook(s.fanqie.book);
+			setUrl(s.fanqie.url);
 		});
 	}, [workspace, w]);
 
-	const send = async (kind: "publish.wechat" | "publish.fanqie") => {
+	const send = async (kind: "publish.wechat" | "publish.fanqie", draft = false) => {
 		const n = Number(chapter);
 		if (!n) return toast(t("noChapters"));
-		let r = await studio<{ job?: StudioJob; already?: Rec }>(workspace, "publish.run", { work: w, kind, chapter: n, cover, digest });
+		let r = await studio<{ job?: StudioJob; already?: Rec }>(workspace, "publish.run", { work: w, kind, chapter: n, cover, digest, draft });
 		if (r?.already) {
 			if (!(await confirmDialog(t("resend")))) return;
-			r = await studio<{ job?: StudioJob }>(workspace, "publish.run", { work: w, kind, chapter: n, cover, digest, again: true });
+			r = await studio<{ job?: StudioJob }>(workspace, "publish.run", { work: w, kind, chapter: n, cover, digest, draft, again: true });
 		}
 		if (r?.job) toast(t("started", { t: r.job.title }));
 	};
+	useEffect(() => {
+		if (!qr) return;
+		let dead = false;
+		const end = Date.now() + 120_000;
+		const tick = async () => {
+			if (dead) return;
+			const r = await studio<{ loggedIn: boolean }>(workspace, "publish.fanqie.loginStatus", { tab: qr.tab });
+			if (dead) return;
+			if (r?.loggedIn) {
+				setQr(undefined);
+				return toast(t("loginDone"));
+			}
+			if (!r || Date.now() > end) {
+				setQr(undefined);
+				return toast(t("loginFail"), "error");
+			}
+			setTimeout(() => void tick(), 2000);
+		};
+		const id = setTimeout(() => void tick(), 2000);
+		return () => {
+			dead = true;
+			clearTimeout(id);
+		};
+	}, [qr, workspace, t]);
+	const login = async () => {
+		const r = await studio<{ tab: string; qr: string }>(workspace, "publish.fanqie.login", {});
+		if (r) setQr({ tab: r.tab, src: r.qr });
+	};
 	const saveSettings = async () => {
-		const s = await studio<Settings>(workspace, "publish.settings.save", { wechat: { appId, appSecret: secret, author }, fanqie: { book } });
+		const s = await studio<Settings>(workspace, "publish.settings.save", { wechat: { appId, appSecret: secret, author }, fanqie: { url } });
 		if (s) {
 			setSettings(s);
 			setSecret("");
@@ -169,9 +214,19 @@ export function PublishPane({ workspace, work, jobs }: PaneProps) {
 			<SidePanel title={t("fanqieSet")}>
 				<div className="space-y-3">
 					<p className="text-xs text-ink-500">{t("fanqieWarn")}</p>
-					<Field label={t("book")}>
-						<Input value={book} onChange={(e) => setBook(e.target.value)} />
+					<Field label={t("url")} hint={t("urlHint")}>
+						<Input value={url} onChange={(e) => setUrl(e.target.value)} />
 					</Field>
+					<Button variant="outline" className={small} onClick={() => void login()}>
+						{t("login")}
+					</Button>
+					<p className="text-xs text-ink-500">{t("loginHint")}</p>
+					{qr && (
+						<div className="space-y-1.5">
+							<img src={qr.src} alt="" className="size-40 rounded-lg bg-white p-1" />
+							<p className="text-xs text-ink-500">{t("loginWaiting")}</p>
+						</div>
+					)}
 					<Button variant="outline" className={small} onClick={() => void saveSettings()}>
 						{t("save")}
 					</Button>
@@ -208,9 +263,14 @@ export function PublishPane({ workspace, work, jobs }: PaneProps) {
 							<p className="text-xs text-ink-500">{t("wechatNote")}</p>
 						</div>
 						<div className="space-y-1.5">
-							<Button variant="outline" disabled={busy || !chapter} onClick={() => void send("publish.fanqie")}>
-								{t("fanqie")}
-							</Button>
+							<div className="flex flex-wrap gap-2">
+								<Button variant="outline" disabled={busy || !chapter} onClick={() => void send("publish.fanqie")}>
+									{t("fanqie")}
+								</Button>
+								<Button variant="outline" disabled={busy || !chapter} onClick={() => void send("publish.fanqie", true)}>
+									{t("fanqieDraft")}
+								</Button>
+							</div>
 							<p className="text-xs text-ink-500">{t("fanqieNote")}</p>
 						</div>
 					</div>

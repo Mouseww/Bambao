@@ -7,7 +7,7 @@ import { splitChapter } from "../novel/format.ts";
 import { readChapter } from "../novel/model.ts";
 import { type Rpc, type StudioRuntime, str, workOf, workspaceContaining } from "../runtime.ts";
 import { getWork, touchWork, workDir } from "../works.ts";
-import { FANQIE_WRITER_URL, fillPrompt, readOutcome } from "./fanqie.ts";
+import { fillChapter, loginStatus, startLogin } from "./fanqie.ts";
 import { type PublishRecord, addRecord, lastSent, listRecords } from "./records.ts";
 import { WechatClient, type WechatConfig, chapterHtml } from "./wechat.ts";
 
@@ -15,7 +15,7 @@ export const PUBLISH_KINDS = ["publish.wechat", "publish.fanqie"] as const;
 
 interface Secrets {
 	wechat?: WechatConfig;
-	fanqie?: { book?: string };
+	fanqie?: { url?: string };
 }
 
 const opt = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -29,7 +29,7 @@ export function setupPublish(rt: StudioRuntime, rpc: Rpc, deps: { dataDir: strin
 		await chmod(file, 0o600).catch(() => undefined);
 	};
 	const mask = (s: string) => (s.length <= 6 ? "••••" : `${s.slice(0, 2)}••••${s.slice(-2)}`);
-	const view = (s: Secrets) => ({ wechat: s.wechat ? { appId: s.wechat.appId, appSecretMasked: mask(s.wechat.appSecret), author: s.wechat.author ?? "" } : undefined, fanqie: { book: s.fanqie?.book ?? "" } });
+	const view = (s: Secrets) => ({ wechat: s.wechat ? { appId: s.wechat.appId, appSecretMasked: mask(s.wechat.appSecret), author: s.wechat.author ?? "" } : undefined, fanqie: { url: s.fanqie?.url ?? "" } });
 
 	rpc("publish.settings", async () => view(await read()));
 	rpc("publish.settings.save", async (p) => {
@@ -42,11 +42,25 @@ export function setupPublish(rt: StudioRuntime, rpc: Rpc, deps: { dataDir: strin
 				appSecret: opt(w.appSecret) ?? s.wechat?.appSecret ?? "", author: opt(w.author) };
 			if (s.wechat && !s.wechat.appSecret) throw new Error("请填写 AppSecret");
 		}
-		const f = p.fanqie as { book?: unknown } | undefined;
-		if (f) s.fanqie = { book: opt(f.book) };
+		const f = p.fanqie as { url?: unknown } | undefined;
+		if (f) {
+			const url = opt(f.url);
+			if (url && !/^https:\/\/fanqienovel\.com\//.test(url)) throw new Error("地址要以 https://fanqienovel.com/ 开头");
+			s.fanqie = { url };
+		}
 		await write(s);
 		return view(s);
 	});
+	const browser = async (method: string, params: Record<string, unknown>) => {
+		try {
+			return await ctx.callPlugin("browser", method, params);
+		} catch (err) {
+			const m = err instanceof Error ? err.message : String(err);
+			throw new Error(/pluginMethodNotFound|not found|未找到/i.test(m) ? "浏览器插件没有启用，请在「设置 › Bambao 插件」里打开 browser" : m);
+		}
+	};
+	rpc("publish.fanqie.login", () => startLogin(browser));
+	rpc("publish.fanqie.loginStatus", (p) => loginStatus(browser, str(p.tab, "tab")));
 	rpc("publish.records", async (p) => {
 		const w = await workOf(ctx, p);
 		return { records: await listRecords(w.dir) };
@@ -59,7 +73,7 @@ export function setupPublish(rt: StudioRuntime, rpc: Rpc, deps: { dataDir: strin
 		if (!Number.isInteger(chapter) || chapter < 1) throw new Error("请选一章");
 		const sent = lastSent(await listRecords(w.dir), kind === "publish.wechat" ? "wechat-mp" : "fanqie", chapter);
 		if (sent && p.again !== true) return { already: sent };
-		const job = jobs.enqueue({ workspace: w.workspace, work: w.work.name, kind, category: "publish", title: kind === "publish.wechat" ? `公众号草稿：第 ${chapter} 章` : `番茄填稿：第 ${chapter} 章`, input: { chapter, cover: opt(p.cover), digest: opt(p.digest) } });
+		const job = jobs.enqueue({ workspace: w.workspace, work: w.work.name, kind, category: "publish", title: kind === "publish.wechat" ? `公众号草稿：第 ${chapter} 章` : `番茄填稿：第 ${chapter} 章`, input: { chapter, cover: opt(p.cover), digest: opt(p.digest), draft: p.draft === true } });
 		return { job };
 	});
 
@@ -100,16 +114,26 @@ export function setupPublish(rt: StudioRuntime, rpc: Rpc, deps: { dataDir: strin
 	});
 
 	jobs.register("publish.fanqie", async (job, run) => {
-		const i = job.input as { chapter: number };
+		const i = job.input as { chapter: number; draft?: boolean };
 		const dir = workDir(job.workspace, job.work);
-		const book = (await read()).fanqie?.book || (await getWork(job.workspace, job.work)).title;
+		const url = (await read()).fanqie?.url;
+		if (!url) throw new Error("还没有填番茄的「新建章节」页面地址，请到发布页设置");
 		const ch = await loadChapter(dir, i.chapter);
+		const m = /第\s*(\d+)\s*章\s*(.*)$/.exec(ch.title);
 		run.progress(0, 1, "填写章节");
-		const res = await ctx.runAgent({ cwd: job.workspace, name: `番茄填稿：${ch.title}`, access: "readonly", allowTools: ["browser_*"], prompt: fillPrompt({ book, title: ch.title.replace(/^第\d+章\s*/, "") || ch.title, number: i.chapter, body: ch.body }), signal: run.signal, timeoutMs: 10 * 60_000 });
-		const out = res.status === "success" ? readOutcome(res.text) : ({ ok: false, reason: "other", note: res.error ?? "运行没有完成" } as const);
-		await addRecord(dir, { platform: "fanqie", chapter: i.chapter, title: ch.title, mode: "fill", result: out.ok ? "ok" : "failed", detail: out.note });
-		if (!out.ok) throw new Error(out.reason === "login" ? "番茄后台需要登录：请在浏览器里扫码登录后再试" : out.note);
-		return { note: out.note, sessionId: res.sessionId };
+		let detail: string;
+		try {
+			const r = await fillChapter(browser, { url, number: i.chapter, title: (m?.[2] ?? "").trim() || ch.title, body: ch.body, draft: i.draft === true });
+			run.signal.throwIfAborted();
+			if (!r.ok) throw new Error(r.reason === "login" ? "番茄后台需要登录：请先在发布页扫码登录" : `${r.note ?? "填写失败"}（页面可能改版了）`);
+			if (i.draft && !r.draftSaved) throw new Error("内容已填好，但没有找到「存草稿」按钮，请在浏览器里手动保存");
+			detail = i.draft ? `已存草稿，${r.words} 字` : `已填好，${r.words} 字，等你检查后点发布`;
+		} catch (err) {
+			await addRecord(dir, { platform: "fanqie", chapter: i.chapter, title: ch.title, mode: i.draft ? "draft" : "fill", result: "failed", detail: err instanceof Error ? err.message : String(err) });
+			throw err;
+		}
+		await addRecord(dir, { platform: "fanqie", chapter: i.chapter, title: ch.title, mode: i.draft ? "draft" : "fill", result: "ok", detail });
+		return { note: detail };
 	});
 
 	// ---------- tools ----------
@@ -120,11 +144,11 @@ export function setupPublish(rt: StudioRuntime, rpc: Rpc, deps: { dataDir: strin
 		const work = await getWork(workspace, str(name, "work"));
 		return { workspace, work, dir: workDir(workspace, work.name) };
 	};
-	const runTool = async (kind: (typeof PUBLISH_KINDS)[number], cwd: string, p: { work: string; chapter: number; cover?: string; again?: boolean }, signal: AbortSignal | undefined) => {
+	const runTool = async (kind: (typeof PUBLISH_KINDS)[number], cwd: string, p: { work: string; chapter: number; cover?: string; again?: boolean; draft?: boolean }, signal: AbortSignal | undefined) => {
 		const w = await resolveWork(cwd, p.work);
 		const sent = lastSent(await listRecords(w.dir), kind === "publish.wechat" ? "wechat-mp" : "fanqie", p.chapter);
 		if (sent && !p.again) return reply(`第 ${p.chapter} 章已经在 ${new Date(sent.at).toLocaleString()} 发过（${sent.detail ?? ""}）。要再发一次请带上 again: true。`);
-		const job = jobs.enqueue({ workspace: w.workspace, work: w.work.name, kind, category: "publish", title: kind === "publish.wechat" ? `公众号草稿：第 ${p.chapter} 章` : `番茄填稿：第 ${p.chapter} 章`, input: { chapter: p.chapter, cover: p.cover } });
+		const job = jobs.enqueue({ workspace: w.workspace, work: w.work.name, kind, category: "publish", title: kind === "publish.wechat" ? `公众号草稿：第 ${p.chapter} 章` : `番茄填稿：第 ${p.chapter} 章`, input: { chapter: p.chapter, cover: p.cover, draft: p.draft === true } });
 		try {
 			const done = await jobs.wait(job.id, signal);
 			if (done.status !== "done") throw new Error(done.error ?? done.status);
@@ -148,8 +172,8 @@ export function setupPublish(rt: StudioRuntime, rpc: Rpc, deps: { dataDir: strin
 	ctx.tools.register({
 		name: "publish_fanqie_fill",
 		label: "番茄填稿",
-		description: `Open the Fanqie writer backend (${FANQIE_WRITER_URL}) in the built-in browser and fill a chapter into a new-chapter form, then stop. It never presses publish; the user does. The user must be signed in already.`,
-		parameters: Type.Object({ work: Type.String(), chapter: Type.Number(), again: Type.Optional(Type.Boolean()) }),
+		description: "Fill a chapter into the Fanqie writer backend's new-chapter page in the built-in browser; with draft=true also press save-draft. It never presses publish; the user does. The page address is saved in the studio's Publish page and the user must have signed in there (QR code).",
+		parameters: Type.Object({ work: Type.String(), chapter: Type.Number(), draft: Type.Optional(Type.Boolean()), again: Type.Optional(Type.Boolean()) }),
 		execute: (_id, p, signal, _u, tctx) => runTool("publish.fanqie", tctx.cwd, p, signal),
 	});
 }
