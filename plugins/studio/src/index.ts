@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { definePlugin } from "@bambao/plugin-sdk";
 import { JobQueue, type StudioJob } from "./jobs.ts";
+import { setupComic } from "./comic/module.ts";
 import { setupNovel } from "./novel/module.ts";
 import { type StudioRuntime, str, workspaceOf } from "./runtime.ts";
 import { createWork, deleteWork, getWork, listWorks, renameWork, updateWork } from "./works.ts";
@@ -64,6 +65,7 @@ export default definePlugin({
 
 		// Handlers must be registered before the queue loads, so jobs left over from a restart can start at once.
 		setupNovel(rt, rpc);
+		setupComic(rt, rpc);
 		await jobs.load();
 		ctx.onDispose(() => jobs.dispose());
 	},

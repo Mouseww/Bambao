@@ -166,6 +166,10 @@ export default definePlugin({
 				throw err;
 			}
 		});
+		ctx.rpc("capabilities", async (p) => {
+			const { provider, model, ref } = await service.pick("image", text(p.model));
+			return { ref, protocol: provider.protocol, edit: model.caps.edit ?? (provider.protocol === "openai-images" || provider.protocol === "gemini") };
+		});
 		ctx.rpc("job.get", async (p) => ({ job: await service.pollJob(String(p.id)) }));
 		ctx.rpc("job.list", async () => ({ jobs: await service.listJobs() }));
 		ctx.rpc("job.cancel", async (p) => ({ job: await service.cancelJob(String(p.id)) }));

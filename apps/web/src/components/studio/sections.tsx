@@ -1,5 +1,7 @@
 import type { ComponentType } from "react";
 import type { Section, StudioJob, WorkMeta } from "./api.ts";
+import { ComicPane, ComicSubList } from "./ComicPane.tsx";
+import { NovelPane, NovelSubList } from "./NovelPane.tsx";
 
 export interface PaneProps {
 	workspace: string;
@@ -24,4 +26,7 @@ export interface SectionModule {
 }
 
 /** Filled in by each milestone: novel, comic, video, publish. A section without an entry shows "coming soon". */
-export const SECTION_MODULES: Partial<Record<Exclude<Section, "tasks">, SectionModule>> = {};
+export const SECTION_MODULES: Partial<Record<Exclude<Section, "tasks">, SectionModule>> = {
+	novel: { Pane: NovelPane, SubList: NovelSubList },
+	comic: { Pane: ComicPane, SubList: ComicSubList },
+};
