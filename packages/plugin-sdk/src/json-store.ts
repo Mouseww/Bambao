@@ -32,8 +32,18 @@ export function createJsonStore<T>(path: string, fallback: () => T): JsonStore<T
 		try {
 			return JSON.parse(await readFile(path, "utf8")) as T;
 		} catch (err) {
-			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-			return fallback();
+			if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback();
+			// A crash or power loss mid-write can leave a file of zero bytes or truncated text. Keep it aside
+			// for inspection and start from the fallback, rather than failing the plugin on every start.
+			if (err instanceof SyntaxError) {
+				try {
+					await rename(path, `${path}.corrupt-${Date.now()}`);
+				} catch {
+					// could not move it; the next write replaces it anyway
+				}
+				return fallback();
+			}
+			throw err;
 		}
 	};
 

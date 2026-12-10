@@ -190,7 +190,10 @@ export default definePlugin({
 		});
 
 		ctx.extension((pi) => {
-			syncGatewayRoutes(pi as unknown as { registerProvider: (name: string, config: Record<string, unknown>) => void });
+			// Outside PI (Claude Code, Codex, ...) the gateway relay hook above already redacts requests and
+			// restores responses, so the PI-only routing and message rewrite are skipped there.
+			const outsidePi = (pi as unknown as { bambaoExternal?: boolean }).bambaoExternal === true;
+			if (!outsidePi) syncGatewayRoutes(pi as unknown as { registerProvider: (name: string, config: Record<string, unknown>) => void });
 
 			// Outbound: replace secrets with placeholders, and neutralise region-bearing headers.
 			pi.on("before_provider_request", (event) => {
@@ -214,11 +217,13 @@ export default definePlugin({
 			// Inbound: the model only ever saw aliases, so what it writes back carries aliases too. Put the real
 			// values back before the message is shown and saved. Not gated on `redaction`: an alias the store
 			// issued earlier may still be quoted after the switch is turned off, and unknown tokens stay untouched.
-			pi.on("message_end", (event) => {
-				const message = event.message as Parameters<typeof restoreAssistantMessage>[0];
-				const restored = restoreAssistantMessage(message, store);
-				return restored === message ? undefined : { message: restored as typeof event.message };
-			});
+			if (!outsidePi) {
+				pi.on("message_end", (event) => {
+					const message = event.message as Parameters<typeof restoreAssistantMessage>[0];
+					const restored = restoreAssistantMessage(message, store);
+					return restored === message ? undefined : { message: restored as typeof event.message };
+				});
+			}
 
 			// Tool arguments the model wrote (a command, a path, a password) must run with the real values.
 			pi.on("tool_call", (event) => {

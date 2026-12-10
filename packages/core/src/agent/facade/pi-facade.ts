@@ -150,6 +150,8 @@ export async function captureExtension(factories: ExtensionFactory[], opts: Capt
 	};
 
 	const impl = {
+		/** Lets a plugin tell this facade from real PI, so it can skip what only PI supports instead of warning. */
+		bambaoExternal: true,
 		registerTool: addTool,
 		on(event: string, handler: Handler) {
 			if (typeof handler !== "function") return noop;

@@ -437,3 +437,14 @@ describe("real plugins through the external view", () => {
 		expect(miss).not.toContain("Long-term memories about the user");
 	});
 });
+
+describe("outside-PI marker", () => {
+	it("lets a plugin detect the facade and skip PI-only calls without warnings", async () => {
+		const cap = await capture([
+			(pi) => {
+				if (pi.bambaoExternal !== true) pi.on("message_end", () => {});
+			},
+		]);
+		expect(cap.warnings).toEqual([]);
+	});
+});
