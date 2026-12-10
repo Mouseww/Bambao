@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { LoaderCircle, Mic, Square } from "lucide-react";
+import { type MutableRefObject, useEffect } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { openSettings, pluginActive, toast, useStore } from "../lib/store.ts";
 import { useVoiceInput, voiceUnsupportedReason } from "../lib/voice.ts";
@@ -39,12 +40,20 @@ const M = defineMessages({
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 /** Composer mic button; renders nothing unless the voice plugin is running. */
-export function VoiceButton({ onText }: { onText: (text: string, final: boolean) => void }) {
+export function VoiceButton({ onText, cancelRef }: { onText: (text: string, final: boolean) => void; /** Filled with a function that ends the take in progress, so sending the message can drop a dictation still running. */ cancelRef?: MutableRefObject<(() => void) | null> }) {
 	const t = useT(M);
 	const enabled = useStore((s) => pluginActive(s.plugins, "voice"));
 	const messages = { denied: t("denied"), failed: t("failed"), empty: t("empty"), tooLong: t("tooLong"), browserFailed: t("browserFailed"), switchedLocal: t("switchedLocal") };
 	const { phase, seconds, state, start, stop, cancel, refresh } = useVoiceInput(onText, messages);
 	const blocked = voiceUnsupportedReason();
+	const busy = phase !== "idle";
+	useEffect(() => {
+		if (!cancelRef || !busy) return;
+		cancelRef.current = cancel;
+		return () => {
+			if (cancelRef.current === cancel) cancelRef.current = null;
+		};
+	}, [cancelRef, busy, cancel]);
 	if (!enabled) return null;
 
 	const recording = phase === "recording";

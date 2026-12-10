@@ -745,6 +745,9 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		activeInput()?.focus();
 	};
 
+	/** Ends the dictation in progress (set by the mic button while it records or transcribes). */
+	const cancelVoice = useRef<(() => void) | null>(null);
+
 	/** Sends the draft; resolves false when nothing went out, so the expanded sheet only closes on a real send. */
 	const submit = async (): Promise<boolean> => {
 		const value = text.trim();
@@ -753,6 +756,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		const question = session && !session.preview && !images.length && !docs.length ? parseAskCommand(value) : undefined;
 		if (question !== undefined && session) {
 			rememberInput(value);
+			cancelVoice.current?.();
 			setText("");
 			openAskTab();
 			if (question && !(await sendAsk(question, session.id))) setText(value);
@@ -771,6 +775,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		const attachedDocs = docs;
 		rememberInput(value);
 		history.current = { at: -1, draft: "" };
+		// A dictation still running would write its last words back into the box that was just sent: end it first.
+		cancelVoice.current?.();
 		setText("");
 		setImages([]);
 		setDocs([]);
@@ -1048,7 +1054,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 						<button type="button" onClick={() => setExpanded(true)} className="tap-press grid size-8 place-items-center rounded-lg text-ink-500 transition hover:bg-ink-800 hover:text-ink-100 max-md:size-10" title={t("expand")} aria-label={t("expand")}>
 							<Maximize2 className="size-4" />
 						</button>
-						<VoiceButton onText={insertDictation} />
+						<VoiceButton onText={insertDictation} cancelRef={cancelVoice} />
 						{streaming && (
 							<button
 							type="button"
@@ -1144,7 +1150,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 							</div>
 						) : undefined
 					}
-					tools={<VoiceButton onText={insertDictation} />}
+					tools={<VoiceButton onText={insertDictation} cancelRef={cancelVoice} />}
 					toolbar={
 						<>
 							<ModelPicker />

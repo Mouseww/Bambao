@@ -89,7 +89,8 @@ export function LocalEngine({ ready, onChange, runtimes = LOCAL_RUNTIMES, labels
 	const allItems = useRuntimes((s) => s.items);
 	const jobs = useRuntimes((s) => s.jobs);
 	const [busy, setBusy] = useState(false);
-	if (!available) return <p className="text-xs text-ink-400">{t("localDesktopOnly")}</p>;
+	// Outside the desktop app nothing can be installed here, but the server may already have the runtimes (started from source with them set).
+	if (!available) return ready ? <p className="text-xs text-emerald-400">{labels?.ready ?? t("localReady")}</p> : <p className="text-xs text-ink-400">{t("localDesktopOnly")}</p>;
 	const installed = (id: string) => Boolean(allItems.find((i) => i.id === id)?.installed);
 	const missing = runtimes.filter((id) => !installed(id));
 	const install = async () => {

@@ -115,7 +115,7 @@ export function useWake(opts: Options) {
 				busy = true;
 				try {
 					const wav = encodeWav(resample(samples, rate, WAV_RATE), WAV_RATE);
-					const res = (await client.rpc("plugin.call", { plugin: "voice", method: "transcribe", params: { audio: await toBase64(wav), mimeType: "audio/wav" } })) as { text?: string };
+					const res = (await client.rpc("plugin.call", { plugin: "voice", method: "transcribe", params: { audio: await toBase64(wav), mimeType: "audio/wav", engine: "local" } })) as { text?: string };
 					fails = 0;
 					if (dead) return;
 					const text = (res.text ?? "").trim();
