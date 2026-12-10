@@ -54,13 +54,15 @@ const M = defineMessages({
 		thinking: "思考过程",
 		stepsDone: "已完成 {n} 个步骤",
 		toolsRan: "已运行 {n} 个命令",
-		sumSearch: "已搜索 {n} 次",
-		sumRead: "已读取 {n} 个文件",
-		sumEdit: "已修改 {n} 个文件",
-		sumRun: "已运行 {n} 个命令",
-		sumFetch: "已访问 {n} 个网页",
-		sumOther: "其他 {n} 项",
-		sumRest: "等 {n} 项",
+		sumDone: "已",
+		sumSearch: "搜索 {n} 次",
+		sumRead: "读取 {n} 个文件",
+		sumEdit: "修改 {n} 个文件",
+		sumRun: "运行 {n} 个命令",
+		sumFetch: "访问 {n} 个网页",
+		sumOther: "调用其他工具 {n} 次",
+		sumOtherAlone: "调用工具 {n} 次",
+		sumRest: "另有 {n} 项操作",
 		sumTotal: "共 {n} 步",
 		turnChanged: "已更改 {n} 个文件",
 		toolsRunning: "正在运行 {n} 个命令",
@@ -125,12 +127,14 @@ const M = defineMessages({
 		thinking: "Thoughts",
 		stepsDone: "{n} steps completed",
 		toolsRan: "Ran {n} commands",
+		sumDone: "",
 		sumSearch: "Searched {n}×",
 		sumRead: "Read {n} file(s)",
 		sumEdit: "Edited {n} file(s)",
 		sumRun: "Ran {n} command(s)",
 		sumFetch: "Fetched {n} page(s)",
 		sumOther: "{n} other",
+		sumOtherAlone: "{n} tool call(s)",
 		sumRest: "and {n} more",
 		sumTotal: "{n} steps",
 		turnChanged: "Changed {n} files",
@@ -643,7 +647,10 @@ function ToolGroup({ rows, calls, tools, results, live = false, followed = false
 	const doneLine = (() => {
 		const sum = summarizeTools(calls.map((c) => c.name || tools[c.id]?.toolName || ""));
 		const KEY = { search: "sumSearch", read: "sumRead", edit: "sumEdit", run: "sumRun", fetch: "sumFetch", other: "sumOther" } as const;
-		const text = sum.parts.map((p) => t(KEY[p.kind], { n: p.n })).join(", ");
+		// "已" opens the line once ("已修改 2 个文件, 读取 5 个文件, 执行 3 个命令"); repeating it on every item reads heavy.
+		// "Other" only makes sense next to named kinds; on its own it is just "called N tools".
+		const alone = sum.parts.length === 1 && sum.rest === 0;
+		const text = t("sumDone") + sum.parts.map((p) => t(p.kind === "other" && alone ? "sumOtherAlone" : KEY[p.kind], { n: p.n })).join(", ");
 		return sum.rest > 0 ? `${text}, ${t("sumRest", { n: sum.rest })}` : text;
 	})();
 	// Only when the line cannot say how long the run was by itself.
