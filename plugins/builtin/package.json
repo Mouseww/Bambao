@@ -22,6 +22,7 @@
     "@bambao/plugin-git": "workspace:*",
     "@bambao/plugin-groups": "workspace:*",
     "@bambao/plugin-mcp": "workspace:*",
+    "@bambao/plugin-media": "workspace:*",
     "@bambao/plugin-memory": "workspace:*",
     "@bambao/plugin-modes": "workspace:*",
     "@bambao/plugin-packages": "workspace:*",

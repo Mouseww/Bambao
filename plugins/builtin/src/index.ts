@@ -10,6 +10,7 @@ import git from "@bambao/plugin-git";
 import groups from "@bambao/plugin-groups";
 import logs from "@bambao/plugin-logs";
 import mcp from "@bambao/plugin-mcp";
+import media from "@bambao/plugin-media";
 import memory from "@bambao/plugin-memory";
 import pet from "@bambao/plugin-pet";
 import packages from "@bambao/plugin-packages";
@@ -64,7 +65,8 @@ export const builtinPlugins: BambaoPlugin[] = [
 	terminal,
 	folder,
 	workbench,
-	// AI creation studio: novels, comics, video, publishing
+	// AI creation studio: novels, comics, video, publishing (studio calls media to draw and film)
+	media,
 	studio,
 	// Rewrites the final system prompt: keep it after everything above.
 	modes,

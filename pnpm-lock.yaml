@@ -319,6 +319,9 @@ importers:
       '@bambao/plugin-mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@bambao/plugin-media':
+        specifier: workspace:*
+        version: link:../media
       '@bambao/plugin-memory':
         specifier: workspace:*
         version: link:../memory
@@ -472,6 +475,18 @@ importers:
       '@earendil-works/pi-mcp':
         specifier: ^1.7.0
         version: 1.7.0
+
+  plugins/media:
+    dependencies:
+      '@bambao/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@bambao/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      typebox:
+        specifier: 1.3.27
+        version: 1.3.27
 
   plugins/memory:
     dependencies:

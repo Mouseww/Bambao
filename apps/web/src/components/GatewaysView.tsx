@@ -8,8 +8,9 @@ import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { loadCenter } from "../lib/center.ts";
-import { call, openSettings, refreshModels, toast } from "../lib/store.ts";
+import { call, openSettings, pluginActive, refreshModels, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
+import { MediaGateways } from "./MediaGateways.tsx";
 import { CenterGuideCard } from "./AccountView.tsx";
 import { SubscriptionLogins } from "./SubscriptionLogins.tsx";
 
@@ -237,6 +238,7 @@ export function GatewaysView() {
 	const [picking, setPicking] = useState(false);
 	const [piOpen, setPiOpen] = useState(false);
 	const [subsOpen, setSubsOpen] = useState(false);
+	const plugins = useStore((s) => s.plugins);
 	/** Shows one side panel (or none); they replace each other. */
 	const show = (panel: "pi" | "subs" | "pick" | null) => {
 		setEditing(null);
@@ -313,6 +315,7 @@ export function GatewaysView() {
 							))}
 						</div>
 					)}
+					{pluginActive(plugins, "media") && <MediaGateways />}
 				</div>
 				{subsOpen && <SubscriptionLogins onClose={() => setSubsOpen(false)} />}
 				{piOpen && (
