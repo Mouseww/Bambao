@@ -20,7 +20,7 @@ export interface PiChatModelConfig {
 	contextWindow: number;
 	maxTokens: number;
 	/** Passed through to PI. Adaptive-thinking Claude models need this or the API returns 400. */
-	compat?: { forceAdaptiveThinking?: boolean };
+	compat?: { forceAdaptiveThinking?: boolean; requiresReasoningContentOnAssistantMessages?: boolean };
 	/** `off: null` tells PI to omit `thinking` instead of sending `type: disabled`. */
 	thinkingLevelMap?: { off?: string | null; xhigh?: string | null; max?: string | null };
 }
@@ -116,6 +116,13 @@ function toModel(m: GatewayModel, format: GatewayFormat): PiChatModelConfig {
 		model.compat = { forceAdaptiveThinking: true };
 		// Claude 5.5 rejects `thinking.type=disabled`; omitting the field is the off mode.
 		model.thinkingLevelMap = { off: null };
+	}
+	// DeepSeek's thinking mode answers 400 unless every earlier assistant turn carries `reasoning_content`. PI only
+	// turns that on for deepseek.com, so a gateway that fronts a DeepSeek model (Bambao Center, relays) has to ask.
+	// The V and R generations think by default, so they count as reasoning models even when the gateway did not say so.
+	if (format === "openai-completions" && /deepseek/i.test(m.id) && (model.reasoning || /deepseek-(?:v\d|r\d|reasoner)/i.test(m.id))) {
+		model.reasoning = true;
+		model.compat = { ...model.compat, requiresReasoningContentOnAssistantMessages: true };
 	}
 	// PI only offers xhigh/max when the model maps them explicitly, so they are opt-in per model.
 	if (model.reasoning && (m.xhigh || m.max)) {

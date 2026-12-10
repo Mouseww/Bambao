@@ -47,6 +47,16 @@ describe("escapePiValue", () => {
 	});
 });
 
+describe("DeepSeek behind a gateway", () => {
+	it("replays reasoning_content for DeepSeek V/R models on chat completions", () => {
+		const cfg = toProviderConfig(gw({ models: [{ id: "deepseek-v4.1-flash-1017" }, { id: "deepseek-chat" }, { id: "x/deepseek-x", reasoning: true }, { id: "gpt-4o" }] }));
+		expect(cfg.models[0]).toMatchObject({ reasoning: true, compat: { requiresReasoningContentOnAssistantMessages: true } });
+		expect(cfg.models[1]?.compat).toBeUndefined();
+		expect(cfg.models[2]?.compat).toMatchObject({ requiresReasoningContentOnAssistantMessages: true });
+		expect(cfg.models[3]?.compat).toBeUndefined();
+	});
+});
+
 describe("toProviderConfig", () => {
 	it("maps native auth and fills model defaults", () => {
 		const cfg = toProviderConfig(gw());
