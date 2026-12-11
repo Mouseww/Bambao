@@ -6,7 +6,7 @@
 // took tens of seconds on Windows and held the app start up) and a link is left at the old path, so absolute paths stored
 // inside the data (git worktrees point back into it) and an older version both keep working. The stored names are then
 // rewritten and a marker file says it is done. The step is idempotent, so a start that was cut short runs it again.
-import { mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -100,12 +100,24 @@ export async function migrateLegacyData(options: MigrationOptions): Promise<Migr
 
 	let moved = false;
 	let workDir = dataDir;
-	if (legacyDir && (await exists(legacyDir)) && !(await exists(dataDir))) {
+	// The new directory can exist without being the user's data: something that writes under `~/.bambao` by a fixed path
+	// (the office kit, the PI shell) creates it while the server still runs from the old directory because an earlier move
+	// was refused. Taking such a shell for migrated data started the app with an empty config, all settings seemingly gone.
+	const shell = legacyDir ? await placeholderDir(dataDir, legacyDir) : false;
+	if (legacyDir && (await exists(legacyDir)) && (shell || !(await exists(dataDir)))) {
 		// Version 0.39.0 copied instead of moving; a start cut short by the timeout left its half-filled staging folder behind.
 		void rm(`${dataDir}.migrating`, { recursive: true, force: true }).catch(() => undefined);
+		const aside = `${dataDir}.before-migration-${Date.now()}`;
 		try {
 			await mkdir(dirname(dataDir), { recursive: true });
-			await rename(legacyDir, dataDir);
+			if (shell) await rename(dataDir, aside);
+			try {
+				await rename(legacyDir, dataDir);
+			} catch (err) {
+				if (shell) await rename(aside, dataDir).catch(() => undefined);
+				throw err;
+			}
+			if (shell) await mergeInto(aside, dataDir, log);
 			moved = true;
 			await linkOldPath(legacyDir, dataDir);
 			log(`Moved ${legacyDir} to ${dataDir}; the old path now points there.`);
@@ -125,6 +137,27 @@ export async function migrateLegacyData(options: MigrationOptions): Promise<Migr
 	const rewritten = await rewriteStoredNames(workDir);
 	await writeFile(marker, JSON.stringify({ version: MIGRATION_VERSION, at: new Date().toISOString(), from: moved ? legacyDir : undefined, rewritten }, null, 2));
 	return { dataDir, copied: moved, rewritten, skipped: false };
+}
+
+/**
+ * True when `dataDir` exists but holds no data of its own (no config.json) while `legacyDir` is a real directory that does:
+ * the old data still has to move in. A link at the old path means the move already happened.
+ */
+async function placeholderDir(dataDir: string, legacyDir: string): Promise<boolean> {
+	if (!(await exists(dataDir)) || (await exists(join(dataDir, "config.json")))) return false;
+	const old = await lstat(legacyDir).catch(() => null);
+	if (!old || old.isSymbolicLink() || !old.isDirectory()) return false;
+	return exists(join(legacyDir, "config.json"));
+}
+
+/** Moves what the placeholder held into the migrated directory, keeping the migrated copy where both have an entry. */
+async function mergeInto(from: string, to: string, log: (message: string) => void): Promise<void> {
+	for (const name of await readdir(from)) {
+		if (await exists(join(to, name))) continue;
+		await rename(join(from, name), join(to, name)).catch((err) => log(`Could not move ${name} into ${to}: ${err instanceof Error ? err.message : String(err)}`));
+	}
+	// Left in place (and logged) when something could not be moved, so nothing is deleted that was not carried over.
+	await rmdir(from).catch(() => log(`Kept ${from}: it still holds entries that were already present in ${to}.`));
 }
 
 async function rewriteStoredNames(dir: string): Promise<string[]> {

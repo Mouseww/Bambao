@@ -8,7 +8,7 @@ import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { loadCenter } from "../lib/center.ts";
-import { call, openSettings, pluginActive, refreshModels, toast, useStore } from "../lib/store.ts";
+import { call, openSettings, pluginActive, refreshGateways, refreshModels, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
 import { MediaGateways } from "./MediaGateways.tsx";
 import { CenterGuideCard } from "./AccountView.tsx";
@@ -233,7 +233,11 @@ function fromPreset(p: GatewayPreset): GatewayConfig {
 
 export function GatewaysView() {
 	const t = useT(M);
-	const [list, setList] = useState<GatewayConfig[]>([]);
+	// The store's list, not a copy fetched once on mount: that copy stayed empty when the page opened before the client was
+	// connected (right after an update restarts the app) and never refreshed, so every gateway looked gone. The store
+	// reloads it on every connect and on `gateways.changed`.
+	const list = useStore((s) => s.gateways);
+	const client = useStore((s) => s.client);
 	const [editing, setEditing] = useState<{ gateway: GatewayConfig; isNew: boolean; preset?: GatewayPreset } | null>(null);
 	const [picking, setPicking] = useState(false);
 	const [piOpen, setPiOpen] = useState(false);
@@ -247,12 +251,12 @@ export function GatewaysView() {
 		setPicking(panel === "pick");
 	};
 
-	const load = async () => {
-		const gateways = await call((c) => c.rpc("gateway.list", {}));
-		if (gateways) setList(gateways);
-	};
+	const load = refreshGateways;
+	// Again once the client (re)connects, so a page opened while the connection was down fills in by itself.
 	useEffect(() => {
-		void load();
+		if (client) void refreshGateways();
+	}, [client]);
+	useEffect(() => {
 		void loadCenter({ once: true });
 	}, []);
 

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -78,6 +78,31 @@ describe("migrateLegacyData", () => {
 		expect(JSON.parse(await readFile(join(dataDir, "config.json"), "utf8")).mine).toBe(true);
 		expect(existsSync(join(dataDir, "sessions"))).toBe(false);
 		expect(existsSync(join(legacy, "sessions"))).toBe(true);
+	});
+
+	it("still moves the old data in when the new directory is only a shell something else created (no config.json)", async () => {
+		const legacy = await seedLegacy();
+		const dataDir = join(home, ".bambao");
+		// The office kit writes under ~/.bambao by a fixed path while the server still runs from ~/.prometheus.
+		await mkdir(join(dataDir, "office-kit"), { recursive: true });
+		await writeFile(join(dataDir, "office-kit", "package.json"), "{}");
+		const report = await migrateLegacyData({ dataDir, legacyDir: legacy });
+		expect(report).toMatchObject({ dataDir, copied: true, skipped: false });
+		expect(JSON.parse(await readFile(join(dataDir, "config.json"), "utf8")).gateways[0].id).toBe("g");
+		expect(existsSync(join(dataDir, "sessions", "s1.jsonl"))).toBe(true);
+		// What the shell held is carried over, and nothing is left beside it.
+		expect(await readFile(join(dataDir, "office-kit", "package.json"), "utf8")).toBe("{}");
+		expect((await readdir(home)).filter((n) => n.includes("before-migration"))).toEqual([]);
+	});
+
+	it("leaves a shell alone when the old path is already a link to it (moved before)", async () => {
+		const dataDir = join(home, ".bambao");
+		await mkdir(dataDir, { recursive: true });
+		const legacy = join(home, ".prometheus");
+		await symlink(dataDir, legacy, "junction");
+		const report = await migrateLegacyData({ dataDir, legacyDir: legacy });
+		expect(report.copied).toBe(false);
+		expect(existsSync(join(dataDir, MIGRATION_MARKER))).toBe(true);
 	});
 
 	it("rewrites a directory the user chose without moving anything", async () => {
