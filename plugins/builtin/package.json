@@ -35,6 +35,7 @@
     "@bambao/plugin-suggestions": "workspace:*",
     "@bambao/plugin-terminal": "workspace:*",
     "@bambao/plugin-todos": "workspace:*",
+    "@bambao/plugin-choice": "workspace:*",
     "@bambao/plugin-logs": "workspace:*",
     "@bambao/plugin-veil": "workspace:*",
     "@bambao/plugin-voice": "workspace:*",

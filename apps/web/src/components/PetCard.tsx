@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { AppWindow, Check, Loader2, Send, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { CHOICE_TOOL } from "@bambao/protocol";
 import { Markdown } from "./Markdown.tsx";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
@@ -21,6 +22,7 @@ const M = defineMessages({
 		working: "正在处理",
 		thinking: "在想…",
 		tool: "正在用 {tool}",
+		choosing: "在等你选择",
 		answer: "回复",
 		failed: "没办成",
 		stopped: "已停止",
@@ -44,6 +46,7 @@ const M = defineMessages({
 		working: "Working on it",
 		thinking: "Thinking…",
 		tool: "Using {tool}",
+		choosing: "Waiting for your choice",
 		answer: "Reply",
 		failed: "Could not do it",
 		stopped: "Stopped",
@@ -159,7 +162,7 @@ export function PetCard({ live, askOpen, menu, onHeight, onDecide, onAsk, onStop
 					{busy && !line && !askOpen && (
 						<div className="animate-fade flex items-center gap-1.5 self-center rounded-full border border-ink-700 bg-pop px-2.5 py-1 text-xs text-ink-300 sheen">
 							<Loader2 className="size-3 animate-spin text-ember-400" />
-							{live?.state === "working" && live.tool ? t("tool", { tool: live.tool }) : t("thinking")}
+							{live?.state === "working" && live.tool ? (live.tool === CHOICE_TOOL || live.tool.endsWith(`__${CHOICE_TOOL}`) ? t("choosing") : t("tool", { tool: live.tool })) : t("thinking")}
 						</div>
 					)}
 					{alerts.length > 0 && !menu && <AlertList alerts={alerts} onDismiss={(ids) => dismiss(ids)} onAsk={onAsk} />}

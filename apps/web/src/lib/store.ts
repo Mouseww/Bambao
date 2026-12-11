@@ -49,6 +49,7 @@ import { defineMessages, tr } from "./i18n.ts";
 import { noteToolResult } from "./runtimes.ts";
 import { noteUse } from "./star.ts";
 import { handleAskEvent } from "./ask.ts";
+import { choiceFor, submitChoice } from "./choice.ts";
 import { effectiveSpace, isHiddenPath, samePath, type Space, sessionSpace, setHiddenRoots, setPersonalRoots, spaceOf } from "./spaces.ts";
 
 const M = defineMessages({
@@ -1480,6 +1481,25 @@ export async function setWorkspaceFolders(id: string, extraPaths: string[]): Pro
 export async function sendPrompt(text: string, delivery?: "steer" | "followUp", images?: ImageContent[], files?: Attachment[]): Promise<boolean> {
 	const session = get().session;
 	if (!session || session.pending) return false;
+
+	// The agent waits on a choice panel: what the user writes in the box is the answer (see packages/protocol/src/choice.ts).
+	// Attachments cannot ride on a tool result, so they follow as the next message.
+	const choice = choiceFor(session.id);
+	if (choice) {
+		const attached = Boolean(images?.length || files?.length);
+		const reply = text.trim() || (attached ? "(see the files in my next message)" : "");
+		if (!reply) return false;
+		let ok = false;
+		try {
+			ok = await submitChoice(get().client, choice.id, { reply });
+		} catch (err) {
+			toast(errorText(err), "error");
+			return false;
+		}
+		if (ok && !attached) return true;
+		if (!ok) delivery = "followUp";
+		else return sendPrompt(text, "followUp", images, files);
+	}
 
 	// Queued/steered messages ride on a run that is already visible; only a fresh run needs the instant echo.
 	const mark = session.isStreaming ? null : { text, timestamp: Date.now(), ...(images?.length ? { images } : {}), ...(files?.length ? { files: files.map((f) => ({ name: f.name, size: f.size })) } : {}) };

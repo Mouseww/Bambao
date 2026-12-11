@@ -13,6 +13,7 @@ import { fileToImage, ImageError, imageSrc, MAX_IMAGES } from "../lib/images.ts"
 import { inputAt, rememberInput } from "../lib/inputHistory.ts";
 import { loadDraft, NEW_CHAT_DRAFT, newChatDraft, saveDraft, switchDraft } from "../lib/drafts.ts";
 import { aliasKey, type SendMode, setPrefs, usePrefs } from "../lib/prefs.ts";
+import { useChoiceFor } from "../lib/choice.ts";
 import { abortRun, openAskTab, openSettings, pluginCall, sendPrompt, setModel, setPermissionMode, setThinking, toast, useSessionPick, useSpace, useStore, materializeWorkspace } from "../lib/store.ts";
 import { sendAsk } from "../lib/ask.ts";
 import { BACK_LAYER, useBackLayer } from "../lib/back.ts";
@@ -38,6 +39,7 @@ const M = defineMessages({
 		placeholderShort: "下达任务，/ 查看命令",
 		placeholderStreaming: "回复中… 按“{mode}”发送  (Esc 中断)",
 		placeholderViewOnly: "对方只给了你查看权限，不能在这里发消息",
+		placeholderChoice: "也可以直接在这里回复，代替选择上面的选项",
 		sharedLocked: "共享会话：用的是对方的模型和设置，对方没有给你修改的权限",
 		steer: "插队",
 		followUp: "排队",
@@ -93,6 +95,7 @@ const M = defineMessages({
 		placeholderShort: "A task, or / for commands",
 		placeholderStreaming: "Replying… sends as \"{mode}\"  (Esc to stop)",
 		placeholderViewOnly: "The owner shared this chat for viewing only; you cannot send messages here.",
+		placeholderChoice: "Or reply here instead of picking an option above",
 		sharedLocked: "Shared chat: it runs on the owner's models and settings, and they did not let you change them",
 		steer: "Steer",
 		followUp: "Queue",
@@ -622,6 +625,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	const [cursor, setCursor] = useState(0);
 	const ref = useRef<HTMLTextAreaElement>(null);
 	const streaming = session?.isStreaming ?? false;
+	const choosing = useChoiceFor(session?.id) !== undefined;
 	const view = useStore((s) => s.view);
 	const [expanded, setExpanded] = useState(false);
 	const expandedRef = useRef<HTMLTextAreaElement>(null);
@@ -1044,7 +1048,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					onPaste={onPaste}
 					rows={1}
 					disabled={mirrored}
-					placeholder={viewOnly ? t("placeholderViewOnly") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : narrow ? t("placeholderShort") : t("placeholder")}
+					placeholder={viewOnly ? t("placeholderViewOnly") : choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : narrow ? t("placeholderShort") : t("placeholder")}
 					className="block max-h-64 w-full resize-none bg-transparent pt-[7.5px] pb-[12.5px] pr-1 pl-1 text-lg text-ink-100 placeholder:text-ink-500 focus:outline-none"
 				/>
 				</div>
@@ -1126,7 +1130,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					onKeyDown={onKeyDown}
 					onPaste={onPaste}
 					textareaRef={expandedRef}
-					placeholder={streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : t("placeholder")}
+					placeholder={choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : t("placeholder")}
 					attachments={
 						images.length > 0 || docs.length > 0 || reading > 0 ? (
 							<Attachments

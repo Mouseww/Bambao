@@ -23,6 +23,7 @@ import subagents from "@bambao/plugin-subagents";
 import suggestions from "@bambao/plugin-suggestions";
 import terminal from "@bambao/plugin-terminal";
 import todos from "@bambao/plugin-todos";
+import choice from "@bambao/plugin-choice";
 import veil from "@bambao/plugin-veil";
 import voice from "@bambao/plugin-voice";
 import workbench from "@bambao/plugin-workbench";
@@ -48,6 +49,7 @@ export const builtinPlugins: BambaoPlugin[] = [
 	packages,
 	// Chat behaviour
 	todos,
+	choice,
 	suggestions,
 	pet,
 	subagents,

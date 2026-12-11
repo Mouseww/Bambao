@@ -156,7 +156,7 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 			<div className={clsx("group/msg my-3 flex flex-col items-end", fresh && "animate-rise")}>
 				<div className="flex max-w-full items-center justify-end gap-1">
 					{actions}
-					<div className="max-w-[85%] rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100">
+					<div className="min-w-0 max-w-[85%] rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100 [overflow-wrap:anywhere]">
 						<Mentioned text={m.text} bots={bots} onUser />
 					</div>
 				</div>

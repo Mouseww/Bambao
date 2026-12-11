@@ -5,7 +5,7 @@ import { Collapse } from "./ui.tsx";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, FileDiff, GitBranch, LoaderCircle, Pencil, RotateCcw, Square, Target, Trash2, Volume2 } from "lucide-react";
 import { type ReactNode, cloneElement, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote } from "@bambao/protocol";
+import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote, CHOICE_TOOL, type ChoiceOutcome, parseChoiceResult } from "@bambao/protocol";
 import { FileText } from "lucide-react";
 import { DownloadButton } from "./FileDownloadButton.tsx";
 import { formatSize } from "../lib/attachments.ts";
@@ -25,6 +25,8 @@ import { ImageStrip } from "./ImageStrip.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { DelegationCard, delegationOf } from "./DelegationCard.tsx";
 import { SubagentCard } from "./SubagentCard.tsx";
+import { ChoicePanel, ChoiceRecord, choiceQuestionsOf } from "./ChoicePanel.tsx";
+import { useChoiceFor } from "../lib/choice.ts";
 
 /** Turns rendered when a conversation opens, and how many more each step adds. Earlier ones load as the user scrolls up. */
 const INITIAL_TURNS = 8;
@@ -207,11 +209,11 @@ function GoalMarker({ turn, maxTurns, objective, fresh }: { turn: number; maxTur
 	if (turn <= 1) {
 		return (
 			<div className={clsx("flex justify-end", fresh && "animate-rise")}>
-				<div className="flex max-w-[85%] flex-col items-end gap-1.5">
+				<div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
 					<div className="flex items-center gap-1.5 font-mono text-xs text-ember-300">
 						<Target className="size-3.5" /> /goal
 					</div>
-					<div className="rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100">{objective}</div>
+					<div className="max-w-full rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100 [overflow-wrap:anywhere]">{objective}</div>
 				</div>
 			</div>
 		);
@@ -253,11 +255,12 @@ function userImages(m: UserMessage): ImageContent[] {
 /** The bubble of a sent message: pictures above the words, either part optional. */
 function UserBubble({ text, images, files = [], skill }: { text: string; images: ImageContent[]; files?: { name: string; size: number; path?: string }[]; skill?: string }) {
 	return (
-		<div className="flex max-w-[85%] flex-col items-end gap-2">
+		<div className="flex min-w-0 max-w-[85%] flex-col items-end gap-2">
 			{skill && <div className="rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1 font-mono text-xs text-ember-300">/skill:{skill}</div>}
 			<ImageStrip images={images} align="end" />
 			<FileChips files={files} />
-			{text && <div className="rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100">{text}</div>}
+			{/* `anywhere`, not `break-words`: a long unbroken run (URL, path, log line) must also shrink the bubble's min width, or it pushes the bubble past the column. */}
+			{text && <div className="max-w-full rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100 [overflow-wrap:anywhere]">{text}</div>}
 		</div>
 	);
 }
@@ -301,6 +304,13 @@ function UserEditor({ index, initial, files, skillRaw = "", onClose }: { index: 
 			</div>
 		</div>
 	);
+}
+
+const isChoiceTool = (name: string) => name === CHOICE_TOOL || name.endsWith(`__${CHOICE_TOOL}`);
+
+function choiceOutcomeOf(result: ToolResultMessage): ChoiceOutcome | undefined {
+	const fromDetails = (result.details as { choice?: { outcome?: ChoiceOutcome } } | undefined)?.choice?.outcome;
+	return fromDetails?.kind ? fromDetails : parseChoiceResult(resultText(result));
 }
 
 function resultText(value: unknown): string {
@@ -731,6 +741,16 @@ function AssistantBlock({
 					out.push(<SubagentCard key={block.id || i} callId={block.id} fallback={card} />);
 					return;
 				}
+				if (isChoiceTool(block.name)) {
+					const result = results.get(block.id);
+					const outcome = result && !result.isError ? choiceOutcomeOf(result) : undefined;
+					// Still waiting: the panel under the conversation stands for it. A failed call shows as a normal tool row.
+					if (outcome || !result) {
+						flush();
+						if (outcome) out.push(<ChoiceRecord key={block.id || i} questions={choiceQuestionsOf(result?.details, block.arguments)} outcome={outcome} />);
+						return;
+					}
+				}
 				const delegation = block.name === "assistant_delegate" ? delegationOf(results.get(block.id)) : undefined;
 				if (delegation) {
 					flush();
@@ -1127,6 +1147,7 @@ export function MessageList({
 	if (tracker !== trackerState) setTracker(tracker);
 	const [editingAt, setEditingAt] = useState<number | null>(null);
 	const sessionId = useStore((s) => s.session?.id ?? "");
+	const choice = useChoiceFor(sessionId);
 	// Absolute index (in the whole conversation) of the first message shown; null until the first render picks the latest turns.
 	const [shownFrom, setShownFrom] = useState<number | null>(null);
 	const root = useRef<HTMLDivElement>(null);
@@ -1371,6 +1392,11 @@ export function MessageList({
 					<div className="flex justify-end">
 						<UserBubble text={pending.text} images={pending.images ?? []} files={pending.files ?? []} />
 					</div>
+				</div>
+			)}
+			{choice && (
+				<div className="animate-rise">
+					<ChoicePanel key={choice.id} pending={choice} />
 				</div>
 			)}
 			{waitingOnReply && (

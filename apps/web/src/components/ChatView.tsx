@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { haptic } from "../lib/haptics.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { loadEarlier, useStore } from "../lib/store.ts";
+import { useChoiceWatch } from "../lib/choice.ts";
 import { ChatWidthControls } from "./ChatWidthControls.tsx";
 import { Composer } from "./Composer.tsx";
 import { PermissionBar } from "./PermissionBar.tsx";
@@ -85,6 +86,7 @@ function ChatBody() {
 	const session = useStore((s) => s.session);
 	const booted = useStore((s) => s.booted);
 	const opening = useStore((s) => s.opening);
+	useChoiceWatch(useStore((s) => s.client));
 	const scroller = useRef<HTMLDivElement | null>(null);
 	const pinned = useRef(true);
 	const [away, setAway] = useState(false);

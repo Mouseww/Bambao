@@ -6,6 +6,7 @@ export * from "./errors.ts";
 export * from "./goal.ts";
 export * from "./flow.ts";
 export * from "./ask.ts";
+export * from "./choice.ts";
 export * from "./subscription.ts";
 import type { GoalState } from "./goal.ts";
 import type { AskState } from "./ask.ts";
