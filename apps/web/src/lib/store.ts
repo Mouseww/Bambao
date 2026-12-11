@@ -956,9 +956,16 @@ export async function refreshStats(): Promise<void> {
 }
 
 export async function refreshRuntimes(): Promise<void> {
-	// An older remote server has no agent runtimes: leave the list empty and the agent menu stays hidden.
-	const runtimes = await callNewer("runtime.list", (c) => c.rpc("runtime.list", {}));
-	set({ runtimes: runtimes ?? [] });
+	// An older remote server has no agent runtimes: leave the list empty and the agent menu stays hidden. Any other failure
+	// (offline, a timeout) keeps the list it had, instead of looking like every agent but PI disappeared.
+	const client = get().client;
+	if (!client) return;
+	try {
+		set({ runtimes: await client.rpc("runtime.list", {}) });
+	} catch (err) {
+		if (isMissingMethod(err, "runtime.list")) set({ runtimes: [] });
+		else if (get().conn === "open") toast(errorText(err), "error");
+	}
 }
 
 /** Model list of the agent picked on the new-chat page: PI's shared list, or everything the agent can use (own login plus gateways). */

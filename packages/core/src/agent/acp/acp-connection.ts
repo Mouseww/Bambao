@@ -1,7 +1,7 @@
 // Agent Client Protocol (https://agentclientprotocol.com) transport: JSON-RPC 2.0, one message per line, over the
 // stdio of the agent process. Both sides send requests: we call `initialize`, `session/*`; the agent asks us for
 // permissions (`session/request_permission`) and streams `session/update` notifications.
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, extname } from "node:path";
 import { resolveExecutable } from "@bambao/subagents";
@@ -71,17 +71,27 @@ interface Pending {
 	timer?: ReturnType<typeof setTimeout>;
 }
 
-/** Kills a process and, on Windows, everything it started (shells, MCP servers). */
+/**
+ * Kills a process and, on Windows, everything it started (shells, MCP servers). taskkill runs in the background: it takes
+ * about a second, and waiting for it synchronously froze the whole server (every chat, every socket) meanwhile.
+ */
 function killTree(child: ChildProcess): void {
-	if (process.platform === "win32" && child.pid) {
-		try {
-			execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-			return;
-		} catch {
-			/* fall through to a plain kill */
-		}
+	if (process.platform !== "win32" || !child.pid) {
+		child.kill();
+		return;
 	}
-	child.kill();
+	const fallback = () => {
+		if (child.exitCode === null && child.signalCode === null) child.kill();
+	};
+	try {
+		const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+		killer.once("error", fallback);
+		killer.once("exit", (code) => {
+			if (code !== 0) fallback();
+		});
+	} catch {
+		fallback();
+	}
 }
 
 export class AcpConnection {

@@ -411,7 +411,9 @@ export function App() {
 	}, [target]);
 
 	// A local backend that died (crash, killed, out of memory) never comes back by reconnecting: the port is gone and the token was
-	// one-time. After a few seconds without an answer, check it and start a fresh one instead of retrying forever.
+	// one-time. After a few seconds without an answer, ask the shell whether its process still runs and start a fresh one only if
+	// not. (Not an HTTP check from the page: that is a cross-origin read the server never allows, so it always said "dead" and a
+	// short drop killed a healthy server.)
 	const [recovery, setRecovery] = useState<Recovery>({ state: "idle" });
 	useEffect(() => {
 		if (!target || target.label !== "local" || conn !== "closed") {
@@ -420,11 +422,11 @@ export function App() {
 		}
 		let dead = false;
 		const timer = window.setTimeout(async () => {
-			const alive = await fetch(`${target.httpBase}/api/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false);
+			const { invoke } = await import("@tauri-apps/api/core");
+			const alive = await invoke<boolean>("local_backend_alive").catch(() => false);
 			if (dead || alive) return;
 			setRecovery({ state: "restarting" });
 			try {
-				const { invoke } = await import("@tauri-apps/api/core");
 				await invoke("stop_local_backend");
 				const next = await startLocal();
 				if (!dead) setTarget(next);

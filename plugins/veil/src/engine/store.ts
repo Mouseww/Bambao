@@ -58,6 +58,8 @@ export class MappingStore {
 	private entries = new Map<string, Entry>();
 	private byToken = new Map<string, Entry>();
 	private dirty = false;
+	/** A write is waiting to run and will take the table as it is then. */
+	private queued = false;
 	private writing: Promise<void> = Promise.resolve();
 	private readonly path: string;
 	private readonly secret: Buffer;
@@ -160,21 +162,28 @@ export class MappingStore {
 	}
 
 	private evict(): void {
-		if (this.entries.size <= this.cap) return;
-		const sorted = [...this.entries.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt);
-		for (const [key, entry] of sorted.slice(0, this.entries.size - this.cap)) {
+		// The table keeps insertion order (also through the file), which is creation order: the oldest come first. Sorting the
+		// whole table here ran on every insert once the cap was reached.
+		for (const [key, entry] of this.entries) {
+			if (this.entries.size <= this.cap) return;
 			this.entries.delete(key);
 			this.byToken.delete(entry.token);
 		}
 	}
 
-	/** Coalesces bursts of inserts into one write. */
+	/**
+	 * Coalesces bursts of inserts into one write. The table is serialized when the write runs, not per insert: one request can
+	 * add thousands of entries, and stringifying the whole table for each was quadratic (slow, and out of memory on big tables).
+	 * While a write is queued, later changes ride along with it.
+	 */
 	private scheduleWrite(): Promise<void> {
-		if (!this.dirty) return this.writing;
-		this.dirty = false;
-		const snapshot: File = { version: 1, entries: Object.fromEntries(this.entries) };
-		const body = JSON.stringify(snapshot);
+		if (!this.dirty || this.queued) return this.writing;
+		this.queued = true;
 		const run = async () => {
+			this.queued = false;
+			this.dirty = false;
+			const snapshot: File = { version: 1, entries: Object.fromEntries(this.entries) };
+			const body = JSON.stringify(snapshot);
 			await mkdir(dirname(this.path), { recursive: true });
 			const tmp = `${this.path}.tmp`;
 			await writeFile(tmp, body, { mode: 0o600 });

@@ -114,6 +114,11 @@ impl Backend {
         }
     }
 
+    /// The server this app started is still running (it has not exited and was not stopped).
+    fn alive(&self) -> bool {
+        self.child.lock().unwrap().as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+    }
+
     fn kill(&self) {
         if let Some(mut child) = self.child.lock().unwrap().take() {
             // The server's own children (MCP servers, plugin scripts, tools run with the bundled node) would outlive a plain
@@ -567,6 +572,13 @@ fn stop_local_backend(state: tauri::State<'_, Backend>) {
     state.set(Status::Idle);
 }
 
+/// Whether the local server is still running. The page asks this before it restarts the server: an HTTP check from the page
+/// is a cross-origin request to 127.0.0.1 that the webview never lets it read, so it took a healthy server for dead.
+#[tauri::command]
+fn local_backend_alive(state: tauri::State<'_, Backend>) -> bool {
+    state.alive()
+}
+
 /// Opens an http(s) link in the system's default browser; anything else is refused.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
@@ -645,6 +657,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             start_local_backend,
             stop_local_backend,
+            local_backend_alive,
             frame_theme,
             relaunch_app,
             updater_check_at,
@@ -677,6 +690,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             start_local_backend,
             stop_local_backend,
+            local_backend_alive,
             frame_theme,
             relaunch_app,
             local_supported,

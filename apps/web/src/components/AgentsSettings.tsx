@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ACP_PRESETS, type AgentProfile, type AgentServer, type AgentUpdateInfo, agentPreset, type PiUpdateInfo, type RuntimeInfo } from "@bambao/protocol";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { call, callNewer, refreshHostSettings, refreshRuntimes, setDefaultAgent, toast, useStore } from "../lib/store.ts";
+import { call, callNewer, isMissingMethod, refreshHostSettings, refreshRuntimes, setDefaultAgent, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Dialog, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
 import { PiUpdateAction, PiUpdateBadge } from "./PiUpdate.tsx";
 import { AgentIcon, agentIcon } from "./AgentIcon.tsx";
@@ -243,15 +243,26 @@ export function AgentsSettings() {
 	const [piUpdate, setPiUpdate] = useState<PiUpdateInfo | undefined>(undefined);
 	const [checking, setChecking] = useState(false);
 
+	// Only a server that answers "no such method" is old. Offline (or any other failure) says nothing about its version, so the
+	// page keeps what it shows and loads again once the connection is back.
+	const online = useStore((s) => s.conn === "open" && s.client !== null);
 	const load = useCallback(async () => {
-		const list = await callNewer("agent.list", (c) => c.rpc("agent.list", {}));
-		setSupported(list !== undefined);
-		if (list) setAgents(list);
+		const client = useStore.getState().client;
+		if (!client) return;
+		try {
+			const list = await client.rpc("agent.list", {});
+			setSupported(true);
+			setAgents(list);
+		} catch (err) {
+			if (isMissingMethod(err, "agent.list")) setSupported(false);
+			else if (useStore.getState().conn === "open") toast(err instanceof Error ? err.message : String(err), "error");
+			return;
+		}
 		await Promise.all([refreshRuntimes(), refreshHostSettings()]);
 	}, []);
 	useEffect(() => {
-		void load();
-	}, [load]);
+		if (online) void load();
+	}, [load, online]);
 
 	/** Compares installed CLIs with npm (cached on the server for an hour unless `refresh`). Older servers lack it: nothing shows. */
 	const checkUpdates = useCallback(async (refresh: boolean, id?: string) => {

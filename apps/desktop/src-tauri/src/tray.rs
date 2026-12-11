@@ -154,8 +154,17 @@ fn toggle_panel(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
     let _ = panel.set_focus();
 }
 
+/// WebView2 arguments of every window. The page is served from http://tauri.localhost and talks to its server on 127.0.0.1;
+/// newer WebView2 builds treat that as a public-to-local request and block it ("Local Network Access" checks), which shows as
+/// the app never connecting to its own server. The first three are wry's defaults, which a custom value replaces, so they are
+/// repeated. Must equal `additionalBrowserArgs` of the main window in tauri.conf.json: windows sharing one WebView2 profile
+/// with different arguments fail to start.
+pub(crate) const WEBVIEW_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,LocalNetworkAccessChecks";
+
 fn build_panel(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, PANEL, WebviewUrl::default())
+        .additional_browser_args(WEBVIEW_ARGS)
         .title("Bambao")
         .inner_size(PANEL_W, PANEL_H)
         .resizable(false)
@@ -171,6 +180,7 @@ fn build_panel(app: &AppHandle) -> tauri::Result<()> {
 
 fn build_menu(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, TRAYMENU, WebviewUrl::default())
+        .additional_browser_args(WEBVIEW_ARGS)
         .title("Bambao")
         .inner_size(MENU_W, MENU_H)
         .resizable(false)
@@ -282,4 +292,13 @@ pub fn tray_menu_close(app: AppHandle) {
 pub fn open_session_in_main(app: AppHandle, id: String) {
     show_main(&app);
     let _ = app.emit_to(MAIN, "open-session", id);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn main_window_uses_the_same_webview_args() {
+        let conf = include_str!("../tauri.conf.json");
+        assert!(conf.contains(&format!("\"additionalBrowserArgs\": \"{}\"", super::WEBVIEW_ARGS)));
+    }
 }

@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Collapse } from "./ui.tsx";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, FileDiff, GitBranch, LoaderCircle, Pencil, RotateCcw, Square, Target, Trash2, Volume2 } from "lucide-react";
-import { type ReactNode, cloneElement, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, cloneElement, isValidElement, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote, CHOICE_TOOL, type ChoiceOutcome, parseChoiceResult } from "@bambao/protocol";
 import { FileText } from "lucide-react";
 import { DownloadButton } from "./FileDownloadButton.tsx";
@@ -535,6 +535,7 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 	const viewer = useStore((s) => pluginActive(s.plugins, "workbench"));
 	const cwd = useStore((s) => s.session?.cwd ?? "");
 	const filePath = ["read", "write", "edit"].includes(call.name) && typeof call.arguments?.path === "string" ? call.arguments.path : undefined;
+	const duration = durationOf(call.id, run);
 	return (
 		// A row of the tool list: status and a readable description; the raw call opens underneath on demand.
 		<div className={clsx("min-w-0", status === "running" && "tool-running overflow-hidden")}>
@@ -562,7 +563,7 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 						<Eye className="size-3.5" />
 					</span>
 				)}
-				{run?.durationMs !== undefined && <span className="mt-0.5 shrink-0 font-mono text-xs text-ink-600">{(run.durationMs / 1000).toFixed(1)}s</span>}
+				{duration !== undefined && <span className="mt-0.5 shrink-0 font-mono text-xs text-ink-600">{(duration / 1000).toFixed(1)}s</span>}
 				<ChevronRight className={clsx("mt-1 size-3.5 shrink-0 text-ink-500 transition-transform", open && "rotate-90")} />
 			</button>
 			<Collapse open={open}>
@@ -604,6 +605,17 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 	);
 }
 
+// Timing seen in this window, kept across conversation switches. Switching away drops a conversation's live tool state (and with
+// it each command's duration) and remounts its lists, so without these a group's clock restarted from zero or shrank on return.
+const groupClocks = new Map<string, { start: number; end: number | null }>();
+const callDurations = new Map<string, number>();
+
+/** How long a finished command took, also after its live state was dropped by a conversation switch. */
+function durationOf(id: string, run: ToolRun | undefined): number | undefined {
+	if (run?.durationMs !== undefined) callDurations.set(id, run.durationMs);
+	return run?.durationMs ?? callDurations.get(id);
+}
+
 /** A run of tool calls as one bordered list under a one-line summary, like a checklist of what the agent did. */
 function ToolGroup({ rows, calls, tools, results, live = false, followed = false, history = false, headless = false }: { rows: React.ReactNode[]; calls: ToolCallContent[]; tools: Record<string, ToolRun>; results: Map<string, ToolResultMessage>; live?: boolean; followed?: boolean; history?: boolean; headless?: boolean }) {
 	const t = useT(M);
@@ -625,31 +637,32 @@ function ToolGroup({ rows, calls, tools, results, live = false, followed = false
 	const active = live && !followed;
 	const waiting = active && !running;
 	// Seconds from the step starting to it finishing, waits between commands included. Watched live: from first sight to the moment something follows. History: from the first command's start to the last result.
-	const mountedAt = useRef(Date.now());
-	const endedAt = useRef<number | null>(null);
+	// The clock lives in `groupClocks` under the first call's id, so leaving the conversation and coming back resumes it.
+	const ownId = useId();
+	const clockKey = calls[0]?.id || ownId;
 	const wasActive = useRef(false);
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
+		const clock = groupClocks.get(clockKey);
 		if (active) {
 			wasActive.current = true;
-			endedAt.current = null;
+			groupClocks.set(clockKey, { start: clock?.start ?? Date.now(), end: null });
 			const timer = setInterval(() => setNow(Date.now()), 200);
 			return () => clearInterval(timer);
 		}
-		if (wasActive.current && endedAt.current === null) {
-			endedAt.current = Date.now();
-			setNow(endedAt.current);
-		}
-	}, [active]);
+		// Only a list that saw the run end stamps it; one opened after the end falls back to the last result's time.
+		if (wasActive.current && clock && clock.end === null) groupClocks.set(clockKey, { ...clock, end: Date.now() });
+		setNow(Date.now());
+	}, [active, clockKey]);
 	const stamps = calls.flatMap((c) => {
 		const r = results.get(c.id);
-		return r ? [r.timestamp - (tools[c.id]?.durationMs ?? 0), r.timestamp] : [];
+		return r ? [r.timestamp - (durationOf(c.id, tools[c.id]) ?? 0), r.timestamp] : [];
 	});
 	const histStart = stamps.length > 0 ? Math.min(...stamps) : null;
 	const histEnd = stamps.length > 0 ? Math.max(...stamps) : null;
-	const watched = wasActive.current || active;
-	const from = watched ? (histStart !== null ? Math.min(histStart, mountedAt.current) : mountedAt.current) : histStart;
-	const to = watched ? (active ? now : (endedAt.current ?? histEnd)) : histEnd;
+	const clock = groupClocks.get(clockKey) ?? (active ? { start: now, end: null } : undefined);
+	const from = clock ? (histStart !== null ? Math.min(histStart, clock.start) : clock.start) : histStart;
+	const to = active ? now : (clock?.end ?? histEnd);
 	const seconds = from !== null && to !== null && to >= from ? to - from : null;
 	// A finished run is summed up by kind ("searched 4 times, read 11 files, ran 21 commands"), never by name, so dozens of steps stay one short line.
 	const doneLine = (() => {
