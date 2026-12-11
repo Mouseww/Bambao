@@ -67,10 +67,6 @@ const M = defineMessages({
 		ownLogin: "自带登录",
 		addGateway: "去添加 AI 网关",
 		thinking: "思考",
-		thinkOn: "思考：开，力度 {level}（点击关闭）",
-		thinkOff: "思考：关（点击开启）",
-		thinkNA: "当前模型不支持思考",
-		thinkAlways: "该模型始终思考，无法关闭",
 		vision: "视觉",
 		effort: "思考力度",
 		effortHint: "越高越深入，但更慢、更耗 token",
@@ -132,10 +128,6 @@ const M = defineMessages({
 		ownLogin: "Own login",
 		addGateway: "Add an AI gateway",
 		thinking: "reasoning",
-		thinkOn: "Thinking: on, effort {level} (click to turn off)",
-		thinkOff: "Thinking: off (click to turn on)",
-		thinkNA: "This model does not support thinking",
-		thinkAlways: "This model always thinks and cannot turn it off",
 		vision: "vision",
 		effort: "Thinking effort",
 		effortHint: "Higher is deeper but slower and uses more tokens",
@@ -232,7 +224,7 @@ function Attachments({
 	);
 }
 
-function ModelPicker({ end = false }: { end?: boolean })  {
+function ModelPicker({ end = false }: { end?: boolean }) {
 	const t = useT(M);
 	const models = useStore((s) => s.models);
 	const gateways = useStore((s) => s.gateways);
@@ -555,52 +547,6 @@ function EffortSlider() {
 	);
 }
 
-/** Effort the toggle goes back to when it is switched on again: the last one in use, else "medium", else the first step. */
-let lastEffort: ThinkingLevel | null = null;
-
-/**
- * Thinking as a plain on/off switch: lit when the model is reasoning, dim when it is not, dashed when the model cannot.
- * Finer control (the effort level) stays in the model popover.
- */
-function ThinkingToggle() {
-	const t = useT(M);
-	const levels = useStore((s) => s.session?.availableThinkingLevels ?? NO_LEVELS);
-	const level = useStore((s) => s.session?.thinkingLevel ?? "off");
-	const locked = settingsLocked(useSharedGrant(useStore((s) => s.session?.id)));
-	const steps: ThinkingLevel[] = levels.filter((l) => l !== "off");
-	const supported = steps.length > 0;
-	const on = supported && level !== "off";
-	// Some models only offer levels above "off": they always think, so there is nothing to switch.
-	const always = on && !levels.includes("off");
-	if (on) lastEffort = level;
-	const toggle = () => {
-		haptic("tap");
-		if (on) return void setThinking("off");
-		const back = lastEffort && steps.includes(lastEffort) ? lastEffort : steps.includes("medium") ? "medium" : steps[0];
-		if (back) void setThinking(back);
-	};
-	return (
-		<button
-			type="button"
-			disabled={!supported || locked || always}
-			aria-pressed={on}
-			onClick={toggle}
-			title={!supported ? t("thinkNA") : always ? t("thinkAlways") : on ? t("thinkOn", { level: t(level) }) : t("thinkOff")}
-			className={clsx(
-				"tap-press flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-[color,background-color,border-color,box-shadow] disabled:cursor-default",
-				!supported
-					? "border-dashed border-ink-700 text-ink-600 opacity-50"
-					: on
-						? "border-ember-500/60 bg-ember-500/15 font-medium text-ember-300 shadow-[0_0_14px_-4px_rgb(var(--glow)/0.5)]"
-						: "border-ink-700 text-ink-500 enabled:hover:border-ink-500 enabled:hover:text-ink-200",
-			)}
-		>
-			<Brain className={clsx("size-3.5", on && "text-ember-300")} />
-			<span className="@max-[40rem]:hidden">{t("thinking")}</span>
-		</button>
-	);
-}
-
 function EffortPicker() {
 	const t = useT(M);
 	const levels = useStore((s) => s.session?.availableThinkingLevels ?? NO_LEVELS);
@@ -659,7 +605,9 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	const draftPath = useStore((s) => s.draftWorkspace);
 	const draftId = useStore((s) => (s.draftWorkspace ? s.workspaces.find((w) => w.path === s.draftWorkspace)?.id : undefined));
 	// Open work chats, and the personal landing page (no workspace to choose), put the agent picker directly in the row.
-	const agentDirect = (personalSpace && newChat) || (!!session && !newChat && !personalSpace);
+	// The personal space's new-chat page: the landing composer, taller than a chat's.
+	const landing = newChat && personalSpace;
+	const agentDirect = landing || (!!session && !newChat && !personalSpace);
 	const draftKey = newChat ? newChatDraft(session?.workspaceId || session?.cwd || draftId || draftPath || undefined) : session?.id ?? NEW_CHAT_DRAFT;
 	const [text, setText] = useState(() => loadDraft(draftKey).text);
 	const textRef = useRef(text);
@@ -1084,9 +1032,6 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 			)}
 
 			{session?.worktree ? <WorktreePanel /> : <SessionChanges />}
-			{/* The goal row is the box's top edge, so it sits right on it. */}
-			{!newChat && <GoalBar />}
-
 			<div
 				className={clsx(
 					"@container rounded-[22px] border bg-pop shadow-[0_2px_12px_rgb(0_0_0/0.08)] transition-[border-color,box-shadow]",
@@ -1094,6 +1039,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					dragging && "border-ember-400 ring-2 ring-ember-500/30",
 				)}
 			>
+				{/* The goal is the first line inside the box, so the box's own top edge never cuts across it. */}
+				{!newChat && <GoalBar />}
 				{dragging && <div className="px-4 pt-3 text-xs text-ember-300">{t("dropHere")}</div>}
 				{(images.length > 0 || docs.length > 0 || reading > 0) && (
 					<Attachments
@@ -1156,7 +1103,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					rows={1}
 					disabled={mirrored}
 					placeholder={viewOnly ? t("placeholderViewOnly") : editingGoal ? t("placeholderGoalEdit") : newGoal ? t("placeholderGoal") : choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : narrow ? t("placeholderShort") : t("placeholder")}
-					className="block max-h-64 w-full resize-none bg-transparent pt-[7.5px] pb-[12.5px] pr-1 pl-1 text-lg text-ink-100 placeholder:text-ink-500 focus:outline-none"
+					className={clsx("block max-h-64 w-full resize-none bg-transparent pt-[7.5px] pb-[12.5px] pr-1 pl-1 text-lg text-ink-100 placeholder:text-ink-500 focus:outline-none", landing && "min-h-[clamp(6.5rem,20vh,10rem)]")}
 				/>
 				</div>
 					</div>
@@ -1219,8 +1166,6 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					</div>
 					<div className="flex min-w-0 shrink items-center gap-x-0.5">
 						<ModelPicker end />
-						{/* Only the personal landing composer swaps the effort bars for a plain on/off switch. */}
-						{newChat && personalSpace && <ThinkingToggle />}
 						<PermissionPicker end />
 						<ContextMeter />
 					</div>

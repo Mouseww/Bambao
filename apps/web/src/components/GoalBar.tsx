@@ -54,10 +54,10 @@ const TONE: Record<GoalStatus, string> = {
 	limit: "text-amber-300",
 };
 
-/** The row's outline: quiet while it runs or waits, tinted when it needs the user or is done. */
+/** The row's divider from the input below: quiet while it runs or waits, tinted when it needs the user or is done. */
 const EDGE: Record<GoalStatus, string> = {
-	active: "border-ink-700",
-	paused: "border-ink-700",
+	active: "border-ink-800",
+	paused: "border-ink-800",
 	complete: "border-moss-400/35",
 	blocked: "border-amber-300/40",
 	limit: "border-amber-300/40",
@@ -98,7 +98,7 @@ function IconButton({ title, onClick, hot = false, children }: { title: string; 
 }
 
 /**
- * The open conversation's /goal as the composer's top edge, after the Codex desktop app: status, objective, time worked and
+ * The open conversation's /goal as the first line inside the composer box, after the Codex desktop app: status, objective, time worked and
  * turns, with pause or resume, edit and clear. Click the objective to read it whole.
  */
 export function GoalBar() {
@@ -117,7 +117,7 @@ function GoalRow({ goal, editing, open, onToggle }: { goal: GoalState; editing: 
 	const said = (goal.status === "blocked" || done) && goal.note ? goal.note : null;
 	const text = editing ? t("editing") : (said ?? goal.objective);
 	return (
-		<div className={clsx("mx-4 flex min-w-0 gap-2 rounded-t-xl border border-b-0 bg-pop px-3 text-xs text-ink-400 md:mx-5", EDGE[goal.status], open ? "items-start py-2" : "h-9 items-center")}>
+		<div className={clsx("mx-2 flex min-w-0 gap-2 border-b px-2 text-xs text-ink-400", EDGE[goal.status], open ? "items-start py-2" : "h-9 items-center")}>
 			<span className={clsx("flex shrink-0 items-center gap-1.5", open && "h-7")}>
 				<StatusMark status={goal.status} />
 				<span className={clsx("font-medium", goal.status === "active" || goal.status === "paused" ? "text-ink-100" : TONE[goal.status])}>{t(goal.status)}</span>
