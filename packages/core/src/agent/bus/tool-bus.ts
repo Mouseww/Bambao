@@ -10,6 +10,9 @@ import type { PluginTool, PluginToolContext, PluginToolResult } from "@bambao/pl
 const PROTOCOL_VERSION = "2025-06-18";
 const SUPPORTED_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 const BODY_LIMIT = 8 * 1024 * 1024;
+/** A call still running after STREAM_EARLY_MS answers with the stream headers, then a comment every STREAM_BEAT_MS. */
+const STREAM_EARLY_MS = 10_000;
+const STREAM_BEAT_MS = 15_000;
 
 /** What the adapter learns about every call, regardless of which runtime made it (§4.3: the bus is authoritative). */
 export type BusToolEvent =
@@ -32,6 +35,8 @@ export interface BusSessionOptions {
 	/** Permission check before a tool runs (the single permission gate, §6). */
 	beforeCall?: BeforeCall;
 	onEvent?: (event: BusToolEvent) => void;
+	/** How long a call may run before the reply switches to a keep-alive stream. Default 10 s; tests shorten it. */
+	streamEarlyMs?: number;
 }
 
 export interface BusSession {
@@ -228,12 +233,34 @@ export class ToolBus {
 		res.on("close", onClose);
 
 		let sse = false;
+		const openStream = () => {
+			if (sse) return;
+			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+			sse = true;
+		};
 		const send = (payload: unknown) => {
-			if (!sse) {
-				res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-				sse = true;
-			}
+			openStream();
 			res.write(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
+		};
+		// Claude Code gives a POST about a minute to start answering, then gives up with "The operation timed out". A tool
+		// that waits for the user (ask_user) takes longer, so a slow call answers early with the stream headers and keeps
+		// the line warm with comments until the result is ready.
+		let beat: ReturnType<typeof setInterval> | undefined;
+		const early = String(req.headers.accept ?? "").includes("text/event-stream")
+			? setTimeout(() => {
+					if (res.writableEnded || res.destroyed) return;
+					openStream();
+					res.write(": keepalive\n\n");
+					beat = setInterval(() => {
+						if (!res.writableEnded && !res.destroyed) res.write(": keepalive\n\n");
+					}, STREAM_BEAT_MS);
+					beat.unref?.();
+				}, e.opts.streamEarlyMs ?? STREAM_EARLY_MS)
+			: undefined;
+		early?.unref?.();
+		const stopBeat = () => {
+			if (early) clearTimeout(early);
+			if (beat) clearInterval(beat);
 		};
 		const emit = (event: BusToolEvent) => {
 			try {
@@ -272,6 +299,7 @@ export class ToolBus {
 		} finally {
 			e.calls.delete(id);
 			res.off("close", onClose);
+			stopBeat();
 		}
 		emit({ type: "end", toolCallId, name, result, isError, durationMs: Date.now() - started });
 		if (controller.signal.aborted && res.destroyed) return;

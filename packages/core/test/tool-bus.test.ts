@@ -106,6 +106,38 @@ describe("ToolBus", () => {
 		expect(events.filter((e) => e.type === "end").every((e: any) => e.isError)).toBe(true);
 	});
 
+	it("answers a slow call with stream headers early, so a client that waits for the reply does not time out", async () => {
+		const slow = bus.open({
+			sessionId: "s3",
+			cwd: () => "/",
+			ui,
+			hasUI: () => true,
+			streamEarlyMs: 30,
+			tools: () => [{ ...echo, name: "slow", execute: async () => { await new Promise((r) => setTimeout(r, 200)); return { content: [{ type: "text", text: "late" }] }; } }],
+		});
+		const started = Date.now();
+		const res = await fetch(slow.url, {
+			method: "POST",
+			headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${slow.token}` },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "slow", arguments: {} } }),
+		});
+		// Headers arrive long before the tool finishes.
+		expect(Date.now() - started).toBeLessThan(150);
+		expect(res.headers.get("content-type")).toContain("text/event-stream");
+		const body = await res.text();
+		expect(body).toContain(": keepalive");
+		expect(body).toContain('"text":"late"');
+	});
+
+	it("keeps a fast call a plain JSON reply", async () => {
+		const res = await fetch(session.url, {
+			method: "POST",
+			headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${session.token}` },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "echo", arguments: { text: "x" } } }),
+		});
+		expect(res.headers.get("content-type")).toContain("application/json");
+	});
+
 	it("blocks a call the permission check refuses, without running it", async () => {
 		let ran = false;
 		tools = [{ ...echo, execute: async () => { ran = true; return { content: [] }; } }];
