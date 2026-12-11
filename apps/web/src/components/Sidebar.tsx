@@ -18,7 +18,6 @@ import {
 	FolderSearch,
 	FolderPlus,
 	GitBranch,
-	Home,
 	PenLine,
 	Users,
 	LoaderCircle,
@@ -96,7 +95,6 @@ const M = defineMessages({
 		newChat: "在此工作区新建对话",
 		newSession: "新会话",
 		startChat: "新对话",
-		home: "主页",
 		groups: "群组",
 		studio: "创作",
 		delegated: "委派",
@@ -152,7 +150,6 @@ const M = defineMessages({
 		newChat: "New chat in this workspace",
 		newSession: "New chat",
 		startChat: "New chat",
-		home: "Home",
 		groups: "Groups",
 		studio: "Studio",
 		delegated: "Delegated",
@@ -710,7 +707,6 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 		clsx("flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember-500/35 max-md:min-h-11", on ? "bg-[rgb(var(--hair)/0.08)] text-ink-100" : "text-ink-200 hover:bg-[rgb(var(--hair)/0.05)]");
 	// Plugin-backed entries come and go as plugins are switched on and off, with no restart.
 	const tools = [
-		...(space === "personal" ? [{ view: "home" as const, label: t("home"), icon: Home }] : []),
 		...(pluginActive(plugins, "groups") ? [{ view: "groups" as const, label: t("groups"), icon: Users }] : []),
 		...(pluginActive(plugins, "studio") ? [{ view: "studio" as const, label: t("studio"), icon: PenLine }] : []),
 		...(pluginActive(plugins, "automations") ? [{ view: "automations" as const, label: t("automations"), icon: AlarmClock }] : []),
@@ -732,18 +728,17 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 	const extras = [
 		{ key: "memory", label: t("memory"), icon: Brain, on: view === "memory", run: () => setView("memory") },
 		{ key: "connectors", label: t("connectors"), icon: Plug, on: false, run: () => openSettings("connectors") },
-		...tools.filter((x) => x.view !== "home" && x.view !== "groups" && x.view !== "studio").map((x) => ({ key: x.view, label: x.label, icon: x.icon, on: view === x.view, run: () => setView(x.view) })),
+		...tools.filter((x) => x.view !== "groups" && x.view !== "studio").map((x) => ({ key: x.view, label: x.label, icon: x.icon, on: view === x.view, run: () => setView(x.view) })),
 		...panels.map((p) => ({ key: `${p.plugin}:${p.id}`, label: p.title, icon: PuzzleIcon, on: typeof view === "object" && view.panel === p.url, run: () => setView({ panel: p.url }) })),
 	];
 	const extraActive = extras.some((x) => x.on);
 	const more = usePopover();
-	const home = tools.find((x) => x.view === "home");
 	const groupsEntry = tools.find((x) => x.view === "groups");
 	const studioEntry = tools.find((x) => x.view === "studio");
 
 	return (
 		<aside className="glass flex w-full min-w-0 shrink-0 flex-col border-r hairline max-md:w-full">
-			{/* Where to go: the same quiet rows for a new chat, search, home, knowledge and the rest. */}
+			{/* Where to go: the same quiet rows for a new chat, search, knowledge and the rest. */}
 			<nav className="space-y-0.5 px-2 pt-2.5">
 				<button type="button" onClick={() => void (space === "personal" ? startPersonalChat() : startNewChat())} className={navClass(false)} title={`${t("startChat")} (${mod} N)`}>
 					<SquarePen className="size-4 text-ink-400" />
@@ -755,12 +750,6 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 					<span className="flex-1 text-left">{t("search")}</span>
 					<kbd className="font-mono text-xs text-ink-500 max-md:hidden">{mod} K</kbd>
 				</button>
-				{home && (
-					<button type="button" onClick={() => setView("home")} className={navClass(view === "home")}>
-						<home.icon className={clsx("size-4", view === "home" ? "text-ink-100" : "text-ink-400")} />
-						{home.label}
-					</button>
-				)}
 				{groupsEntry && (
 					<button type="button" onClick={() => setView("groups")} className={navClass(view === "groups")}>
 						<groupsEntry.icon className={clsx("size-4", view === "groups" ? "text-ink-100" : "text-ink-400")} />

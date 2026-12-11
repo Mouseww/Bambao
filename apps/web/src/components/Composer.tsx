@@ -61,6 +61,10 @@ const M = defineMessages({
 		ownLogin: "自带登录",
 		addGateway: "去添加 AI 网关",
 		thinking: "思考",
+		thinkOn: "思考：开，力度 {level}（点击关闭）",
+		thinkOff: "思考：关（点击开启）",
+		thinkNA: "当前模型不支持思考",
+		thinkAlways: "该模型始终思考，无法关闭",
 		vision: "视觉",
 		effort: "思考力度",
 		effortHint: "越高越深入，但更慢、更耗 token",
@@ -117,6 +121,10 @@ const M = defineMessages({
 		ownLogin: "Own login",
 		addGateway: "Add an AI gateway",
 		thinking: "reasoning",
+		thinkOn: "Thinking: on, effort {level} (click to turn off)",
+		thinkOff: "Thinking: off (click to turn on)",
+		thinkNA: "This model does not support thinking",
+		thinkAlways: "This model always thinks and cannot turn it off",
 		vision: "vision",
 		effort: "Thinking effort",
 		effortHint: "Higher is deeper but slower and uses more tokens",
@@ -536,6 +544,52 @@ function EffortSlider() {
 	);
 }
 
+/** Effort the toggle goes back to when it is switched on again: the last one in use, else "medium", else the first step. */
+let lastEffort: ThinkingLevel | null = null;
+
+/**
+ * Thinking as a plain on/off switch: lit when the model is reasoning, dim when it is not, dashed when the model cannot.
+ * Finer control (the effort level) stays in the model popover.
+ */
+function ThinkingToggle() {
+	const t = useT(M);
+	const levels = useStore((s) => s.session?.availableThinkingLevels ?? NO_LEVELS);
+	const level = useStore((s) => s.session?.thinkingLevel ?? "off");
+	const locked = settingsLocked(useSharedGrant(useStore((s) => s.session?.id)));
+	const steps: ThinkingLevel[] = levels.filter((l) => l !== "off");
+	const supported = steps.length > 0;
+	const on = supported && level !== "off";
+	// Some models only offer levels above "off": they always think, so there is nothing to switch.
+	const always = on && !levels.includes("off");
+	if (on) lastEffort = level;
+	const toggle = () => {
+		haptic("tap");
+		if (on) return void setThinking("off");
+		const back = lastEffort && steps.includes(lastEffort) ? lastEffort : steps.includes("medium") ? "medium" : steps[0];
+		if (back) void setThinking(back);
+	};
+	return (
+		<button
+			type="button"
+			disabled={!supported || locked || always}
+			aria-pressed={on}
+			onClick={toggle}
+			title={!supported ? t("thinkNA") : always ? t("thinkAlways") : on ? t("thinkOn", { level: t(level) }) : t("thinkOff")}
+			className={clsx(
+				"tap-press flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-[color,background-color,border-color,box-shadow] disabled:cursor-default",
+				!supported
+					? "border-dashed border-ink-700 text-ink-600 opacity-50"
+					: on
+						? "border-ember-500/60 bg-ember-500/15 font-medium text-ember-300 shadow-[0_0_14px_-4px_rgb(var(--glow)/0.5)]"
+						: "border-ink-700 text-ink-500 enabled:hover:border-ink-500 enabled:hover:text-ink-200",
+			)}
+		>
+			<Brain className={clsx("size-3.5", on && "text-ember-300")} />
+			<span className="@max-[40rem]:hidden">{t("thinking")}</span>
+		</button>
+	);
+}
+
 function EffortPicker() {
 	const t = useT(M);
 	const levels = useStore((s) => s.session?.availableThinkingLevels ?? NO_LEVELS);
@@ -593,6 +647,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	// new-chat page is scoped to the workspace it is set up in, so one project's typing never lands in another's box.
 	const draftPath = useStore((s) => s.draftWorkspace);
 	const draftId = useStore((s) => (s.draftWorkspace ? s.workspaces.find((w) => w.path === s.draftWorkspace)?.id : undefined));
+	// Where there is no workspace to choose, the agent picker sits directly in the row instead of inside the run settings.
+	const agentDirect = (personalSpace && (newChat || !!session)) || (!!session && !newChat);
 	const draftKey = newChat ? newChatDraft(session?.workspaceId || session?.cwd || draftId || draftPath || undefined) : session?.id ?? NEW_CHAT_DRAFT;
 	const [text, setText] = useState(() => loadDraft(draftKey).text);
 	const textRef = useRef(text);
@@ -1096,10 +1152,11 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 				<div className="@container mt-1.5 flex min-w-0 items-center gap-1 px-2">
 					{/* On a phone both sides must fit one row: each keeps a minimum and truncates its own text instead of overlapping. */}
 					<div className="flex min-w-[5.5rem] flex-1 items-center gap-0.5">
-						{/* An open chat has only its agent to set, so the agent picker itself sits here; a phone keeps the run settings, which also hold the mode. */}
-						{session && !newChat && !personalSpace ? (
+						{/* An open chat, and the personal space's new chat, have only the agent to set (no workspace to choose), so the agent
+						    picker itself sits here; a phone keeps the run settings, which also hold the mode. */}
+						{agentDirect ? (
 							<>
-								<div className="max-md:hidden"><RuntimeMenu mode="session" footer /></div>
+								<div className="max-md:hidden"><RuntimeMenu mode={newChat ? "draft" : "session"} footer /></div>
 								<div className="md:hidden"><RunSettings newChat={newChat} personal={personalSpace} /></div>
 							</>
 						) : (
@@ -1110,6 +1167,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					</div>
 					<div className="flex min-w-0 shrink items-center gap-x-0.5">
 						<ModelPicker end />
+						<ThinkingToggle />
 						<PermissionPicker end />
 						<ContextMeter />
 					</div>

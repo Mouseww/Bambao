@@ -15,7 +15,6 @@ import { AppDialogHost } from "./components/AppDialog.tsx";
 import { ConnectionBanner, type Recovery } from "./components/ConnectionBanner.tsx";
 import { ContextMenuHost } from "./components/ContextMenuHost.tsx";
 import { DialogHost } from "./components/DialogHost.tsx";
-import { PersonalHome } from "./components/PersonalHome.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SubagentPanel } from "./components/SubagentPanel.tsx";
 import { SessionPanel } from "./components/SessionPanel.tsx";
@@ -536,9 +535,9 @@ export function App() {
 		<>
 			<main className="relative flex min-w-0 flex-1 flex-col">
 				<Suspense fallback={<ViewLoading />}>
-					{view === "settings" ? <SettingsView /> : view === "home" ? <PersonalHome /> : view === "groups" ? <GroupsView /> : view === "studio" ? <StudioView /> : <ChatView />}
+					{view === "settings" ? <SettingsView /> : view === "groups" ? <GroupsView /> : view === "studio" ? <StudioView /> : <ChatView />}
 				</Suspense>
-				{view !== "chat" && view !== "home" && view !== "groups" && view !== "studio" && view !== "settings" && (
+				{view !== "chat" && view !== "groups" && view !== "studio" && view !== "settings" && (
 					<Modal key={typeof view === "object" ? view.panel : view} onClose={closeView} floatingClose={typeof view === "object"}>
 						<Suspense fallback={<ViewLoading />}>
 							{view === "knowledge" && <KnowledgeView />}

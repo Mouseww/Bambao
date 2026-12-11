@@ -3,10 +3,11 @@ import clsx from "clsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { haptic } from "../lib/haptics.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { loadEarlier, useStore } from "../lib/store.ts";
+import { loadEarlier, useSpace, useStore } from "../lib/store.ts";
 import { useChoiceWatch } from "../lib/choice.ts";
 import { ChatWidthControls } from "./ChatWidthControls.tsx";
 import { Composer } from "./Composer.tsx";
+import { PersonalLanding } from "./PersonalHome.tsx";
 import { PermissionBar } from "./PermissionBar.tsx";
 import { QueuedPrompts } from "./QueuedPrompts.tsx";
 import { MessageList } from "./MessageList.tsx";
@@ -289,6 +290,16 @@ const SUGGESTIONS = [
 function NewChat() {
 	const t = useT(M);
 	const [greeting] = useState(greetingKey);
+	const home = useStore((s) => s.assistant?.home ?? null);
+	const personal = useSpace() === "personal" && !!home;
+	// The personal space has no workspace to choose, so its blank chat is the landing page: skills, briefing, delegations.
+	if (personal) {
+		return (
+			<PersonalLanding>
+				<Composer newChat />
+			</PersonalLanding>
+		);
+	}
 	return (
 		<>
 			<div className="ambient flex min-h-0 flex-1 flex-col justify-center overflow-y-auto">

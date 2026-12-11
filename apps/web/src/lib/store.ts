@@ -202,7 +202,7 @@ export interface PendingQuestion {
 	at: number;
 }
 
-export type View = "chat" | "home" | "groups" | "studio" | "knowledge" | "memory" | "automations" | "flows" | "git" | "settings" | { panel: string };
+export type View = "chat" | "groups" | "studio" | "knowledge" | "memory" | "automations" | "flows" | "git" | "settings" | { panel: string };
 
 interface State {
 	client: BambaoClient | null;
@@ -830,10 +830,10 @@ export async function setSpace(space: Space): Promise<void> {
 	}
 	const current = get().session;
 	if (current && current.messages.length > 0) lastInSpace[from] = current.id;
-	// The personal space rests on its home page, which also holds the way into the assistant's main chat.
-	set({ space, view: space === "personal" ? "home" : "chat" });
+	set({ space, view: "chat" });
 	localStorage.setItem(SPACE_KEY, space);
-	if (space === "personal") return;
+	// The personal space rests on a blank chat, which is also its landing page.
+	if (space === "personal") return void (await startPersonalChat());
 	const here = get().sessions.filter((s) => !s.archived && sessionSpace(s, home) === space);
 	const target = here.find((s) => s.id === lastInSpace[space]) ?? here[0];
 	if (target) await openSession(target.id);
@@ -1884,8 +1884,8 @@ async function onConnected(): Promise<void> {
 			void refreshDraftModels();
 		}
 	}
-	// The personal space has no folder to pick on the new-chat page, so it never rests there: show the home page instead.
-	if (!get().session && effectiveSpace(get().space, get().assistant?.home ?? null) === "personal") set({ view: "home" });
+	// The personal space has no folder to pick on the new-chat page: start on a blank chat in the assistant's home instead.
+	if (!get().session && effectiveSpace(get().space, get().assistant?.home ?? null) === "personal") void startPersonalChat();
 	set({ booted: true });
 	loadRestInBackground();
 }
