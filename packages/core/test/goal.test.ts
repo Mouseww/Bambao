@@ -123,6 +123,36 @@ describe("GoalTracker", () => {
 		await vi.advanceTimersByTimeAsync(20);
 		expect(h.tracker.get("t")?.turns).toBe(2);
 	});
+
+	it("counts the time it is active and not the time it is paused", async () => {
+		const h = harness();
+		await h.tracker.set("s", "x");
+		expect(h.tracker.get("s")).toMatchObject({ activeMs: 0 });
+		expect(h.tracker.get("s")?.activeSince).toBeTypeOf("number");
+
+		await vi.advanceTimersByTimeAsync(5_000);
+		h.tracker.pause("s");
+		expect(h.tracker.get("s")?.activeMs).toBe(5_000);
+		expect(h.tracker.get("s")?.activeSince).toBeUndefined();
+
+		await vi.advanceTimersByTimeAsync(60_000);
+		await h.tracker.resume("s");
+		await vi.advanceTimersByTimeAsync(2_000);
+		await h.settle("done <goal_status>complete</goal_status>");
+		// 5s, then 2s plus the tracker's 10ms decision delay after resuming; the minute in between is not counted.
+		expect(h.tracker.get("s")).toMatchObject({ status: "complete", activeMs: 7_010 });
+		expect(h.tracker.get("s")?.activeSince).toBeUndefined();
+	});
+
+	it("lets the user edit the objective and carries on with the new text", async () => {
+		const h = harness();
+		await h.tracker.set("s", "cover core");
+		expect(h.tracker.setObjective("s", "  cover core and protocol  ")).toMatchObject({ objective: "cover core and protocol", turns: 1, status: "active" });
+		await h.settle("progress");
+		expect(parseGoalDirective(h.prompts[1]!)?.objective).toBe("cover core and protocol");
+		expect(() => h.tracker.setObjective("s", "   ")).toThrow();
+		expect(h.tracker.setObjective("none", "x")).toBeNull();
+	});
 });
 
 describe("goal text conventions", () => {

@@ -219,6 +219,8 @@ describe("BambaoHost RPC (characterization)", () => {
 		expect(goal).toMatchObject({ objective: "ship it", maxTurns: 3, turns: 1 });
 		const snap = await host.call("session.open", { sessionId: id });
 		expect(snap.goal?.objective).toBe("ship it");
+		expect(await host.call("goal.setObjective", { sessionId: id, objective: "ship it today" })).toMatchObject({ objective: "ship it today", maxTurns: 3 });
+		await expect(host.call("goal.setObjective", { sessionId: id, objective: "  " })).rejects.toThrow();
 		expect(events.some((e) => e.sessionId === id && e.event.type === "goal_update")).toBe(true);
 		expect(await host.call("goal.control", { sessionId: id, action: "clear" })).toBeNull();
 		expect((await host.call("session.open", { sessionId: id })).goal).toBeUndefined();

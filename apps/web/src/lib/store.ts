@@ -228,6 +228,8 @@ interface State {
 	toasts: Toast[];
 	title: string | null;
 	editorText: { text: string; nonce: number; images?: ImageContent[]; append?: boolean } | null;
+	/** The composer writes a goal: a new one (its "Goal" switch is on) or the open goal's rewritten objective. Tied to the chat it was set in (null: the new-chat page). */
+	goalCompose: GoalCompose | null;
 	/** True once the first connection has restored (or decided not to restore) a session. */
 	booted: boolean;
 	/** Folder picked on the new-chat page while its chat is being created (a worktree can take seconds); shown at once. */
@@ -285,6 +287,7 @@ export const useStore = create<State>(() => ({
 	toasts: [],
 	title: null,
 	editorText: null,
+	goalCompose: null,
 	booted: false,
 	pendingWorkspace: null,
 	draftWorkspace: null,
@@ -1536,6 +1539,38 @@ export async function controlGoal(action: "pause" | "resume" | "clear"): Promise
 	const goal = await callNewer("goal.control", (c) => c.rpc("goal.control", { sessionId: session.id, action }));
 	const current = get().session;
 	if (goal !== undefined && current?.id === session.id) set({ session: { ...current, goal } });
+}
+
+export interface GoalCompose {
+	mode: "new" | "edit";
+	sessionId: string | null;
+}
+
+/** Switch the composer into writing a goal, or back (null). Editing puts the current objective in the box. */
+export function setGoalCompose(mode: GoalCompose["mode"] | null): void {
+	const session = get().session;
+	if (!mode) {
+		// Leaving an edit takes the objective back out of the box; leaving the Goal switch keeps what was typed.
+		const wasEditing = get().goalCompose?.mode === "edit";
+		return set(wasEditing ? { goalCompose: null, editorText: { text: "", nonce: Date.now() } } : { goalCompose: null });
+	}
+	if (mode === "edit") {
+		const objective = session?.goal?.objective;
+		if (!session || !objective) return;
+		set({ goalCompose: { mode, sessionId: session.id }, editorText: { text: objective, nonce: Date.now() } });
+		return;
+	}
+	set({ goalCompose: { mode, sessionId: session?.id ?? null } });
+}
+
+/** Rewrite the open conversation's goal objective; false when it did not go through. */
+export async function setGoalObjective(objective: string): Promise<boolean> {
+	const session = get().session;
+	if (!session) return false;
+	const goal = await call((c) => c.rpc("goal.setObjective", { sessionId: session.id, objective }));
+	const current = get().session;
+	if (goal !== undefined && current?.id === session.id) set({ session: { ...current, goal } });
+	return goal !== undefined;
 }
 
 /** Change the open conversation's goal turn budget. */

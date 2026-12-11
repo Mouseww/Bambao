@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Bambao · 目标（/goal）照 Codex 桌面版</title>
+<style>
+:root {
+	--ink-950: #1c1814; --ink-900: #242019; --ink-850: #2b261f; --ink-800: #342e27; --ink-700: #443c34;
+	--ink-600: #574d43; --ink-500: #7a6d62; --ink-400: #a09387; --ink-300: #c0b4a7; --ink-200: #d7ccbf; --ink-100: #e9e0d5;
+	--ember-600: #e0420f; --ember-500: #ff5a1f; --ember-400: #ff7a2f; --ember-300: #ffa055; --ember-200: #ffc061;
+	--moss: #9bc77a; --sky: #7fb2d9; --amber: #f2b84b;
+	--display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+	--sans: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+	--mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #0f0d0b; color: var(--ink-100); font: 13px/1.5 var(--sans); padding: 20px 24px 48px; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+/* page chrome, not part of the product */
+.deck-head { display: flex; align-items: baseline; gap: 16px; margin: 0 auto 14px; max-width: 1280px; }
+.deck-head h1 { font: 600 18px var(--display); }
+.deck-head p { color: var(--ink-500); font-size: 12px; }
+.deck-tabs { display: flex; gap: 6px; margin: 0 auto 14px; max-width: 1280px; flex-wrap: wrap; }
+.deck-tabs button { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--ink-800); color: var(--ink-400); font-size: 12px; }
+.deck-tabs button.on { background: var(--ink-800); color: var(--ink-100); border-color: var(--ink-700); }
+.deck-note { max-width: 1280px; margin: 14px auto 0; color: var(--ink-400); font-size: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 24px; }
+.deck-note b { color: var(--ember-300); font-weight: 600; margin-right: 4px; }
+.pane { display: none; }
+.pane.on { display: block; }
+
+/* app frame */
+.app { max-width: 1280px; height: 800px; margin: 0 auto; display: flex; border-radius: 12px; overflow: hidden; border: 1px solid var(--ink-800); background: var(--ink-950); box-shadow: 0 30px 80px -30px #000; }
+.side { width: 264px; flex-shrink: 0; background: var(--ink-900); border-right: 1px solid var(--ink-800); display: flex; flex-direction: column; }
+.titlebar { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; color: var(--ink-400); font-size: 12px; }
+.dot3 { display: flex; gap: 6px; } .dot3 i { width: 10px; height: 10px; border-radius: 50%; background: var(--ink-700); }
+.nav { padding: 4px 8px; display: grid; gap: 1px; }
+.nav a { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; color: var(--ink-300); font-size: 13px; }
+.nav a svg { color: var(--ink-400); }
+.nav a kbd { margin-left: auto; font: 11px var(--mono); color: var(--ink-500); }
+.nav a.on { background: var(--ink-800); color: var(--ink-100); }
+.nav a.on svg { color: var(--ember-300); }
+.nav a.gone { opacity: .55; text-decoration: line-through; text-decoration-color: var(--ember-500); }
+.side h6 { font-size: 11px; font-weight: 600; color: var(--ink-500); padding: 14px 18px 4px; letter-spacing: .03em; }
+.conv { padding: 0 8px; display: grid; gap: 1px; overflow: hidden; }
+.conv a { padding: 6px 10px; border-radius: 8px; color: var(--ink-300); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv a.on { background: var(--ink-800); color: var(--ink-100); }
+.side .foot { margin-top: auto; border-top: 1px solid var(--ink-800); padding: 10px 14px; color: var(--ink-400); font-size: 12px; display: flex; gap: 8px; align-items: center; }
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main .bar { height: 38px; display: flex; align-items: center; padding: 0 18px; color: var(--ink-500); font-size: 12px; border-bottom: 1px solid transparent; }
+.scroll { flex: 1; overflow: hidden; padding: 26px 32px 20px; background: radial-gradient(900px 380px at 50% -40px, rgba(255, 90, 31, .07), transparent 70%); }
+.col { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 26px; }
+
+/* hero + composer */
+.hero { text-align: center; padding-top: 6px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; margin: 0 auto 10px; background: linear-gradient(145deg, var(--ember-400), var(--ember-600)); display: grid; place-items: center; color: #fff; font: 700 17px var(--display); }
+.hero h2 { font: 600 20px var(--display); letter-spacing: -.01em; }
+.hero p { color: var(--ink-500); font-size: 12px; margin-top: 3px; }
+.rail { display: flex; gap: 6px; margin-top: 14px; overflow: hidden; }
+.rail span { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--ink-700); background: rgba(36, 32, 25, .7); color: var(--ink-300); font-size: 13px; white-space: nowrap; }
+.rail span svg { color: var(--ember-400); width: 14px; height: 14px; }
+
+.box { margin-top: 10px; border: 1px solid var(--ink-700); background: rgba(36, 32, 25, .88); border-radius: 18px; padding: 14px 14px 10px; box-shadow: 0 10px 40px -12px rgba(0, 0, 0, .55); text-align: left; }
+.box:focus-within, .box.focus { border-color: rgba(255, 90, 31, .5); box-shadow: 0 0 0 4px rgba(255, 160, 85, .06), 0 10px 40px -12px rgba(0, 0, 0, .55); }
+.box .ta { min-height: 74px; color: var(--ink-100); font-size: 15px; line-height: 1.6; padding: 2px 4px; }
+.box .ta.ph { color: var(--ink-500); }
+.tools { display: flex; align-items: center; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.tools .sp { flex: 1; min-width: 4px; }
+.circ { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--ink-700); display: grid; place-items: center; color: var(--ink-400); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 99px; color: var(--ink-400); font-size: 13px; white-space: nowrap; }
+.chip svg { width: 14px; height: 14px; }
+.chip .c { width: 12px; height: 12px; opacity: .6; }
+.chip:hover, .chip.open { background: var(--ink-800); color: var(--ink-100); }
+.chip .sub { color: var(--ink-500); }
+.send { width: 32px; height: 32px; border-radius: 50%; background: var(--ember-500); color: #fff; display: grid; place-items: center; margin-left: 4px; }
+.send.off { opacity: .4; }
+
+/* the thinking toggle: lit when on, dim when off */
+.think { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 99px; font-size: 13px; border: 1px solid var(--ink-700); color: var(--ink-500); background: transparent; transition: .15s; }
+.think svg { width: 14px; height: 14px; }
+.think.on { color: var(--ember-200); border-color: rgba(255, 122, 47, .55); background: rgba(255, 90, 31, .13); box-shadow: 0 0 14px -4px rgba(255, 90, 31, .5); }
+.think.on svg { color: var(--ember-300); }
+.think.na { opacity: .35; border-style: dashed; }
+
+/* dashboard cards */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.card { border: 1px solid var(--ink-800); background: rgba(36, 32, 25, .6); border-radius: 12px; padding: 14px 16px; }
+.card.wide { grid-column: 1 / -1; }
+.card h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-100); margin-bottom: 8px; }
+.card h3 svg { color: var(--ember-300); width: 15px; height: 15px; }
+.card h3 em { margin-left: auto; font-style: normal; font-weight: 400; color: var(--ink-500); font-size: 12px; }
+.card p, .card li { color: var(--ink-400); font-size: 12.5px; }
+.card ul { list-style: none; display: grid; gap: 6px; }
+.card li { display: flex; align-items: center; gap: 8px; color: var(--ink-200); font-size: 13px; }
+.card li .pj { margin-left: auto; font: 11px var(--mono); color: var(--ink-500); }
+.dotr { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+.dotd { width: 8px; height: 8px; border-radius: 50%; background: rgba(155, 199, 122, .75); }
+.ask { border-color: rgba(242, 184, 75, .35); background: rgba(242, 184, 75, .06); }
+.ask .opts { display: flex; gap: 6px; margin-top: 8px; }
+.ask .opts span { border: 1px solid var(--ink-700); background: var(--ink-800); border-radius: 7px; padding: 3px 10px; font-size: 12px; color: var(--ink-100); }
+
+/* floating menus */
+.pop { background: var(--ink-850); border: 1px solid var(--ink-700); border-radius: 12px; padding: 6px; box-shadow: 0 18px 50px -14px #000; font-size: 13px; }
+.pop .h { padding: 6px 10px 4px; font-size: 11px; color: var(--ink-500); }
+.pop .it { display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; border-radius: 8px; color: var(--ink-200); }
+.pop .it small { display: block; color: var(--ink-500); font-size: 11.5px; }
+.pop .it.on { background: rgba(255, 90, 31, .1); color: var(--ember-200); }
+.pop .it .ck { margin-left: auto; color: var(--ember-300); }
+
+/* chat after the first send */
+.msg { display: flex; flex-direction: column; gap: 14px; }
+.u { align-self: flex-end; max-width: 78%; background: var(--ink-800); border-radius: 14px 14px 4px 14px; padding: 9px 13px; color: var(--ink-100); font-size: 14px; }
+.a { color: var(--ink-200); font-size: 14px; line-height: 1.7; }
+.tc { border: 1px solid var(--ink-800); border-radius: 10px; padding: 8px 12px; background: rgba(36, 32, 25, .5); color: var(--ink-400); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
+
+/* spec sheet for tab 2 */
+.stage { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px; }
+.spec { border: 1px solid var(--ink-800); border-radius: 14px; background: var(--ink-900); padding: 16px 18px 20px; }
+.spec figcaption { font-weight: 600; margin-bottom: 4px; }
+.spec figcaption em { display: block; font-style: normal; font-weight: 400; color: var(--ink-500); font-size: 12px; margin-top: 2px; }
+.spec .demo { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.spec .lab { font-size: 11px; color: var(--ink-500); margin-top: 6px; text-align: center; }
+.wide2 { grid-column: 1 / -1; }
+/* ---- goal, after the Codex desktop app: a progress row sitting on the composer ---- */
+.new { outline: 1.5px dashed rgba(255, 160, 85, .55); outline-offset: 4px; border-radius: 14px; }
+.dock { position: relative; }
+/* the row is the composer's top edge: same width minus an inset, rounded only on top, no gap */
+.grow { margin: 0 18px; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 8px 0 13px; border: 1px solid var(--ink-700); border-bottom: 0; border-radius: 12px 12px 0 0; background: rgba(43, 38, 31, .92); font-size: 12.5px; color: var(--ink-400); }
+.grow .ic { width: 14px; height: 14px; flex-shrink: 0; }
+.grow .st { flex-shrink: 0; font-weight: 600; color: var(--ink-100); }
+.grow .obj { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grow .tm { flex-shrink: 0; font: 12px var(--mono); color: var(--ink-400); }
+.grow .tn { flex-shrink: 0; font: 12px var(--mono); color: var(--ink-500); }
+.grow .ib { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--ink-400); flex-shrink: 0; }
+.grow .ib svg { width: 14px; height: 14px; }
+.grow .ib.hot { color: var(--ember-300); background: rgba(255, 90, 31, .12); }
+.grow .txt { height: 26px; padding: 0 9px; border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; color: var(--ember-200); background: rgba(255, 90, 31, .12); font-size: 12px; white-space: nowrap; }
+.grow .txt svg { width: 13px; height: 13px; }
+.grow + .box { margin-top: 0; }
+.t-active { color: var(--ember-300); } .t-blocked, .t-limit { color: var(--amber); } .t-complete { color: var(--moss); } .t-paused { color: var(--ink-400); }
+.pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--ember-400); animation: pl 1.6s infinite; flex-shrink: 0; }
+@keyframes pl { 0% { box-shadow: 0 0 0 0 rgba(255, 122, 47, .6); } 70%, 100% { box-shadow: 0 0 0 7px rgba(255, 122, 47, 0); } }
+.tip { position: absolute; padding: 4px 8px; border-radius: 6px; background: var(--ink-700); color: var(--ink-100); font-size: 11.5px; white-space: nowrap; box-shadow: 0 6px 20px -6px #000; }
+
+/* the composer's Goal switch, next to the mode picker */
+.gchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 11px; margin-left: 4px; border-left: 1px solid var(--ink-700); color: var(--ink-400); font-size: 13px; }
+.gchip svg { width: 14px; height: 14px; }
+.gchip.on { color: var(--ember-200); border-left-color: transparent; background: rgba(255, 90, 31, .13); border-radius: 99px; box-shadow: inset 0 0 0 1px rgba(255, 122, 47, .5); margin-left: 6px; }
+.gchip.on svg { color: var(--ember-300); }
+.lead { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(255, 90, 31, .14); color: var(--ember-200); font: 600 11.5px var(--sans); margin-right: 6px; vertical-align: 2px; }
+.lead svg { width: 12px; height: 12px; }
+
+.marker { display: flex; align-items: center; gap: 8px; color: var(--ink-500); font-size: 12px; }
+.marker::before, .marker::after { content: ""; flex: 1; height: 1px; background: var(--ink-800); }
+.marker svg { width: 13px; height: 13px; color: rgba(255, 122, 47, .7); }
+.goalmsg { align-self: flex-end; max-width: 78%; border: 1px solid rgba(255, 122, 47, .3); background: rgba(255, 90, 31, .07); border-radius: 14px 14px 4px 14px; padding: 9px 13px; font-size: 14px; }
+.goalmsg small { display: flex; align-items: center; gap: 5px; color: var(--ember-300); font: 600 11px var(--mono); margin-bottom: 3px; }
+.goalmsg small svg { width: 12px; height: 12px; }
+
+.setrow { display: flex; align-items: center; gap: 24px; padding: 14px 0; border-top: 1px solid var(--ink-800); }
+.setrow .l { flex: 1; } .setrow .l b { font-weight: 500; font-size: 13.5px; } .setrow .l p { color: var(--ink-500); font-size: 12px; margin-top: 2px; }
+.setrow .num { width: 90px; height: 32px; border-radius: 8px; border: 1px solid var(--ink-700); background: var(--ink-900); font: 13px var(--mono); display: flex; align-items: center; padding: 0 10px; }
+.setrow .sw { width: 34px; height: 20px; border-radius: 99px; background: var(--ember-500); position: relative; } .setrow .sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.setrow .sel { height: 32px; border-radius: 8px; border: 1px solid var(--ink-700); background: var(--ink-900); padding: 0 10px; display: flex; align-items: center; gap: 8px; color: var(--ink-200); font-size: 12.5px; }
+.compare { max-width: 1280px; margin: 0 auto 14px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.compare div { border: 1px solid var(--ink-800); border-radius: 10px; padding: 10px 12px; background: var(--ink-900); font-size: 12px; color: var(--ink-400); }
+.compare div b { display: block; color: var(--ink-100); font-size: 12.5px; margin-bottom: 3px; }
+.ref { max-width: 1280px; margin: 0 auto 14px; border: 1px solid var(--ink-800); border-radius: 10px; padding: 10px 14px; background: #f4f4f4; color: #202020; font: 12px -apple-system, "Segoe UI", sans-serif; }
+.ref .lbl { color: #777; margin-bottom: 6px; }
+.ref .row { display: flex; align-items: center; gap: 8px; border: 1px solid rgba(0,0,0,.08); border-bottom: 0; border-radius: 10px 10px 0 0; padding: 7px 11px; margin: 0 18px; color: #777; background: #fff; }
+.ref .row b { color: #222; font-weight: 500; }
+.ref .row .o { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ref .cmp { border: 1px solid rgba(0,0,0,.08); border-radius: 14px; padding: 12px 14px 9px; background: #fff; color: #aaa; }
+.ref .cmp .bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: #666; }
+.ref .cmp .bar .g { border-left: 1px solid rgba(0,0,0,.1); padding-left: 10px; color: #777; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+	<symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
+	<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+	<symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></symbol>
+	<symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
+	<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+	<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+	<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
+	<symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01"/></symbol>
+	<symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></symbol>
+	<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></symbol>
+	<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+	<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+	<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+	<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/></symbol>
+	<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
+	<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+	<symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/></symbol>
+	<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 4v11M8 8l4-4 4 4M5 14v6h14v-6"/></symbol>
+	<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+	<symbol id="i-clip" viewBox="0 0 24 24"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/></symbol>
+	<symbol id="i-q" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></symbol>
+	<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+	<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+	<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></symbol>
+	<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+	<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+	<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></symbol>
+	<symbol id="i-turns" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></symbol>
+</defs></svg>
+
+<div class="deck-head"><h1>目标（/goal）照 Codex 桌面版改</h1><p>虚线框是新的或改过的部分；其余照现在的 Bambao</p></div>
+
+<div class="ref">
+	<div class="lbl">参照：Codex 桌面版官方文档里的示意（按原结构重画）</div>
+	<div class="row"><svg style="width:13px;height:13px"><use href="#i-target"/></svg><b>Paused goal</b><span class="o">Migrate this codebase from JavaScript to TypeScript. Th...</span><span>10h 9m</span><svg style="width:13px;height:13px"><use href="#i-play"/></svg><svg style="width:13px;height:13px"><use href="#i-pen"/></svg><svg style="width:13px;height:13px"><use href="#i-trash"/></svg></div>
+	<div class="cmp">Ask for follow-up changes<div class="bar"><span>＋</span><span style="color:#2864b3">Auto-review</span><span class="g">◎ Goal</span><span style="flex:1"></span><span>Medium</span></div></div>
+</div>
+
+<div class="compare">
+	<div><b>1. 进度行贴在输入框上</b>和 Codex 一样：图标、状态、目标、已用时间，右边三个图标按钮（暂停/继续、编辑、清除）。去掉现在那张独立的目标卡片。</div>
+	<div><b>2. 输入框里有「目标」开关</b>打开后，发出去的这条就是目标，不用记 /goal 命令；/goal 仍然能用。</div>
+	<div><b>3. 在输入框里改目标</b>点编辑，目标文字放进输入框，前面标「编辑目标」，发送就是保存，沿用当前进度。</div>
+	<div><b>4. 轮数留着，但退到旁边</b>Codex 只显示时间。我们有轮数上限，所以时间后面淡色带「3/30 轮」，点它改上限。默认轮数在「设置 → 对话」。</div>
+</div>
+
+<div class="deck-tabs">
+	<button class="on" data-t="a">A. 运行中</button>
+	<button data-t="b">B. 各种状态</button>
+	<button data-t="c">C. 新建和编辑目标</button>
+	<button data-t="d">D. 设置 → 对话</button>
+</div>
+
+<div class="pane on" id="a">
+<div class="app" style="height:720px">
+	<aside class="side">
+		<div class="titlebar"><span class="dot3"><i></i><i></i><i></i></span></div>
+		<nav class="nav">
+			<a><svg><use href="#i-pen"/></svg>新对话<kbd>Ctrl N</kbd></a>
+			<a><svg><use href="#i-search"/></svg>搜索<kbd>Ctrl K</kbd></a>
+		</nav>
+		<h6>Bambao</h6>
+		<div class="conv"><a class="on">把测试覆盖率提到 80%</a><a>修复托盘菜单错位</a><a>整理发版说明</a></div>
+		<div class="foot"><svg><use href="#i-user"/></svg>Webber · 积分 1,280</div>
+	</aside>
+	<section class="main">
+		<div class="bar">Bambao / 把测试覆盖率提到 80%</div>
+		<div class="scroll" style="display:flex;flex-direction:column;padding-bottom:16px"><div class="col" style="flex:1;width:100%">
+			<div class="msg">
+				<div class="goalmsg"><small><svg><use href="#i-target"/></svg>目标</small>把 packages/core 的测试覆盖率提到 80%，只改 test 目录和必要的导出，npm test 全绿后停</div>
+				<div class="a">先跑一遍覆盖率，看缺口在哪几个模块。</div>
+				<div class="tc"><svg><use href="#i-check"/></svg>已执行 3 个命令，读取 12 个文件<span style="margin-left:auto;font:11px var(--mono)">48.2s</span></div>
+				<div class="marker"><svg><use href="#i-target"/></svg>目标 · 第 2 轮</div>
+				<div class="a">补了 config 和 goal 两个模块的测试，覆盖率 61% → 70%。</div>
+				<div class="tc"><svg><use href="#i-check"/></svg>已修改 4 个文件，执行 5 个命令<span style="margin-left:auto;font:11px var(--mono)">2m 11s</span></div>
+				<div class="marker"><svg><use href="#i-target"/></svg>目标 · 第 3 轮</div>
+			</div>
+			<div style="flex:1"></div>
+
+			<div class="dock">
+				<span class="tip" style="right:86px;top:-28px">暂停</span>
+				<div class="grow new" style="outline-offset:3px">
+					<span class="pulse"></span>
+					<span class="st">自动推进中</span>
+					<span class="obj">把 packages/core 的测试覆盖率提到 80%，只改 test 目录和必要的导出，npm test 全绿后停</span>
+					<span class="tm">12m</span>
+					<span class="tn">· 3/30 轮</span>
+					<span class="ib" style="background:var(--ink-800);color:var(--ink-100)"><svg><use href="#i-pause"/></svg></span>
+					<span class="ib"><svg><use href="#i-pen"/></svg></span>
+					<span class="ib"><svg><use href="#i-trash"/></svg></span>
+				</div>
+				<div class="box">
+					<div class="ta ph" style="min-height:44px">补充说明会在下一轮带给 Agent，目标继续</div>
+					<div class="tools">
+						<span class="circ"><svg><use href="#i-plus"/></svg></span>
+						<span class="chip"><svg><use href="#i-bot"/></svg>Claude Code<svg class="c"><use href="#i-chev"/></svg></span>
+						<span class="gchip new" style="outline-offset:2px"><svg><use href="#i-target"/></svg>目标</span>
+						<span class="sp"></span>
+						<span class="chip">claude-sonnet-5-5<svg class="c"><use href="#i-chev"/></svg></span>
+						<span class="think on"><svg><use href="#i-brain"/></svg>思考</span>
+						<span class="chip"><svg><use href="#i-shield"/></svg>默认<svg class="c"><use href="#i-chev"/></svg></span>
+						<span class="send off"><svg><use href="#i-up"/></svg></span>
+					</div>
+				</div>
+			</div>
+		</div></div>
+	</section>
+</div>
+<div class="deck-note">
+	<div><b>进度行</b>是输入框的上沿，不再是单独一张卡片。三个按钮只有图标，悬停显示「暂停 / 编辑目标 / 清除目标」。</div>
+	<div><b>已用时间</b>只算 Agent 在跑的时间，暂停期间不走（Codex 的做法）。</div>
+	<div><b>「目标」开关</b>放在 Agent 选择旁边，用竖线隔开，和 Codex 的位置一致。已有目标时它只是标识，不能再开一个。</div>
+	<div><b>点目标文字</b>展开全文（行变高，最多 4 行），再点收起。</div>
+</div>
+</div>
+
+<div class="pane" id="b">
+<div class="stage">
+	<figure class="spec wide2">
+		<figcaption>进度行的五种状态<em>按钮集合照 Codex：进行中给「暂停」，暂停 / 受阻给「继续」，到上限给「再给 N 轮」；编辑和清除一直都在</em></figcaption>
+		<div style="display:grid;gap:18px;margin-top:16px">
+			<div class="grow" style="border-bottom:1px solid var(--ink-700);border-radius:12px"><span class="pulse"></span><span class="st">自动推进中</span><span class="obj">把 packages/core 的测试覆盖率提到 80%，只改 test 目录和必要的导出…</span><span class="tm">12m</span><span class="tn">· 3/30 轮</span><span class="ib"><svg><use href="#i-pause"/></svg></span><span class="ib"><svg><use href="#i-pen"/></svg></span><span class="ib"><svg><use href="#i-trash"/></svg></span></div>
+			<div class="grow" style="border-bottom:1px solid var(--ink-700);border-radius:12px"><svg class="ic t-paused"><use href="#i-target"/></svg><span class="st">已暂停</span><span class="obj">把 packages/core 的测试覆盖率提到 80%，只改 test 目录和必要的导出…</span><span class="tm">12m</span><span class="tn">· 3/30 轮</span><span class="ib hot"><svg><use href="#i-play"/></svg></span><span class="ib"><svg><use href="#i-pen"/></svg></span><span class="ib"><svg><use href="#i-trash"/></svg></span></div>
+			<div class="grow" style="border:1px solid rgba(242,184,75,.4);border-radius:12px"><svg class="ic t-blocked"><use href="#i-alert"/></svg><span class="st t-blocked">需要你介入</span><span class="obj" style="color:var(--ink-300)">npm test 需要数据库，本机没有 Postgres，没法继续验证</span><span class="tm">18m</span><span class="tn">· 5/30 轮</span><span class="ib hot"><svg><use href="#i-play"/></svg></span><span class="ib"><svg><use href="#i-pen"/></svg></span><span class="ib"><svg><use href="#i-trash"/></svg></span></div>
+			<div class="grow" style="border:1px solid rgba(242,184,75,.4);border-radius:12px"><svg class="ic t-limit"><use href="#i-turns"/></svg><span class="st t-limit">已达轮数上限</span><span class="obj">把 packages/core 的测试覆盖率提到 80%，只改 test 目录和必要的导出…</span><span class="tm">1h 32m</span><span class="tn">· 30/30 轮</span><span class="txt"><svg><use href="#i-play"/></svg>再给 30 轮</span><span class="ib"><svg><use href="#i-pen"/></svg></span><span class="ib"><svg><use href="#i-trash"/></svg></span></div>
+			<div class="grow" style="border:1px solid rgba(155,199,122,.35);border-radius:12px"><svg class="ic t-complete"><use href="#i-check"/></svg><span class="st t-complete">已完成</span><span class="obj" style="color:var(--ink-300)">覆盖率 81.4%，npm test 全绿</span><span class="tm">42m</span><span class="tn">· 9 轮</span><span class="ib"><svg><use href="#i-x"/></svg></span></div>
+		</div>
+		<p style="color:var(--ink-500);font-size:12px;margin-top:14px">受阻和已完成时，目标文字的位置换成 Agent 给的原因或总结。已完成只留一个关闭按钮，关掉后进度行消失。</p>
+	</figure>
+</div>
+</div>
+
+<div class="pane" id="c">
+<div class="stage">
+	<figure class="spec">
+		<figcaption>新建目标：打开「目标」开关<em>输入框提示变成写目标的说法；发出去就开始自动推进。也可以照旧输入 /goal</em></figcaption>
+		<div class="demo" style="display:block">
+			<div class="box new focus" style="margin-top:4px">
+				<div class="ta ph" style="min-height:64px;font-size:14px">要达成什么，做到什么程度算完成？例如：npm test 全绿后停</div>
+				<div class="tools">
+					<span class="circ"><svg><use href="#i-plus"/></svg></span>
+					<span class="chip"><svg><use href="#i-bot"/></svg>Claude Code<svg class="c"><use href="#i-chev"/></svg></span>
+					<span class="gchip on"><svg><use href="#i-target"/></svg>目标</span>
+					<span class="sp"></span>
+					<span class="send off"><svg><use href="#i-up"/></svg></span>
+				</div>
+			</div>
+		</div>
+	</figure>
+
+	<figure class="spec">
+		<figcaption>编辑目标：在输入框里改<em>点进度行的笔，目标全文进到输入框，前面标「编辑目标」。发送就是保存，轮数和用时接着算；Esc 或 × 取消</em></figcaption>
+		<div class="demo" style="display:block">
+			<div class="dock new" style="outline-offset:6px">
+				<div class="grow" style="margin:0 18px"><svg class="ic t-paused"><use href="#i-target"/></svg><span class="st">已暂停</span><span class="obj">正在编辑…</span><span class="tm">12m</span><span class="tn">· 3/30 轮</span></div>
+				<div class="box focus">
+					<div class="ta" style="min-height:64px;font-size:14px"><span class="lead"><svg><use href="#i-pen"/></svg>编辑目标<svg style="margin-left:2px"><use href="#i-x"/></svg></span>把 packages/core 和 packages/protocol 的测试覆盖率提到 80%，只改 test 目录和必要的导出，npm test 全绿后停</div>
+					<div class="tools">
+						<span class="circ"><svg><use href="#i-plus"/></svg></span>
+						<span class="sp"></span>
+						<span class="send"><svg><use href="#i-check"/></svg></span>
+					</div>
+				</div>
+			</div>
+		</div>
+	</figure>
+</div>
+</div>
+
+<div class="pane" id="d">
+<div class="app" style="height:600px">
+	<aside class="side">
+		<div class="titlebar"><span class="dot3"><i></i><i></i><i></i></span></div>
+		<nav class="nav">
+			<a><svg><use href="#i-layers"/></svg>通用</a>
+			<a><svg><use href="#i-pen"/></svg>外观</a>
+			<a class="on"><svg><use href="#i-q"/></svg>对话</a>
+			<a><svg><use href="#i-bot"/></svg>Agent</a>
+			<a><svg><use href="#i-globe"/></svg>AI 网关</a>
+		</nav>
+	</aside>
+	<section class="main">
+		<div class="bar">设置 / 对话</div>
+		<div class="scroll" style="background:none"><div class="col" style="gap:0">
+			<h2 style="font:600 20px var(--display)">对话</h2>
+			<p style="color:var(--ink-500);font-size:12px;margin:2px 0 18px">对话里的默认行为</p>
+			<h6 style="font-size:11px;color:var(--ink-500);font-weight:600;margin-bottom:4px">会话</h6>
+			<div class="setrow"><div class="l"><b>自动压缩上下文</b><p>上下文快满时自动压缩较早的内容</p></div><span class="sw"></span></div>
+			<div class="setrow"><div class="l"><b>默认权限模式</b><p>新对话一开始使用的权限模式</p></div><span class="sel">默认：编辑文件、执行命令前先询问<svg style="width:12px;height:12px"><use href="#i-chev"/></svg></span></div>
+			<div class="setrow"><div class="l"><b>默认思考力度</b><p>新对话一开始使用的思考力度</p></div><span class="sel">中<svg style="width:12px;height:12px"><use href="#i-chev"/></svg></span></div>
+			<div class="setrow new" style="padding-left:8px;padding-right:8px"><div class="l"><b>目标（/goal）默认轮数</b><p>用 /goal 设定目标时，没有写 --turns 的话最多自动跑多少轮（1–1000）。到上限后可点「再给 N 轮」继续。</p></div><span class="num">30</span></div>
+		</div></div>
+	</section>
+</div>
+<div class="deck-note"><div><b>位置</b>从「通用 → 工作区」移到「对话 → 会话」。（这一步已经改在代码里，未提交）</div></div>
+</div>
+<script>
+document.querySelectorAll('.deck-tabs button').forEach((b) => b.addEventListener('click', () => {
+	document.querySelectorAll('.deck-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+	document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === b.dataset.t));
+}));
+const start = document.querySelector(`.deck-tabs button[data-t="${location.hash.slice(1)}"]`);
+if (start) start.click();
+document.querySelectorAll('.think').forEach((el) => el.addEventListener('click', () => { if (!el.classList.contains('na')) el.classList.toggle('on'); }));
+</script>
+</body></html>

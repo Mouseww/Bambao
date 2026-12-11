@@ -14,7 +14,7 @@ import { inputAt, rememberInput } from "../lib/inputHistory.ts";
 import { loadDraft, NEW_CHAT_DRAFT, newChatDraft, saveDraft, switchDraft } from "../lib/drafts.ts";
 import { aliasKey, type SendMode, setPrefs, usePrefs } from "../lib/prefs.ts";
 import { useChoiceFor } from "../lib/choice.ts";
-import { abortRun, openAskTab, openSettings, pluginCall, sendPrompt, setModel, setPermissionMode, setThinking, toast, useSessionPick, useSpace, useStore, materializeWorkspace } from "../lib/store.ts";
+import { abortRun, openAskTab, openSettings, pluginCall, sendPrompt, setGoalCompose, setGoalObjective, setModel, setPermissionMode, setThinking, toast, useSessionPick, useSpace, useStore, materializeWorkspace } from "../lib/store.ts";
 import { sendAsk } from "../lib/ask.ts";
 import { BACK_LAYER, useBackLayer } from "../lib/back.ts";
 import { useIsMobile, useVisualViewport } from "../lib/viewport.ts";
@@ -24,6 +24,7 @@ import { ModePicker } from "./ModePicker.tsx";
 import { RunSettings } from "./RunSettings.tsx";
 import { RuntimeMenu } from "./RuntimeMenu.tsx";
 import { GoalBar } from "./GoalBar.tsx";
+import { GoalToggle } from "./GoalToggle.tsx";
 import { nextPermissionMode, PermissionPicker } from "./PermissionPicker.tsx";
 import { VoiceButton } from "./VoiceButton.tsx";
 import { usePopover } from "./TitleBar.tsx";
@@ -40,6 +41,11 @@ const M = defineMessages({
 		placeholderStreaming: "回复中… 按“{mode}”发送  (Esc 中断)",
 		placeholderViewOnly: "对方只给了你查看权限，不能在这里发消息",
 		placeholderChoice: "也可以直接在这里回复，代替选择上面的选项",
+		placeholderGoal: "要达成什么，做到什么程度算完成？例如：npm test 全绿后停",
+		placeholderGoalEdit: "改写目标，发送即保存",
+		goalEdit: "编辑目标",
+		goalEditCancel: "取消编辑（Esc）",
+		goalSave: "保存目标",
 		sharedLocked: "共享会话：用的是对方的模型和设置，对方没有给你修改的权限",
 		steer: "插队",
 		followUp: "排队",
@@ -100,6 +106,11 @@ const M = defineMessages({
 		placeholderStreaming: "Replying… sends as \"{mode}\"  (Esc to stop)",
 		placeholderViewOnly: "The owner shared this chat for viewing only; you cannot send messages here.",
 		placeholderChoice: "Or reply here instead of picking an option above",
+		placeholderGoal: "What should be achieved, and when is it done? e.g. stop when npm test passes",
+		placeholderGoalEdit: "Rewrite the goal; sending saves it",
+		goalEdit: "Edit goal",
+		goalEditCancel: "Cancel editing (Esc)",
+		goalSave: "Save goal",
 		sharedLocked: "Shared chat: it runs on the owner's models and settings, and they did not let you change them",
 		steer: "Steer",
 		followUp: "Queue",
@@ -682,6 +693,10 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	const ref = useRef<HTMLTextAreaElement>(null);
 	const streaming = session?.isStreaming ?? false;
 	const choosing = useChoiceFor(session?.id) !== undefined;
+	// The composer writes a goal: the Goal switch is on (new) or the open goal is being rewritten (edit). Only in the chat it was set in.
+	const goalCompose = useStore((s) => (s.goalCompose && s.goalCompose.sessionId === (s.session?.id ?? null) ? s.goalCompose.mode : null));
+	const editingGoal = goalCompose === "edit" && !newChat;
+	const newGoal = goalCompose === "new";
 	const view = useStore((s) => s.view);
 	const [expanded, setExpanded] = useState(false);
 	const expandedRef = useRef<HTMLTextAreaElement>(null);
@@ -822,6 +837,15 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 			if (question && !(await sendAsk(question, session.id))) setText(value);
 			return true;
 		}
+		// Rewriting the goal: sending saves the new objective; nothing goes to the agent until the next goal turn.
+		if (editingGoal && session) {
+			if (!value) return false;
+			haptic("tap");
+			if (!(await setGoalObjective(value))) return false;
+			setGoalCompose(null);
+			saveDraft(shownKey, { text: "", images, docs });
+			return true;
+		}
 		// The copy from the last visit is on screen and not followed yet; sending waits the moment until the real one is in.
 		if (session?.preview) return false;
 		if (!session && !draftPath) {
@@ -842,7 +866,10 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		setDocs([]);
 		const mode = session?.capabilities && !session.capabilities.steering ? "followUp" : sendMode;
 		haptic("tap");
-		const ok = await sendPrompt(value, streaming ? mode : undefined, attached, attachedDocs);
+		// With the Goal switch on, the message is the objective of a new goal (the same as typing /goal before it).
+		const asGoal = newGoal && !!value && !value.startsWith("/");
+		const ok = await sendPrompt(asGoal ? `/goal ${value}` : value, streaming ? mode : undefined, attached, attachedDocs);
+		if (ok && asGoal) setGoalCompose(null);
 		if (!ok) {
 			// This composer may be gone by now (the pending echo swaps the new-chat page for the chat): keep it as the draft too.
 			saveDraft(shownKey, { text: value, images: attached, docs: attachedDocs });
@@ -981,6 +1008,12 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 				return;
 			}
 		}
+		// Esc leaves goal editing (and puts the box back to empty) before anything else.
+		if (e.key === "Escape" && editingGoal && !e.nativeEvent.isComposing) {
+			e.preventDefault();
+			setGoalCompose(null);
+			return;
+		}
 		// Esc leaves the expanded sheet first; while a reply is running it still stops that instead.
 		if (e.key === "Escape" && expanded && !streaming) {
 			e.preventDefault();
@@ -1050,8 +1083,9 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 				</div>
 			)}
 
-			{!newChat && <GoalBar />}
 			{session?.worktree ? <WorktreePanel /> : <SessionChanges />}
+			{/* The goal row is the box's top edge, so it sits right on it. */}
+			{!newChat && <GoalBar />}
 
 			<div
 				className={clsx(
@@ -1072,6 +1106,23 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					/>
 				)}
 				{lacksVision && <div className="px-4 pt-2 text-xs text-ember-300">{t("noVision")}</div>}
+				{editingGoal && (
+					<div className="px-4 pt-2.5">
+						<span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-ember-500/14 pr-1 pl-2 text-xs font-medium text-ember-200">
+							<Pencil className="size-3" />
+							{t("goalEdit")}
+							<button
+								type="button"
+								onClick={() => setGoalCompose(null)}
+								title={t("goalEditCancel")}
+								aria-label={t("goalEditCancel")}
+								className="grid size-4 place-items-center rounded text-ember-300 hover:bg-ember-500/20"
+							>
+								<X className="size-3" />
+							</button>
+						</span>
+					</div>
+				)}
 				<div className="flex items-end gap-1 px-2 py-1.5">
 					<div className="flex h-12 items-center">
 					<AddMenu full={images.length + reading >= MAX_IMAGES && docs.length + reading >= MAX_FILES} onPickFiles={() => files.current?.click()} onAddFolder={() => setFoldersOpen(true)} canFolder={!!workspaceInfo || !newChat}>
@@ -1104,7 +1155,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					onPaste={onPaste}
 					rows={1}
 					disabled={mirrored}
-					placeholder={viewOnly ? t("placeholderViewOnly") : choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : narrow ? t("placeholderShort") : t("placeholder")}
+					placeholder={viewOnly ? t("placeholderViewOnly") : editingGoal ? t("placeholderGoalEdit") : newGoal ? t("placeholderGoal") : choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : narrow ? t("placeholderShort") : t("placeholder")}
 					className="block max-h-64 w-full resize-none bg-transparent pt-[7.5px] pb-[12.5px] pr-1 pl-1 text-lg text-ink-100 placeholder:text-ink-500 focus:outline-none"
 				/>
 				</div>
@@ -1131,7 +1182,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 							<button
 								type="button"
 								onClick={() => void submit()}
-								title={session ? (streaming ? t("sendAs", { mode: t(sendMode) }) : undefined) : t("needWorkspace")}
+								title={editingGoal ? t("goalSave") : session ? (streaming ? t("sendAs", { mode: t(sendMode) }) : undefined) : t("needWorkspace")}
 								className={clsx(
 									"tap-press grid h-8 place-items-center transition max-md:h-10",
 									streaming ? "bg-ink-100 text-ink-950 hover:opacity-85" : "bg-ember-500 text-white hover:bg-ember-400",
@@ -1139,7 +1190,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 								)}
 								aria-label={t("send")}
 							>
-								{streaming ? (sendMode === "steer" ? <CornerDownRight className="size-4" strokeWidth={2.5} /> : <ListEnd className="size-4" strokeWidth={2.5} />) : <ArrowUp className="size-4" strokeWidth={2.5} />}
+								{editingGoal ? <Check className="size-4" strokeWidth={2.5} /> : streaming ? (sendMode === "steer" ? <CornerDownRight className="size-4" strokeWidth={2.5} /> : <ListEnd className="size-4" strokeWidth={2.5} />) : <ArrowUp className="size-4" strokeWidth={2.5} />}
 							</button>
 							{streaming && <SendModePicker />}
 						</div>
@@ -1164,6 +1215,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 						)}
 						{/* Too tight on a phone: there the mode stays inside the run settings. */}
 						<div className="max-md:hidden"><ModePicker /></div>
+						{!viewOnly && <GoalToggle />}
 					</div>
 					<div className="flex min-w-0 shrink items-center gap-x-0.5">
 						<ModelPicker end />
@@ -1189,7 +1241,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					onKeyDown={onKeyDown}
 					onPaste={onPaste}
 					textareaRef={expandedRef}
-					placeholder={choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : t("placeholder")}
+					placeholder={editingGoal ? t("placeholderGoalEdit") : newGoal ? t("placeholderGoal") : choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : t("placeholder")}
 					attachments={
 						images.length > 0 || docs.length > 0 || reading > 0 ? (
 							<Attachments

@@ -19,8 +19,19 @@ export interface GoalState {
 	/** Epoch ms. */
 	startedAt: number;
 	updatedAt: number;
+	/** Time spent active before the current stretch, in ms; paused, blocked and stopped time is not counted. */
+	activeMs?: number;
+	/** Epoch ms the current active stretch began; absent while the goal is not active. */
+	activeSince?: number;
 	/** Why it stopped (blocked reason, error) or the agent's closing summary. */
 	note?: string;
+}
+
+/** How long the goal has been worked on, in ms, up to `now`. Goals from older servers have no clock: null. */
+export function goalActiveMs(goal: GoalState, now: number): number | null {
+	if (goal.activeMs === undefined && goal.activeSince === undefined) return null;
+	const running = goal.status === "active" && goal.activeSince !== undefined ? Math.max(0, now - goal.activeSince) : 0;
+	return (goal.activeMs ?? 0) + running;
 }
 
 export const GOAL_DEFAULT_TURNS = 30;

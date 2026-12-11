@@ -1724,6 +1724,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			this.require(sessionId);
 			return this.goals.setTurns(sessionId, maxTurns);
 		},
+		"goal.setObjective": async ({ sessionId, objective }) => {
+			this.require(sessionId);
+			if (!objective?.trim()) throw new AppError("messageEmpty");
+			return this.goals.setObjective(sessionId, objective);
+		},
 		"ask.get": async ({ sessionId }) => this.ask.state(sessionId),
 		"ask.send": async ({ sessionId, question }) => this.ask.send(sessionId, question),
 		"ask.abort": async ({ sessionId }) => {

@@ -363,6 +363,14 @@ body { margin: 0; overflow: hidden; overscroll-behavior: none; }
 
 :root[data-motion="off"] .thinking-shimmer { animation: none; color: var(--color-ink-400); background: none; }
 
+/* A goal at work: its dot sends out a soft ring. */
+.goal-pulse { animation: goal-pulse 1.6s ease-out infinite; }
+@keyframes goal-pulse {
+	0% { box-shadow: 0 0 0 0 rgb(255 122 47 / 0.55); }
+	70%, 100% { box-shadow: 0 0 0 6px rgb(255 122 47 / 0); }
+}
+:root[data-motion="off"] .goal-pulse { animation: none; }
+
 /* ───────── Polish: motion & surfaces ───────── */
 
 /* The app rises in underneath the splash as it hands over (lib/splash.ts). */

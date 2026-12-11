@@ -79,7 +79,7 @@ export class GoalTracker {
 		this.load();
 		const old = this.saved[sessionId];
 		if (!old) return undefined;
-		const goal: GoalState = old.status === "active" ? { ...old, status: "paused", note: old.note ?? "Interrupted by a restart; /goal resume to carry on" } : old;
+		const goal: GoalState = old.status === "active" ? { ...withClockStopped(old, old.updatedAt), status: "paused", note: old.note ?? "Interrupted by a restart; /goal resume to carry on" } : old;
 		this.goals.set(sessionId, goal);
 		return goal;
 	}
@@ -109,7 +109,7 @@ export class GoalTracker {
 		this.cancelTimer(sessionId);
 		const now = this.now();
 		const limit = Math.min(GOAL_MAX_TURNS, Math.max(1, Math.floor(maxTurns ?? this.defaultTurns())));
-		this.put(sessionId, { objective: text, status: "active", turns: 0, maxTurns: limit, startedAt: now, updatedAt: now });
+		this.put(sessionId, { objective: text, status: "active", turns: 0, maxTurns: limit, startedAt: now, updatedAt: now, activeMs: 0, activeSince: now });
 		const view = this.deps.view(sessionId);
 		if (view && !view.isStreaming) await this.step(sessionId);
 		return this.cur(sessionId)!;
@@ -142,6 +142,15 @@ export class GoalTracker {
 		if (!goal || !Number.isFinite(maxTurns)) return goal ?? null;
 		const limit = Math.min(GOAL_MAX_TURNS, Math.max(1, goal.turns, Math.floor(maxTurns)));
 		return limit === goal.maxTurns ? goal : this.update(sessionId, { maxTurns: limit });
+	}
+
+	/** The user rewrote the objective: the goal keeps its status, turns and time, and the next turn carries the new text. */
+	setObjective(sessionId: string, objective: string): GoalState | null {
+		const text = objective.trim();
+		if (!text) throw new Error("empty objective");
+		const goal = this.cur(sessionId);
+		if (!goal) return null;
+		return text === goal.objective ? goal : this.update(sessionId, { objective: text });
 	}
 
 	clear(sessionId: string): null {
@@ -242,8 +251,13 @@ export class GoalTracker {
 	private update(sessionId: string, patch: Partial<GoalState>): GoalState {
 		const goal = this.cur(sessionId);
 		if (!goal) throw new Error("no goal");
-		const next: GoalState = { ...goal, ...patch, updatedAt: this.now() };
-		if (patch.note === undefined && "note" in patch) delete next.note;
+		const now = this.now();
+		const merged: GoalState = { ...goal, ...patch, updatedAt: now };
+		if (patch.note === undefined && "note" in patch) delete merged.note;
+		// The clock runs only while the goal is active: stop it on the way out, start it on the way back in.
+		const leaving = goal.status === "active" && merged.status !== "active";
+		const entering = goal.status !== "active" && merged.status === "active";
+		const next = leaving ? withClockStopped(merged, now) : entering ? { ...merged, activeMs: merged.activeMs ?? 0, activeSince: now } : merged;
 		this.put(sessionId, next);
 		return next;
 	}
@@ -264,6 +278,13 @@ export class GoalTracker {
 	private now(): number {
 		return this.deps.now?.() ?? Date.now();
 	}
+}
+
+/** The goal with its current active stretch (up to `at`) added to the total and the stretch closed. */
+function withClockStopped(goal: GoalState, at: number): GoalState {
+	const { activeSince, ...rest } = goal;
+	if (activeSince === undefined) return rest;
+	return { ...rest, activeMs: (goal.activeMs ?? 0) + Math.max(0, at - activeSince) };
 }
 
 /** The closing words of a finished goal: the reply's last paragraph before the status tag, kept short. */

@@ -1870,6 +1870,8 @@ export interface RpcMethods {
 	"goal.control": { params: { sessionId: string; action: "pause" | "resume" | "clear" }; result: GoalState | null };
 	/** Change how many turns the open goal may run in total (at least the turns already used). */
 	"goal.setTurns": { params: { sessionId: string; maxTurns: number }; result: GoalState | null };
+	/** Rewrite the open goal's objective; it keeps its status, turns and time, and the next turn carries the new text. */
+	"goal.setObjective": { params: { sessionId: string; objective: string }; result: GoalState | null };
 	/** 问一下: the side thread of a conversation (loaded from disk on first use). */
 	"ask.get": { params: { sessionId: string }; result: AskState };
 	/** Ask about the conversation; the answer streams as ask_delta, then ask_update. Never touches the conversation. */
