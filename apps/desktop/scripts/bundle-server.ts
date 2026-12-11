@@ -7,7 +7,7 @@
 // there. The self-contained flavours (Android, the Node 20 Electron build for old Macs, SERVER_BUNDLE_PI=1) keep them inside.
 import { execSync } from "node:child_process";
 import { builtinModules } from "node:module";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -172,6 +172,22 @@ execSync("npm install --omit=dev --no-audit --no-fund", {
 const anthropic = join(out, "node_modules", "@anthropic-ai");
 if (existsSync(anthropic)) for (const name of readdirSync(anthropic)) if (name.startsWith("claude-agent-sdk-")) rmSync(join(anthropic, name), { recursive: true, force: true });
 for (const dir of ["@huggingface", "onnxruntime-node", "onnxruntime-web", "onnxruntime-common", "sharp", "@img"]) rmSync(join(out, "node_modules", dir), { recursive: true, force: true });
+// Source maps and type declarations are never read at run time, yet they were ~70 MB of the installed packages (the
+// provider SDKs ship both for every module format). Docs and READMEs stay: the PI agent reads its own docs.
+const DEV_ONLY = /\.(map|d\.ts|d\.mts|d\.cts)$/;
+let pruned = 0;
+const prune = (dir: string): void => {
+	for (const ent of readdirSync(dir, { withFileTypes: true })) {
+		const p = join(dir, ent.name);
+		if (ent.isDirectory()) prune(p);
+		else if (ent.isFile() && DEV_ONLY.test(ent.name)) {
+			pruned += statSync(p).size;
+			rmSync(p);
+		}
+	}
+};
+prune(join(out, "node_modules"));
+console.log(`pruned ${(pruned / 1048576).toFixed(1)} MB of source maps and type declarations`);
 if (nodeTarget !== "node22") {
 	// Node 20 has no fs.globSync, and a missing named import fails at link time, so point those imports at the polyfill.
 	const patch = (dir: string) => {

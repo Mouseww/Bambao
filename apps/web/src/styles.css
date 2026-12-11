@@ -1,9 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/jetbrains-mono";
 @import "highlight.js/styles/github-dark.css";
-@import "@fontsource/noto-serif-sc/400.css";
-@import "@fontsource/noto-serif-sc/600.css";
-@import "@fontsource/noto-serif-sc/700.css";
 
 /* Touch screens have no hover, so controls that only appear on hover must stay visible there. */
 @custom-variant nohover (@media (hover: none));
@@ -845,7 +842,17 @@ html[data-fullscreen] .mac-lights { display: none; }
    The app shell stays calm; only the creation page (.studio) gets the materials of writing, drawing and film:
    a serif for the work itself, a desk the pages lie on, and one colour per section. Light values are the default here;
    the dark block below keeps the same names readable on a dark canvas. */
-@theme { --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif; }
+/* The same serif on every system: Noto Serif SC cut to GB2312 + punctuation, weights 400-700 in one variable file (~2.7 MB;
+   the full font was ~20 MB per copy). Rebuild with scripts/subset-serif.py. Rarer characters fall through to the same
+   design where the system has it (Windows 11, Linux, Android), else the platform serif. */
+@font-face {
+	font-family: "Bambao Serif";
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url("./assets/fonts/noto-serif-sc-gb2312.woff2") format("woff2");
+}
+@theme { --font-serif: "Bambao Serif", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif; }
 
 .studio {
 	--desk: #eceeea;

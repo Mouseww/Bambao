@@ -19,8 +19,28 @@ const noLookbehind = {
 	},
 };
 
+// Fontsource lists a .woff fallback next to every .woff2; every WebView Bambao runs in reads woff2, so the fallbacks only
+// doubled the installer (the CJK serif alone is ~300 subsets per format). Drop them from the CSS and the output.
+// Small subsets are inlined as data: URLs, the rest are files.
+const WOFF_FALLBACK = /,\s*url\(["']?(data:font\/woff;base64,[^)"']+|[^)"']+?\.woff)["']?\)\s*format\(["']?woff["']?\)/g;
+const woff2Only = {
+	name: "woff2-only",
+	apply: "build" as const,
+	generateBundle(_options: unknown, bundle: Record<string, { type: string; fileName: string; source?: string | Uint8Array }>) {
+		const dropped = new Set<string>();
+		for (const file of Object.values(bundle)) {
+			if (file.type !== "asset" || !file.fileName.endsWith(".css") || typeof file.source !== "string") continue;
+			file.source = file.source.replace(WOFF_FALLBACK, (_all, url: string) => {
+				dropped.add(url.split("/").pop() as string);
+				return "";
+			});
+		}
+		for (const name of Object.keys(bundle)) if (name.endsWith(".woff") && dropped.has(name.split("/").pop() as string)) delete bundle[name];
+	},
+};
+
 export default defineConfig({
-	plugins: [noLookbehind, react(), tailwindcss()],
+	plugins: [noLookbehind, react(), tailwindcss(), woff2Only],
 	define: { __APP_VERSION__: JSON.stringify(version) },
 	clearScreen: false,
 	server: {
