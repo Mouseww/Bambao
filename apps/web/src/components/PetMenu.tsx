@@ -1,12 +1,12 @@
 import clsx from "clsx";
-import { AppWindow, BellOff, Bell, Gauge, MessageCircle, Settings, Timer, TimerOff } from "lucide-react";
+import { AppWindow, BellOff, Bell, EyeOff, Gauge, MessageCircle, Settings, Timer, TimerOff } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import type { PetLive } from "../lib/petLive.ts";
 
 const M = defineMessages({
-	zh: { ask: "对她说句话", dnd: "勿扰（让她睡）", wake: "叫醒她", focus: "专注 25 分钟", focus50: "专注 50 分钟", stop: "停止专注", patrol: "检查一下这台电脑", main: "打开主窗口", settings: "八宝设置", size: "大小", s: "小", m: "中", l: "大" },
-	en: { ask: "Talk to her", dnd: "Do not disturb", wake: "Wake her", focus: "Focus 25 min", focus50: "Focus 50 min", stop: "Stop focus", patrol: "Check this computer", main: "Open main window", settings: "Pet settings", size: "Size", s: "S", m: "M", l: "L" },
+	zh: { ask: "对她说句话", dnd: "勿扰（让她睡）", wake: "叫醒她", focus: "专注 25 分钟", focus50: "专注 50 分钟", stop: "停止专注", patrol: "检查一下这台电脑", main: "打开主窗口", settings: "八宝设置", hide: "隐藏八宝", size: "大小", s: "小", m: "中", l: "大" },
+	en: { ask: "Talk to her", dnd: "Do not disturb", wake: "Wake her", focus: "Focus 25 min", focus50: "Focus 50 min", stop: "Stop focus", patrol: "Check this computer", main: "Open main window", settings: "Pet settings", hide: "Hide her", size: "Size", s: "S", m: "M", l: "L" },
 });
 
 interface Props {
@@ -21,10 +21,11 @@ interface Props {
 	onPatrol: () => void;
 	onOpenMain: () => void;
 	onSettings: () => void;
+	onHide: () => void;
 }
 
 /** Right-click menu, drawn like the app's context menu and shown in the card stack above her. */
-export function PetMenu({ live, dnd, sizeIdx, onClose, onAsk, onDnd, onSize, onFocus, onPatrol, onOpenMain, onSettings }: Props) {
+export function PetMenu({ live, dnd, sizeIdx, onClose, onAsk, onDnd, onSize, onFocus, onPatrol, onOpenMain, onSettings, onHide }: Props) {
 	const t = useT(M);
 	const ref = useRef<HTMLDivElement>(null);
 	useEffect(() => {

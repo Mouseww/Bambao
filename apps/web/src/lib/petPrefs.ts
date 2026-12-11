@@ -1,4 +1,6 @@
-// Remembered choices of the desktop pet: its size and where its window was left.
+// Remembered choices of the desktop pet: its size, where its window was left, and whether it is hidden.
+import { useSyncExternalStore } from "react";
+
 export const PET_CELL_W = 192;
 export const PET_CELL_H = 208;
 /** small, medium, large: drawing scale relative to one sheet cell. */
@@ -37,4 +39,39 @@ export function loadWinPos(): WinPos | null {
 
 export function saveWinPos(p: WinPos): void {
 	localStorage.setItem(WIN_KEY, JSON.stringify(p));
+}
+
+const HIDDEN_KEY = "bambao.pet.hidden";
+const HIDDEN_EVENT = "bambao:pet-hidden";
+
+export function loadHidden(): boolean {
+	try {
+		return localStorage.getItem(HIDDEN_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
+
+/** Hide or show her without switching the plugin off: reminders and the steward keep running, only the character goes away. */
+export function saveHidden(hidden: boolean): void {
+	try {
+		localStorage.setItem(HIDDEN_KEY, hidden ? "1" : "0");
+	} catch {
+		// Storage unavailable: the choice lasts until the page reloads, which is fine.
+	}
+	window.dispatchEvent(new Event(HIDDEN_EVENT));
+}
+
+function subscribeHidden(cb: () => void): () => void {
+	// The pet window is another window of the same app: it changes the flag through storage, this window through the event.
+	window.addEventListener(HIDDEN_EVENT, cb);
+	window.addEventListener("storage", cb);
+	return () => {
+		window.removeEventListener(HIDDEN_EVENT, cb);
+		window.removeEventListener("storage", cb);
+	};
+}
+
+export function usePetHidden(): boolean {
+	return useSyncExternalStore(subscribeHidden, loadHidden, () => false);
 }

@@ -1,9 +1,11 @@
 import clsx from "clsx";
-import { Bell, Check, LogOut, Monitor, Server, Settings, Settings2, Trash2 } from "lucide-react";
+import { Bell, Check, Coins, LogOut, Monitor, Server, Settings, Settings2, Trash2, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { clearSession, isTauri, localSupported, saveMode, saveRemote } from "../lib/backend.ts";
 import type { BackendTarget } from "../lib/client.ts";
+import { startLogin, useCenter, useCenterBalance } from "../lib/center.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { openExternal } from "../lib/links.ts";
 import { loadPlatforms, PLATFORMS_CHANGED, platformName, samePlatform, switchLocal, switchPlatform } from "../lib/platforms.ts";
 import { deleteNotices, isUnread, markNoticesRead, useNoticePolling, useNotices, useUnreadCount } from "../lib/notices.ts";
 import { usePrefs } from "../lib/prefs.ts";
@@ -27,6 +29,15 @@ const M = defineMessages({
 		markAll: "全部已读",
 		clearAll: "清空",
 		delete: "删除",
+		points: "积分",
+		topUp: "充值",
+		topUpTitle: "充值积分",
+		login: "登录",
+		loginTitle: "登录 Bambao",
+		loginSub: "注册即送积分",
+		waiting: "等待授权…",
+		account: "Bambao 账号",
+		lowPoints: "快用完了",
 	},
 	en: {
 		local: "This device",
@@ -42,6 +53,15 @@ const M = defineMessages({
 		markAll: "Mark all read",
 		clearAll: "Clear all",
 		delete: "Delete",
+		points: "points",
+		topUp: "Top up",
+		topUpTitle: "Top up points",
+		login: "Sign in",
+		loginTitle: "Sign in to Bambao",
+		loginSub: "Free points on sign-up",
+		waiting: "Waiting…",
+		account: "Bambao account",
+		lowPoints: "running low",
 	},
 });
 
@@ -178,22 +198,76 @@ function NoticeBell() {
 					</div>
 				</div>
 			)}
-			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} title={t("notices")} aria-label={t("notices")} className={clsx(tap, "relative grid size-11 place-items-center text-ink-400 hover:text-ink-100")}>
+			<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} title={t("notices")} aria-label={t("notices")} className={clsx(tap, "relative grid size-8 place-items-center text-ink-400 hover:text-ink-100 max-md:size-11")}>
 				<Bell className="size-4" />
-				{unread > 0 && <span className="absolute top-2 right-2 grid min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[10px] leading-4 text-white">{unread > 9 ? "9+" : unread}</span>}
+				{unread > 0 && <span className="absolute top-0.5 right-0.5 grid min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[10px] leading-4 text-white">{unread > 9 ? "9+" : unread}</span>}
 			</button>
 		</div>
 	);
 }
 
+const LOW_POINTS = 100;
+
+/** The account line: avatar (profile), name and balance (account page), and the one action that fits the state. */
+function AccountLine() {
+	const t = useT(M);
+	const profileName = usePrefs((p) => p.profileName);
+	const status = useCenter((s) => s.status);
+	const phase = useCenter((s) => s.phase);
+	const delta = useCenter((s) => s.delta);
+	useCenterBalance();
+	const signedIn = status?.loggedIn === true;
+	const name = profileName || status?.user?.nickname || status?.user?.id || "";
+	const points = status?.points;
+	const low = signedIn && points !== undefined && points < LOW_POINTS;
+	const billing = status?.portalUrl ? `${status.portalUrl}/billing` : "";
+	const pill = "shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors max-md:min-h-9";
+	return (
+		<div className="flex items-center gap-2.5 pt-2.5 pr-2.5 pb-1.5 pl-3">
+			<button type="button" onClick={() => openProfile()} title={t("profile")} aria-label={t("profile")} className="shrink-0 rounded-full">
+				{signedIn || name ? (
+					<Avatar name={name} fallback="B" className="size-8 text-sm" />
+				) : (
+					<span className="grid size-8 place-items-center rounded-full bg-ink-800 text-ink-400">
+						<UserRound className="size-4" />
+					</span>
+				)}
+			</button>
+			<button type="button" onClick={() => openSettings("account")} title={t("account")} className={clsx(tap, "-ml-1 flex min-w-0 flex-1 flex-col px-1 py-0.5 text-left leading-tight")}>
+				<span className="truncate text-sm font-medium text-ink-100">{signedIn ? name : t("loginTitle")}</span>
+				{signedIn ? (
+					<span className={clsx("flex items-center gap-1 text-xs", low ? "text-amber-400" : "text-ink-500")}>
+						<Coins className="size-3.5 shrink-0" />
+						<span className={clsx("font-semibold tabular-nums", !low && "text-ink-200")}>{points === undefined ? "—" : points.toLocaleString()}</span>
+						<span className="truncate">{low ? `${t("points")} · ${t("lowPoints")}` : t("points")}</span>
+						{delta !== null && delta !== 0 && <span className={clsx("animate-fade font-semibold tabular-nums", delta > 0 ? "text-ember-400" : "text-ink-500")}>{delta > 0 ? `+${delta}` : delta}</span>}
+					</span>
+				) : (
+					status && <span className="truncate text-xs text-ink-500">{t("loginSub")}</span>
+				)}
+			</button>
+			{signedIn && billing && (
+				<button type="button" onClick={() => void openExternal(billing)} title={t("topUpTitle")} className={clsx(pill, low ? "bg-amber-400/15 text-amber-400 hover:bg-amber-400/25" : "bg-ember-600 text-white hover:bg-ember-500")}>
+					{t("topUp")}
+				</button>
+			)}
+			{status && !signedIn && (
+				<button type="button" disabled={phase === "starting"} onClick={() => (phase === "waiting" ? openSettings("account") : (openSettings("account"), void startLogin()))} className={clsx(pill, "bg-ink-100 text-ink-950 hover:opacity-90 disabled:opacity-60")}>
+					{phase === "waiting" ? t("waiting") : t("login")}
+				</button>
+			)}
+		</div>
+	);
+}
+
 /**
- * The foot of the sidebar, three places to click: the avatar opens the profile, the name and machine open the server menu,
- * the gear opens settings. The version and "About" live in settings.
+ * The foot of the sidebar: the Bambao account line (avatar opens the profile, name and balance open the account page, a
+ * top-up or sign-in button) above a thin status bar with where the app is connected (opens the server menu), the bell
+ * and the settings gear. The version and "About" live in settings.
  */
 export function SidebarAccount({ target, onDisconnect }: { target: BackendTarget; onDisconnect: () => void }) {
 	const t = useT(M);
 	const conn = useStore((s) => s.conn);
-	const profileName = usePrefs((p) => p.profileName);
 	const { open, setOpen, ref } = usePopover();
 	usePlatformsVersion();
 	useNoticePolling();
@@ -201,34 +275,31 @@ export function SidebarAccount({ target, onDisconnect }: { target: BackendTarget
 	const place = local ? t("local") : platformName(target.httpBase, target.label);
 	const mod = /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘" : "Ctrl";
 	const Machine = local ? Monitor : Server;
+	const ok = conn === "open";
 
 	return (
-		<div ref={ref} className="relative flex items-center gap-0.5 border-t hairline p-2">
+		<div ref={ref} className="relative border-t hairline">
 			{open && <ServerMenu target={target} onPick={() => setOpen(false)} onDisconnect={onDisconnect} />}
-			<button type="button" onClick={() => openProfile()} title={t("profile")} aria-label={t("profile")} className={clsx(tap, "grid size-11 shrink-0 place-items-center")}>
-				<Avatar name={profileName || place} fallback="P" className="size-8 text-sm">
-					<span className={clsx("absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-ink-950", conn === "open" ? "bg-moss-400" : "animate-breathe bg-ember-400")} />
-				</Avatar>
-			</button>
-			<button
-				type="button"
-				onClick={() => setOpen(!open)}
-				aria-expanded={open}
-				title={t("server")}
-				className={clsx(tap, "flex min-h-11 min-w-0 flex-1 flex-col justify-center px-1.5 text-left leading-tight", open && "bg-[rgb(var(--hair)/0.06)]")}
-			>
-				{profileName && <span className="truncate text-sm font-medium text-ink-100">{profileName}</span>}
-				<span className={clsx("flex min-w-0 items-center gap-1.5", profileName ? "text-xs text-ink-500" : "text-sm font-medium text-ink-100")}>
-					<Machine className={clsx("shrink-0", profileName ? "size-3.5" : "size-4 text-ink-400")} />
-					<span className="truncate">{profileName ? `${place} · ${conn === "open" ? t("connected") : t("connecting")}` : place}</span>
-				</span>
-				{!profileName && <span className="truncate text-xs text-ink-500">{conn === "open" ? t("connected") : t("connecting")}</span>}
-			</button>
-			<NoticeBell />
-			<button type="button" data-hint="settings" onClick={() => openSettings()} title={`${t("settings")} (${mod} ,)`} aria-label={t("settings")} className={clsx(tap, "grid size-11 shrink-0 place-items-center text-ink-400 hover:text-ink-100")}>
-				<Settings className="size-4" />
-			</button>
-			<Coachmark id="settings" />
+			<AccountLine />
+			<div className="flex h-9 items-center gap-0.5 border-t hairline pr-1.5 pl-2 max-md:h-12">
+				<button
+					type="button"
+					onClick={() => setOpen(!open)}
+					aria-expanded={open}
+					title={t("server")}
+					className={clsx(tap, "flex min-w-0 items-center gap-1.5 px-1.5 py-1 text-xs", ok ? "text-ink-500 hover:text-ink-200" : "text-amber-400", open && "bg-[rgb(var(--hair)/0.06)]")}
+				>
+					<span className={clsx("size-1.5 shrink-0 rounded-full", ok ? "bg-moss-400" : "animate-breathe bg-amber-400")} />
+					<Machine className="size-3.5 shrink-0" />
+					<span className="truncate">{`${place} · ${ok ? t("connected") : t("connecting")}`}</span>
+				</button>
+				<span className="flex-1" />
+				<NoticeBell />
+				<button type="button" data-hint="settings" onClick={() => openSettings()} title={`${t("settings")} (${mod} ,)`} aria-label={t("settings")} className={clsx(tap, "grid size-8 shrink-0 place-items-center text-ink-400 hover:text-ink-100 max-md:size-11")}>
+					<Settings className="size-4" />
+				</button>
+				<Coachmark id="settings" />
+			</div>
 		</div>
 	);
 }

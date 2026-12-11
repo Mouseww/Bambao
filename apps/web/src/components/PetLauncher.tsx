@@ -1,14 +1,16 @@
 import { useEffect } from "react";
-import { loadSizeIndex, loadWinPos, PET_SIZES, petDims } from "../lib/petPrefs.ts";
+import { loadSizeIndex, loadWinPos, PET_SIZES, petDims, usePetHidden } from "../lib/petPrefs.ts";
 import { openSession, openSettings, pluginActive, useStore } from "../lib/store.ts";
 import { PetApp } from "./PetApp.tsx";
 
 const LABEL = "pet";
 const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-/** Opens the desktop pet window while the "pet" plugin is on, closes it when it is switched off. Desktop app only. */
+/** Opens the desktop pet window while the "pet" plugin is on and she is not hidden, closes it otherwise. Desktop app only. */
 export function PetLauncher() {
-	const on = useStore((s) => pluginActive(s.plugins, "pet"));
+	const pluginOn = useStore((s) => pluginActive(s.plugins, "pet"));
+	const hidden = usePetHidden();
+	const on = pluginOn && !hidden;
 	// The pet window is another window of the same app: it asks the main window to open a chat through storage.
 	useEffect(() => {
 		if (!desktop) return;

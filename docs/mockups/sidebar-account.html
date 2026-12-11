@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bambao · 侧边栏左下角账号 mockup</title>
+<style>
+:root { --font: "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif; --mono: ui-monospace,"Cascadia Code",Consolas,monospace; }
+[data-theme="light"] { --i950:#fff; --i900:#f7f7f8; --i850:#f4f4f5; --i800:#ececef; --i700:#dcdce0; --i500:#8e8e93; --i400:#5d5d63; --i300:#46464b; --i200:#2a2a2e; --i100:#0d0d0f; --pop:#fff; --hair:0 0 0; --e500:#12a566; --e600:#0d8a55; --warn:#d9822b; }
+[data-theme="dark"] { --i950:#1b1b1d; --i900:#212124; --i850:#252528; --i800:#2e2e32; --i700:#3c3c41; --i500:#74747c; --i400:#a6a6ae; --i300:#c3c3ca; --i200:#dedee3; --i100:#f3f3f5; --pop:#3c3c41; --hair:255 255 255; --e500:#12a566; --e600:#0d8a55; --warn:#e8943f; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 var(--font); color: var(--i100); background: #e4e4e8; padding: 20px; }
+[data-theme="dark"] body { background: #0b0b0c; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.bar { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; font-size: 13px; }
+.bar .t { display: flex; gap: 2px; padding: 2px; background: rgba(127,127,127,.2); border-radius: 8px; }
+.bar button { padding: 4px 12px; border-radius: 6px; } .bar button[aria-pressed="true"] { background: rgba(127,127,127,.4); font-weight: 600; }
+h2 { font-size: 15px; margin: 26px 0 2px; } h2:first-of-type { margin-top: 0; }
+.note { font-size: 12.5px; opacity: .7; margin: 0 0 12px; max-width: 760px; }
+.cols { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.col { width: 300px; } .col h3 { font-size: 13px; margin: 0 0 6px; font-weight: 600; opacity: .85; }
+.side { width: 288px; background: var(--i950); border-radius: 10px; box-shadow: 0 0 0 1px rgb(var(--hair)/.08), 0 10px 30px rgba(0,0,0,.12); font-size: 13px; display: flex; flex-direction: column; }
+.side .fill { height: 150px; padding: 12px 18px; color: var(--i500); font-size: 12px; }
+.fill i { display: block; height: 10px; border-radius: 5px; background: var(--i800); margin-bottom: 12px; }
+.foot { position: relative; display: flex; align-items: center; gap: 2px; padding: 8px; border-top: 1px solid rgb(var(--hair)/.08); }
+.tap { border-radius: 8px; } .tap:hover { background: rgb(var(--hair)/.06); }
+.ib { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--i400); flex: none; position: relative; }
+.ib:hover { background: rgb(var(--hair)/.06); color: var(--i100); }
+.rdot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 2px var(--i950); }
+
+/* account block */
+.acct { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 4px 6px; }
+.av { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg,#34c38f,#0d8a55); color: #fff; display: grid; place-items: center; font-weight: 600; flex: none; position: relative; }
+.av.guest { background: var(--i800); color: var(--i400); }
+.who { min-width: 0; flex: 1; line-height: 1.25; }
+.who b { display: block; font-weight: 600; color: var(--i100); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who span { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--i500); }
+.pts { font-variant-numeric: tabular-nums; color: var(--i300); font-weight: 600; }
+.pts.low { color: var(--warn); }
+.coin { width: 13px; height: 13px; color: var(--e600); }
+.topup { margin-left: auto; font-size: 12px; color: var(--e600); font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgb(18 165 102 / .12); flex: none; }
+.topup:hover { background: rgb(18 165 102 / .2); }
+.live { display: inline-flex; align-items: center; gap: 4px; }
+.live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--e500); animation: br 2s infinite; }
+@keyframes br { 50% { opacity: .35; } }
+.delta { color: var(--e600); font-weight: 600; font-size: 11px; animation: fl 3s infinite; }
+@keyframes fl { 0%,10% { opacity: 0; transform: translateY(3px);} 20%,70% { opacity: 1; transform: none;} 100% { opacity: 0; transform: translateY(-3px);} }
+.login { margin-left: auto; font-size: 12.5px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: var(--i100); color: var(--i950); flex: none; }
+
+/* B card */
+.card { margin: 8px 8px 0; padding: 10px; border-radius: 12px; background: var(--i900); box-shadow: 0 0 0 1px rgb(var(--hair)/.06); }
+.card .r1 { display: flex; align-items: center; gap: 9px; }
+.card .r2 { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.big { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+.big small { font-size: 12px; font-weight: 400; color: var(--i500); margin-left: 4px; }
+.btn { font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; background: var(--e600); color: #fff; margin-left: auto; }
+.btn.ghost { background: var(--i800); color: var(--i200); }
+.foot2 { display: flex; align-items: center; padding: 4px 8px 8px; gap: 2px; }
+
+/* popover */
+.pop { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 4px); background: var(--pop); border-radius: 12px; padding: 4px; box-shadow: 0 0 0 1px rgb(var(--hair)/.1), 0 12px 32px rgba(0,0,0,.16); z-index: 2; }
+.pop .hd { padding: 10px 10px 8px; }
+.pop .hd .big { margin-top: 8px; }
+.pop .row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 8px; color: var(--i200); }
+.pop .row svg { color: var(--i400); } .pop .row:hover { background: rgb(var(--hair)/.06); } .pop .row em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--i500); }
+.pop hr { border: 0; height: 1px; background: rgb(var(--hair)/.08); margin: 4px 8px; }
+.pop .row.red:hover { color: #e5484d; }
+.pop .row.g { color: var(--e600); font-weight: 600; } .pop .row.g svg { color: var(--e600); }
+.spacer { height: 190px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+<symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1 1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.4-2.5 1.8-2.5.8-2.5 1.800 1 1.600 2.500 1.600 2.500-.6 2.500-1.600"/></symbol>
+<symbol id="gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8M7.5 8a2.500 2.500 0 1 1 0-5C11 3 12 8 12 8s1-5 4.500-5a2.500 2.500 0 1 1 0 5"/></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18m-11 5 2 2 4-4"/></symbol>
+<symbol id="server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.500h.01M7 16.500h.01"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+</defs></svg>
+
+<div class="bar"><b>侧边栏左下角:Bambao 账号</b>
+  <div class="t" id="theme"><button data-t="light" aria-pressed="true">浅色</button><button data-t="dark" aria-pressed="false">深色</button></div>
+</div>
+
+<h2>方案 A · 单行(最省空间,高度和现在一样)</h2>
+<p class="note">头像、昵称、剩余积分、「充值」链接在同一行;右边仍保留通知铃和设置齿轮。积分后台每 30 秒刷新一次,每次对话结束、签到、兑换后也立刻刷新;变化时数字旁短暂浮出 +10 / -3。积分低于 100 时变橙色。</p>
+<div class="cols">
+  <div class="col"><h3>1 · 没登录</h3>
+    <div class="side"><div class="fill"><i style="width:60%"></i><i style="width:80%"></i><i style="width:45%"></i></div>
+      <div class="foot">
+        <div class="acct tap"><span class="av guest"><svg><use href="#user"/></svg></span>
+          <span class="who"><b>登录 Bambao</b><span>注册送积分</span></span><span class="login">登录</span></div>
+        <button class="ib"><svg><use href="#bell"/></svg></button><button class="ib"><svg><use href="#gear"/></svg></button>
+      </div></div></div>
+
+  <div class="col"><h3>2 · 已登录(实时积分)</h3>
+    <div class="side"><div class="fill"><i style="width:60%"></i><i style="width:80%"></i><i style="width:45%"></i></div>
+      <div class="foot">
+        <div class="acct tap"><span class="av">W</span>
+          <span class="who"><b>Webber</b><span><svg class="coin"><use href="#coin"/></svg><span class="pts">1,280</span><span class="delta">-3</span></span></span><a class="topup">充值</a></div>
+        <button class="ib"><svg><use href="#bell"/></svg><i class="rdot"></i></button><button class="ib"><svg><use href="#gear"/></svg></button>
+      </div></div></div>
+
+  <div class="col"><h3>3 · 积分不足</h3>
+    <div class="side"><div class="fill"><i style="width:60%"></i><i style="width:80%"></i><i style="width:45%"></i></div>
+      <div class="foot">
+        <div class="acct tap"><span class="av">W</span>
+          <span class="who"><b>Webber</b><span><svg class="coin" style="color:var(--warn)"><use href="#coin"/></svg><span class="pts low">42</span><span style="color:var(--warn)">快用完了</span></span></span><a class="topup" style="background:var(--warn);color:#fff">充值</a></div>
+        <button class="ib"><svg><use href="#bell"/></svg></button><button class="ib"><svg><use href="#gear"/></svg></button>
+      </div></div></div>
+
+</div>
+<div class="cols" style="margin-top:14px;padding-top:270px">
+  <div class="col"><h3 style="margin-top:-270px;position:absolute">4 · 点头像/昵称展开</h3>
+    <div class="side"><div class="fill" style="height:60px"></div>
+      <div class="foot">
+        <div class="pop">
+          <div class="hd"><div style="display:flex;gap:9px;align-items:center"><span class="av">W</span><span class="who"><b>Webber</b><span>webber@example.com</span></span></div>
+            <div class="big">1,280<small>积分 <span class="live" style="margin-left:4px">实时</span></small></div></div>
+          <div class="row g"><svg><use href="#gift"/></svg>充值<em><svg style="width:13px"><use href="#ext"/></svg></em></div>
+          <div class="row"><svg><use href="#cal"/></svg>签到领积分<em>+5</em></div>
+          <div class="row"><svg><use href="#gift"/></svg>兑换码 / 邀请好友</div>
+          <hr>
+          <div class="row"><svg><use href="#server"/></svg>切换服务器<em>本机</em></div>
+          <div class="row red"><svg><use href="#out"/></svg>退出登录</div>
+        </div>
+        <div class="acct tap" style="background:rgb(var(--hair)/.06)"><span class="av">W</span>
+          <span class="who"><b>Webber</b><span><svg class="coin"><use href="#coin"/></svg><span class="pts">1,280</span></span></span><a class="topup">充值</a></div>
+        <button class="ib"><svg><use href="#bell"/></svg></button><button class="ib"><svg><use href="#gear"/></svg></button>
+      </div></div></div>
+</div>
+
+<h2>方案 B · 小卡片(积分更醒目,占高 +50px)</h2>
+<p class="note">积分作为大数字放进卡片,充值是实心按钮。设置和通知移到卡片下面一行。更像账号中心,但多占一点高度。</p>
+<div class="cols">
+  <div class="col"><h3>1 · 没登录</h3>
+    <div class="side"><div class="fill"><i style="width:60%"></i><i style="width:80%"></i><i style="width:45%"></i></div>
+      <div class="card"><div class="r1"><span class="av guest"><svg><use href="#user"/></svg></span><span class="who"><b>未登录</b><span>登录后可用默认网关</span></span></div>
+        <div class="r2"><span style="font-size:12px;color:var(--i500)">注册即送积分</span><a class="btn">登录 / 注册</a></div></div>
+      <div class="foot2"><button class="ib"><svg><use href="#server"/></svg></button><span style="flex:1"></span><button class="ib"><svg><use href="#bell"/></svg></button><button class="ib"><svg><use href="#gear"/></svg></button></div></div></div>
+
+  <div class="col"><h3>2 · 已登录(实时积分)</h3>
+    <div class="side"><div class="fill"><i style="width:60%"></i><i style="width:80%"></i><i style="width:45%"></i></div>
+      <div class="card"><div class="r1"><span class="av">W</span><span class="who"><b>Webber</b><span class="live">积分实时更新</span></span></div>
+        <div class="r2"><span class="big">1,280<small>积分</small></span><span class="delta" style="margin-left:6px">-3</span><a class="btn">充值</a></div></div>
+      <div class="foot2"><button class="ib"><svg><use href="#server"/></svg></button><span style="flex:1"></span><button class="ib"><svg><use href="#bell"/></svg><i class="rdot"></i></button><button class="ib"><svg><use href="#gear"/></svg></button></div></div></div>
+</div>
+
+<script>
+document.querySelector("#theme").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.documentElement.dataset.theme = b.dataset.t;
+  document.querySelectorAll("#theme button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+});
+</script>
+</body>
+</html>

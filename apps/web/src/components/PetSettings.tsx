@@ -2,6 +2,7 @@ import { PawPrint, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { PET_PLUGIN } from "../lib/petLive.ts";
+import { saveHidden, usePetHidden } from "../lib/petPrefs.ts";
 import { pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Empty, Input, PageHeader, Select } from "./ui.tsx";
 import { listVoices, speak } from "../lib/petVoice.ts";
@@ -13,6 +14,9 @@ const M = defineMessages({
 		title: "八宝",
 		subtitle: "桌面上的熊猫少女：看着你的 Agent，认识你，也替你照看这台电脑",
 		off: "桌宠插件已停用。到「Bambao 插件」里重新启用后即可使用",
+		look: "桌面形象",
+		show: "显示八宝",
+		showHint: "关掉后她从桌面上消失，提醒和管家功能照常工作。也可以在她的右键菜单里选「隐藏八宝」",
 		steward: "管家模式",
 		jarvis: "让八宝照看这台电脑",
 		jarvisHint: "查看状态、找进程、开程序、清理、截屏、锁屏等。改动类操作按下面的授权级别处理",
@@ -109,6 +113,9 @@ const M = defineMessages({
 		title: "Bambao pet",
 		subtitle: "The panda girl on your desktop: she follows your agent, gets to know you, and looks after this computer",
 		off: "The pet plugin is switched off. Re-enable it under Bambao Plugins",
+		look: "On the desktop",
+		show: "Show her",
+		showHint: "Off, she leaves the desktop while reminders and the steward keep working. You can also pick \"Hide her\" in her right-click menu",
 		steward: "Device steward",
 		jarvis: "Let her look after this computer",
 		jarvisHint: "Check status, find processes, open programs, clean up, take screenshots, lock the screen. Changes follow the authority level below",
@@ -396,6 +403,7 @@ const time = (at: number) => new Date(at).toLocaleString(undefined, { month: "nu
 export function PetSettings() {
 	const t = useT(M);
 	const enabled = useStore((s) => pluginActive(s.plugins, PET_PLUGIN));
+	const hidden = usePetHidden();
 	const models = useStore((s) => s.models);
 	const [s, setS] = useState<Settings | null>(null);
 	const [view, setView] = useState<View | null>(null);
@@ -438,11 +446,17 @@ export function PetSettings() {
 		);
 	}
 	const level = s?.jarvisAutonomy ?? "ask";
+	const shown = !hidden;
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<PageHeader title={t("title")} subtitle={t("subtitle")} />
 			<div className="min-h-0 flex-1 overflow-y-auto p-4 @3xl:p-8">
 				<div className="max-w-2xl space-y-8">
+					<Section title={t("look")}>
+						<Row label={t("show")} hint={t("showHint")}>
+							<Toggle checked={shown} onChange={(on) => saveHidden(!on)} />
+						</Row>
+					</Section>
 					<Section title={t("steward")}>
 						<Row label={t("jarvis")} hint={t("jarvisHint")}>
 							<Toggle checked={s?.jarvis ?? true} disabled={!s} onChange={(jarvis) => void set({ jarvis })} />

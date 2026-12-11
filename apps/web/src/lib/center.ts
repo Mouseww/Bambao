@@ -4,6 +4,7 @@
 // Guiding people to sign in follows the same restraint as star.ts: a small dismissible card, and one "not now" is
 // remembered on this machine for good. Signing in later is always one click away in Settings → Bambao account.
 import { BAMBAO_GATEWAY_ID, decodeError, type CenterInvite, type CenterLoginStart, type CenterStatus } from "@bambao/protocol";
+import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { localizeError } from "./errors.ts";
 import { defineMessages, tr } from "./i18n.ts";
@@ -29,6 +30,8 @@ interface CenterStore {
 	guideDismissed: boolean;
 	/** The sign-in dialog, opened when a Bambao model is picked while signed out. */
 	dialog: boolean;
+	/** The last change of the balance (negative: spent), shown beside the number for a few seconds. */
+	delta: number | null;
 }
 
 function readDismissed(): boolean {
@@ -39,7 +42,7 @@ function readDismissed(): boolean {
 	}
 }
 
-export const useCenter = create<CenterStore>(() => ({ status: null, loading: false, phase: "idle", login: null, guideDismissed: readDismissed(), dialog: false }));
+export const useCenter = create<CenterStore>(() => ({ status: null, loading: false, phase: "idle", login: null, guideDismissed: readDismissed(), dialog: false, delta: null }));
 
 /** True when the error says the Bambao account is needed; the sign-in dialog is opened for it. */
 export function handleLoginRequired(message: string): boolean {
@@ -90,6 +93,43 @@ export async function loadCenter(opts: { refresh?: boolean; once?: boolean } = {
 	} finally {
 		useCenter.setState({ loading: false });
 	}
+}
+
+let deltaTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleDeltaClear(): void {
+	if (deltaTimer) clearTimeout(deltaTimer);
+	deltaTimer = setTimeout(() => useCenter.setState({ delta: null }), 6000);
+}
+
+const BALANCE_POLL_MS = 30_000;
+
+/**
+ * Keeps the balance in the sidebar current: it is read when the window is shown or regains focus, every 30 seconds while
+ * visible, and again the moment a run finishes (that is when points are spent). Does nothing while signed out.
+ */
+export function useCenterBalance(): void {
+	const client = useStore((s) => s.client);
+	const loggedIn = useCenter((s) => s.status?.loggedIn === true);
+	const running = useStore((s) => s.sessions.some((x) => x.running));
+	useEffect(() => {
+		if (!client) return;
+		void loadCenter({ once: true });
+	}, [client]);
+	useEffect(() => {
+		if (!client || !loggedIn) return;
+		const tick = () => document.visibilityState === "visible" && void loadCenter();
+		const timer = setInterval(tick, BALANCE_POLL_MS);
+		document.addEventListener("visibilitychange", tick);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", tick);
+		};
+	}, [client, loggedIn]);
+	const wasRunning = useRef(false);
+	useEffect(() => {
+		if (wasRunning.current && !running && loggedIn) void loadCenter();
+		wasRunning.current = running;
+	}, [running, loggedIn]);
 }
 
 const errText = (err: unknown): string => localizeError(err instanceof Error ? err.message : String(err));

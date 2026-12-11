@@ -6,7 +6,7 @@ import { petCall, type PetLive, usePetLive } from "../lib/petLive.ts";
 import { speak as petSpeak, stopSpeaking } from "../lib/petVoice.ts";
 import { useWake, type WakeStatus } from "../lib/petWake.ts";
 import { PetPlayer, type PetStateDef } from "../lib/petPlayer.ts";
-import { loadSizeIndex, PET_SIZES, petDims, saveSizeIndex, saveWinPos } from "../lib/petPrefs.ts";
+import { loadSizeIndex, PET_SIZES, petDims, saveHidden, saveSizeIndex, saveWinPos } from "../lib/petPrefs.ts";
 import { openSession, openSettings } from "../lib/store.ts";
 import { RigPuppet, type RigData } from "../lib/petRig.ts";
 import { CARD_W, PetCard } from "./PetCard.tsx";
@@ -468,6 +468,7 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 							onFocus={(m) => void petCall(client, m ? "focus.start" : "focus.stop", { minutes: m }).catch(() => undefined)}
 							onPatrol={() => void petCall(client, "jarvis.patrol").catch(() => undefined)}
 							onOpenMain={() => void openMain()}
+							onHide={() => saveHidden(true)}
 							onSettings={() => {
 								localStorage.setItem("bambao.pet.openSettings", String(Date.now()));
 								if (floating) openSettings("pet");
