@@ -595,6 +595,9 @@ export class CenterService {
 					...(num(m.maxTokens) ? { maxTokens: num(m.maxTokens) } : {}),
 					reasoning: m.reasoning === true,
 					vision: m.vision === true,
+					// The Center caps the thinking effort; PI only offers xhigh/max when the model opts in, so a cap below them adds nothing.
+					...(m.reasoning === true && (m.maxThinking === "xhigh" || m.maxThinking === "max") ? { xhigh: true } : {}),
+					...(m.reasoning === true && m.maxThinking === "max" ? { max: true } : {}),
 					...(prices.has(id) ? { cost: { ...(prices.get(id) as { input: number; output: number }), cacheRead: 0, cacheWrite: 0 } } : {}),
 				},
 			];

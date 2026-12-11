@@ -34,7 +34,7 @@ async function setup(handler: Handler) {
 	return { center, config, calls, dataDir, changed: () => changed };
 }
 
-const gatewayConfig = { id: "bambao", name: "Bambao", format: "openai-completions", baseUrl: "https://center.test/ai/api", auth: { type: "native" }, readOnly: true, models: [{ id: "m1", contextWindow: 100000, maxTokens: 8000, reasoning: true, vision: false }] };
+const gatewayConfig = { id: "bambao", name: "Bambao", format: "openai-completions", baseUrl: "https://center.test/ai/api", auth: { type: "native" }, readOnly: true, models: [{ id: "m1", contextWindow: 100000, maxTokens: 8000, reasoning: true, vision: false, maxThinking: "max" }] };
 
 const base: Handler = (url) => {
 	if (url.pathname === "/api/v1/auth/device") return { body: { deviceCode: "dc", userCode: "ABCD", verifyUrl: "https://center.test/verify", interval: 3, expiresIn: 600 } };
@@ -67,7 +67,7 @@ describe("CenterService", () => {
 	it("pulls context and price info from the server, so users set nothing locally", async () => {
 		const { center, config } = await setup(base);
 		await center.status();
-		expect(config.gateways()[0]?.models[0]).toMatchObject({ id: "m1", contextWindow: 100000, maxTokens: 8000, reasoning: true, cost: { input: 2.5, output: 10 } });
+		expect(config.gateways()[0]?.models[0]).toMatchObject({ id: "m1", contextWindow: 100000, maxTokens: 8000, reasoning: true, xhigh: true, max: true, cost: { input: 2.5, output: 10 } });
 	});
 
 	it("stays usable when the server is down", async () => {
