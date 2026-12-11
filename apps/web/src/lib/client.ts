@@ -1,4 +1,5 @@
 import { type ClientFrame, decodeBinaryFrame, type RpcMethod, type RpcParams, type RpcResult, type ServerFrame } from "@bambao/protocol";
+import { logConn, safeUrl } from "./connLog.ts";
 import { defineMessages, tr } from "./i18n.ts";
 
 const M = defineMessages({
@@ -105,6 +106,7 @@ export class BambaoClient {
 			} catch {}
 		}
 		this.setState("connecting");
+		logConn(this.target.label, "connect", { url: safeUrl(this.target.wsUrl), attempt: this.retry, hadOld: !!old });
 		this.connectingSince = Date.now();
 		this.lastSeen = Date.now();
 		this.pingSentAt = 0;
@@ -113,12 +115,15 @@ export class BambaoClient {
 		let ws: WebSocket;
 		try {
 			ws = new WebSocket(this.target.wsUrl);
-		} catch {
+		} catch (e) {
+			logConn(this.target.label, "ws-construct-failed", { error: e instanceof Error ? e.message : String(e) });
 			this.scheduleRetry();
 			return;
 		}
 		ws.binaryType = "arraybuffer";
 		this.ws = ws;
+		ws.onopen = () => logConn(this.target.label, "ws-open", { ms: Date.now() - this.connectingSince });
+		ws.onerror = () => logConn(this.target.label, "ws-error", { state: this.state });
 		ws.onmessage = (ev) => {
 			this.lastSeen = Date.now();
 			this.pingSentAt = 0;
@@ -137,6 +142,7 @@ export class BambaoClient {
 		};
 		ws.onclose = (ev) => {
 			if (this.ws !== ws) return;
+			logConn(this.target.label, "ws-close", { code: ev.code, reason: ev.reason, clean: ev.wasClean, state: this.state, openMs: Date.now() - this.connectingSince });
 			this.failPending(tr(M, "closedAbruptly"));
 			// Closing the idle socket to ask for credentials must not replace the sign-in prompt with "closed".
 			if (this.state === "unauthorized") return;
@@ -155,6 +161,7 @@ export class BambaoClient {
 		if (this.stopped) return;
 		clearTimeout(this.retryTimer);
 		const delay = Math.min(500 * 2 ** this.retry++, 10_000) + Math.random() * 300;
+		logConn(this.target.label, "retry-scheduled", { retry: this.retry, delayMs: Math.round(delay) });
 		this.retryTimer = setTimeout(() => !this.stopped && this.connect(), delay);
 	}
 
@@ -166,14 +173,14 @@ export class BambaoClient {
 			const now = Date.now();
 			const gap = now - this.lastCheck;
 			this.lastCheck = now;
-			if (this.state === "connecting" && now - this.connectingSince > 12_000) return this.drop();
+			if (this.state === "connecting" && now - this.connectingSince > 12_000) return this.drop("connect-timeout");
 			if (this.state !== "open") return;
 			// A hidden window, a tray-parked app or a sleeping laptop stretches this timer to a minute or more. Silence over such a gap says
 			// nothing about the socket, so ask it once and judge only the answer (a dead one then fails the next check).
 			if (gap > 30_000) return this.probe();
 			// Judge only a ping that stayed unanswered; plain quiet time on an idle chat is normal.
 			if (this.pingSentAt) {
-				if (now - this.pingSentAt > 25_000) this.drop();
+				if (now - this.pingSentAt > 25_000) this.drop("ping-unanswered");
 				return;
 			}
 			this.probe();
@@ -182,6 +189,7 @@ export class BambaoClient {
 		if (typeof window !== "undefined") {
 			const wake = () => {
 				if (this.stopped) return;
+				logConn(this.target.label, "wake", { state: this.state });
 				if (this.state === "closed") {
 					this.retry = 0;
 					this.connect();
@@ -204,7 +212,8 @@ export class BambaoClient {
 	}
 
 	/** Gives up on the current socket and reconnects right away. */
-	private drop(): void {
+	private drop(why: string): void {
+		logConn(this.target.label, "drop", { why, state: this.state, silentMs: Date.now() - this.lastSeen });
 		const ws = this.ws;
 		this.ws = undefined;
 		if (ws) {
@@ -300,6 +309,7 @@ export class BambaoClient {
 			case "hello":
 				this.local = frame.local === true;
 				this.loginKind = !frame.authRequired ? "none" : (frame.login ?? "token");
+				logConn(this.target.label, "hello", { authRequired: !!frame.authRequired, login: this.loginKind, local: this.local, haveToken: !!this.target.token });
 				if (!frame.authRequired) return this.opened();
 				if (!this.target.token) {
 					// Nothing to present: the sign-in screen asks for it and connects again.
@@ -311,6 +321,7 @@ export class BambaoClient {
 				this.send({ type: "auth", token: this.target.token });
 				return;
 			case "auth_ok":
+				logConn(this.target.label, "auth_ok", { newSession: !!frame.token });
 				if (frame.token) this.onSession?.(frame.token);
 				return this.opened();
 			case "response": {
@@ -365,6 +376,7 @@ export class BambaoClient {
 
 	/** Reconnect now instead of waiting out the backoff (the banner's retry button). */
 	retryNow(): void {
+		logConn(this.target.label, "retry-now", { state: this.state });
 		if (this.state === "open" || this.state === "unauthorized") return;
 		this.retry = 0;
 		this.connect();
@@ -386,6 +398,7 @@ export class BambaoClient {
 	}
 
 	private setState(state: ConnState): void {
+		if (state !== this.state) logConn(this.target.label, "state", { from: this.state, to: state });
 		this.state = state;
 		for (const l of this.stateListeners) l(state);
 	}
