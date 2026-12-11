@@ -122,6 +122,50 @@ function topLevelKeys(tokens, openIdx, closeIdx) {
 	return keys;
 }
 
+/** 一个文件里所有 defineMessages 字典的键。 */
+function dictKeys(tokens) {
+	const definedKeys = new Set();
+	for (let i = 0; i < tokens.length; i++) {
+		const t = tokens[i];
+		if (t.type !== "ident" || t.value !== "defineMessages") continue;
+		if (!(tokens[i + 1] && tokens[i + 1].value === "(")) continue;
+		if (!(tokens[i + 2] && tokens[i + 2].value === "{")) continue;
+		const close = matchBrace(tokens, i + 2);
+		if (close < 0) continue;
+		let depth = 0;
+		for (let k = i + 3; k < close; k++) {
+			const tk = tokens[k];
+			if (tk.type === "punct") {
+				if (tk.value === "{" || tk.value === "(" || tk.value === "[") depth++;
+				else if (tk.value === "}" || tk.value === ")" || tk.value === "]") depth--;
+				continue;
+			}
+			if (depth !== 0 || tk.type !== "ident") continue;
+			if (!(tokens[k + 1] && tokens[k + 1].value === ":") || !(tokens[k + 2] && tokens[k + 2].value === "{")) continue;
+			const end = matchBrace(tokens, k + 2);
+			if (end < 0) continue;
+			for (const key of topLevelKeys(tokens, k + 2, end)) definedKeys.add(key);
+		}
+	}
+	return definedKeys;
+}
+
+const importCache = new Map();
+/** 被导入文件（补全扩展名后）里的字典键；不是字典文件则为空。 */
+function importedKeys(target) {
+	if (importCache.has(target)) return importCache.get(target);
+	let keys = new Set();
+	for (const candidate of [target, `${target}.ts`, `${target}.tsx`]) {
+		if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+			const text = fs.readFileSync(candidate, "utf8");
+			if (text.includes("defineMessages")) keys = dictKeys(lex(text));
+			break;
+		}
+	}
+	importCache.set(target, keys);
+	return keys;
+}
+
 const CJK = /[\u4e00-\u9fff]/;
 const missingRefs = [];
 const dynamicKeys = [];
@@ -133,31 +177,11 @@ for (const f of files) {
 	const tokens = lex(src);
 	const hasDict = src.includes("defineMessages");
 
-	// 收集本文件所有字典的键
-	const definedKeys = new Set();
-	if (hasDict) {
-		for (let i = 0; i < tokens.length; i++) {
-			const t = tokens[i];
-			if (t.type !== "ident" || t.value !== "defineMessages") continue;
-			if (!(tokens[i + 1] && tokens[i + 1].value === "(")) continue;
-			if (!(tokens[i + 2] && tokens[i + 2].value === "{")) continue;
-			const close = matchBrace(tokens, i + 2);
-			if (close < 0) continue;
-			let depth = 0;
-			for (let k = i + 3; k < close; k++) {
-				const tk = tokens[k];
-				if (tk.type === "punct") {
-					if (tk.value === "{" || tk.value === "(" || tk.value === "[") depth++;
-					else if (tk.value === "}" || tk.value === ")" || tk.value === "]") depth--;
-					continue;
-				}
-				if (depth !== 0 || tk.type !== "ident") continue;
-				if (!(tokens[k + 1] && tokens[k + 1].value === ":") || !(tokens[k + 2] && tokens[k + 2].value === "{")) continue;
-				const end = matchBrace(tokens, k + 2);
-				if (end < 0) continue;
-				for (const key of topLevelKeys(tokens, k + 2, end)) definedKeys.add(key);
-			}
-		}
+	// 收集本文件所有字典的键，以及它从相对路径导入的字典文件里的键（例如 studio 各面板共用 copy.ts）
+	const definedKeys = dictKeys(tokens);
+	for (const imp of src.matchAll(/from\s+["'](\.{1,2}\/[^"']+)["']/g)) {
+		const target = path.resolve(path.dirname(f), imp[1]);
+		for (const k of importedKeys(target)) definedKeys.add(k);
 	}
 
 	// 1) t("key") / tr(M, "key") 引用检查

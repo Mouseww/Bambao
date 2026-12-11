@@ -1,12 +1,13 @@
 import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { FileArchive, Plus, Power, Save, Sparkles, Store, Trash2 } from "lucide-react";
+import { FileArchive, LoaderCircle, Plus, Power, RefreshCw, Save, Search, Sparkles, Store, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { SkillDocument, SkillImportResult, SkillInfo } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Textarea } from "./ui.tsx";
 import { SkillMarket } from "./SkillMarket.tsx";
+import { CopyBodyButton, DiscoverExtras, OriginPanel, TokenPanel, TrashPanel } from "./SkillsExtras.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -30,8 +31,23 @@ const M = defineMessages({
 		readOnlyHint: "该技能由 PI 的技能文件管理，请直接编辑上述文件。",
 		builtinHint: "Bambao 自带的技能，让模型了解这个应用本身。平时只有描述会进入上下文，正文在相关时才被读取。每次启动会恢复为随版本内容，不可编辑，可停用。",
 		saved: "已保存技能 {name}",
-		confirmDelete: "删除技能「{name}」？",
-		deleted: "已删除技能 {name}",
+		confirmDelete: "删除技能「{name}」？会先放进回收站，30 天内可以恢复。",
+		deleted: "已移入回收站：{name}",
+		tabMine: "我的技能",
+		tabDiscover: "发现",
+		tabTrash: "回收站",
+		searchPlaceholder: "搜索名称或描述",
+		fAll: "全部",
+		fOn: "已启用",
+		fOff: "已停用",
+		fManual: "仅手动",
+		fUpdate: "有更新",
+		checkAll: "检查更新",
+		updatesFound: "{n} 个技能有更新",
+		noUpdates: "都是最新的",
+		groupTokens: "常驻约 {n} tokens",
+		updateTag: "有更新",
+		modifiedTag: "已改",
 		loading: "加载中…",
 		delete: "删除",
 		disabledToast: "已停用 {name}",
@@ -80,8 +96,23 @@ const M = defineMessages({
 		readOnlyHint: "This skill is managed by PI's skill files. Edit the file above directly.",
 		builtinHint: "Ships with Bambao so the model knows about the app itself. Only the description sits in context; the body is read when relevant. Restored to the shipped text on every start, so it is read-only, but you can disable it.",
 		saved: "Saved skill {name}",
-		confirmDelete: "Delete skill \"{name}\"?",
-		deleted: "Deleted skill {name}",
+		confirmDelete: "Delete skill \"{name}\"? It goes to the trash first and can be restored for 30 days.",
+		deleted: "Moved to the trash: {name}",
+		tabMine: "My skills",
+		tabDiscover: "Discover",
+		tabTrash: "Trash",
+		searchPlaceholder: "Search name or description",
+		fAll: "All",
+		fOn: "Enabled",
+		fOff: "Disabled",
+		fManual: "Manual only",
+		fUpdate: "Updates",
+		checkAll: "Check for updates",
+		updatesFound: "{n} skills have updates",
+		noUpdates: "Everything is up to date",
+		groupTokens: "~{n} tokens always loaded",
+		updateTag: "Update",
+		modifiedTag: "Edited",
 		loading: "Loading…",
 		delete: "Delete",
 		disabledToast: "Disabled {name}",
@@ -136,8 +167,13 @@ export function SkillsView() {
 	const [skills, setSkills] = useState<SkillInfo[]>([]);
 	const [selected, setSelected] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
-	const [market, setMarket] = useState(false);
+	const [tab, setTab] = useState<"mine" | "discover" | "trash">("mine");
+	const market = tab === "discover";
 	const [importing, setImporting] = useState(false);
+	const [query, setQuery] = useState("");
+	const [filter, setFilter] = useState<"all" | "on" | "off" | "manual" | "update">("all");
+	const [updates, setUpdates] = useState<Set<string>>(new Set());
+	const [checking, setChecking] = useState(false);
 	const zipInput = useRef<HTMLInputElement>(null);
 
 	const load = async () => {
@@ -152,6 +188,31 @@ export function SkillsView() {
 
 	const current = skills.find((s) => keyOf(s) === selected);
 
+	const q = query.trim().toLowerCase();
+	const shown = skills.filter((s) => {
+		if (q && !`${s.name} ${s.title ?? ""} ${s.description}`.toLowerCase().includes(q)) return false;
+		if (filter === "on") return s.enabled;
+		if (filter === "off") return !s.enabled;
+		if (filter === "manual") return !s.modelInvocation;
+		if (filter === "update") return updates.has(s.name);
+		return true;
+	});
+	const count = (f: typeof filter) => skills.filter((s) => (f === "on" ? s.enabled : f === "off" ? !s.enabled : f === "manual" ? !s.modelInvocation : f === "update" ? updates.has(s.name) : true)).length;
+
+	const checkAll = async () => {
+		setChecking(true);
+		try {
+			const res = await pluginCall<{ name: string; hasUpdate: boolean }[]>("skills", "checkUpdates");
+			if (!res) return;
+			const next = new Set(res.filter((r) => r.hasUpdate).map((r) => r.name));
+			setUpdates(next);
+			toast(next.size ? t("updatesFound", { n: next.size }) : t("noUpdates"));
+			await load();
+		} finally {
+			setChecking(false);
+		}
+	};
+
 	const importZip = async (file: File) => {
 		if (!/\.zip$/i.test(file.name)) return toast(t("zipOnly"), "error");
 		if (file.size > MAX_ZIP_BYTES) return toast(t("zipTooBig"), "error");
@@ -165,7 +226,7 @@ export function SkillsView() {
 				toast(t("imported", { name: res.installed.join(", ") }));
 				await load();
 				setSelected(`bambao:${res.installed[0]}`);
-				setMarket(false);
+				setTab("mine");
 				setCreating(false);
 			}
 		} finally {
@@ -197,7 +258,7 @@ export function SkillsView() {
 						<Button
 							variant="outline"
 							onClick={() => {
-								setMarket(true);
+								setTab("discover");
 								setCreating(false);
 							}}
 						>
@@ -207,7 +268,7 @@ export function SkillsView() {
 							variant="primary"
 							onClick={() => {
 								setCreating(true);
-								setMarket(false);
+								setTab("mine");
 							}}
 						>
 							<Plus className="size-4" /> {t("newSkill")}
@@ -217,12 +278,54 @@ export function SkillsView() {
 			/>
 			<div className="flex min-h-0 flex-1 flex-col @3xl:flex-row">
 				<div className="max-h-[38%] w-full shrink-0 space-y-4 overflow-y-auto border-b hairline p-3 @3xl:max-h-none @3xl:w-80 @3xl:border-r @3xl:border-b-0">
+					<div className="flex gap-1 border-b hairline pb-2">
+						{(["mine", "discover", "trash"] as const).map((k) => (
+							<button
+								key={k}
+								type="button"
+								onClick={() => {
+									setTab(k);
+									setCreating(false);
+								}}
+								className={clsx("rounded-md px-2.5 py-1 text-sm transition-colors", tab === k ? "bg-ink-800 text-ink-100" : "text-ink-400 hover:text-ink-200")}
+							>
+								{t(k === "mine" ? "tabMine" : k === "discover" ? "tabDiscover" : "tabTrash")}
+							</button>
+						))}
+					</div>
+				{tab === "mine" && (
+					<>
+					<div className="flex items-center gap-1.5">
+						<div className="relative min-w-0 flex-1">
+							<Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-500" />
+							<Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("searchPlaceholder")} className="h-8 pl-8 text-sm" />
+						</div>
+						<button type="button" title={t("checkAll")} aria-label={t("checkAll")} disabled={checking} onClick={() => void checkAll()} className="grid size-8 shrink-0 place-items-center rounded-lg border hairline text-ink-400 hover:text-ink-100 disabled:opacity-50">
+							{checking ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+						</button>
+					</div>
+					<div className="flex flex-wrap gap-1.5">
+						{(["all", "on", "off", "manual", "update"] as const).map((f) => (
+							<button
+								key={f}
+								type="button"
+								onClick={() => setFilter(f)}
+								className={clsx("rounded-full border px-2.5 py-0.5 text-xs transition-colors", filter === f ? "border-ember-500/50 bg-ember-500/14 text-ember-200" : "hairline text-ink-400 hover:text-ink-200")}
+							>
+								{t(f === "all" ? "fAll" : f === "on" ? "fOn" : f === "off" ? "fOff" : f === "manual" ? "fManual" : "fUpdate")} {count(f)}
+							</button>
+						))}
+					</div>
 					{SCOPES.map(({ scope, title }) => {
-						const items = skills.filter((s) => s.scope === scope);
+						const items = shown.filter((s) => s.scope === scope);
 						if (items.length === 0) return null;
+						const alwaysOn = items.filter((s) => s.enabled && s.modelInvocation).reduce((n, s) => n + (s.descTokens ?? 0), 0);
 						return (
 							<div key={scope} className="space-y-1">
-								<div className="px-3 pt-1 pb-1 text-xs font-medium tracking-wide text-ink-500">{t(title)}</div>
+								<div className="flex items-baseline px-3 pt-1 pb-1 text-xs font-medium tracking-wide text-ink-500">
+									{t(title)}
+									<span className="ml-auto font-mono font-normal">{t("groupTokens", { n: alwaysOn })}</span>
+								</div>
 								{items.map((s) => (
 									<button
 										key={keyOf(s)}
@@ -230,7 +333,7 @@ export function SkillsView() {
 										onClick={() => {
 											setSelected(keyOf(s));
 											setCreating(false);
-											setMarket(false);
+											setTab("mine");
 										}}
 										className={clsx("w-full rounded-lg px-3 py-2.5 text-left transition-colors", keyOf(s) === selected && !creating && !market ? "bg-ink-850" : "hover:bg-ink-900")}
 									>
@@ -243,16 +346,30 @@ export function SkillsView() {
 												{!s.modelInvocation && <Badge>{t("manualOnly")}</Badge>}
 											</div>
 										)}
+										{(updates.has(s.name) || s.modified || s.descTokens !== undefined) && (
+											<div className="mt-1 flex items-center gap-1.5">
+												{updates.has(s.name) && <Badge tone="ember">{t("updateTag")}</Badge>}
+												{s.modified && <Badge>{t("modifiedTag")}</Badge>}
+												{s.descTokens !== undefined && <span className="ml-auto font-mono text-[10.5px] text-ink-500">≈ {s.descTokens}</span>}
+											</div>
+										)}
 									</button>
 								))}
 							</div>
 						);
 					})}
-					{skills.length === 0 && <p className="px-3 py-4 text-sm text-ink-500">{t("noSkills")}</p>}
+					{shown.length === 0 && <p className="px-3 py-4 text-sm text-ink-500">{t("noSkills")}</p>}
+					</>
+				)}
 				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto">
-					{market ? (
-						<SkillMarket onClose={() => setMarket(false)} onInstalled={load} />
+					{tab === "trash" ? (
+						<TrashPanel onChanged={load} />
+					) : market ? (
+						<div className="mx-auto max-w-4xl space-y-4 p-4 @3xl:p-6">
+							<DiscoverExtras onInstalled={load} />
+							<SkillMarket onClose={() => setTab("mine")} onInstalled={load} />
+						</div>
 					) : creating ? (
 						<CreateSkill
 							onDone={async (name) => {
@@ -263,7 +380,7 @@ export function SkillsView() {
 						/>
 					) : current ? (
 						current.editable && current.scope === "bambao" ? (
-							<SkillEditor key={keyOf(current)} skill={current} onChanged={load} />
+							<SkillEditor key={keyOf(current)} skill={current} hasUpdate={updates.has(current.name)} onChanged={load} />
 						) : (
 							<ReadOnlySkill skill={current} onChanged={load} />
 						)
@@ -305,6 +422,7 @@ function ReadOnlySkill({ skill, onChanged }: { skill: SkillInfo; onChanged: () =
 				)}
 			</div>
 			<p className="text-sm whitespace-pre-wrap text-ink-300">{skill.description || t("noDescription")}</p>
+			<TokenPanel skill={skill} />
 			<Field label={t("path")}>
 				<div className="rounded-lg border hairline bg-ink-900/60 px-3 py-2 font-mono text-xs break-all text-ink-400">{skill.path}</div>
 			</Field>
@@ -313,7 +431,7 @@ function ReadOnlySkill({ skill, onChanged }: { skill: SkillInfo; onChanged: () =
 	);
 }
 
-function SkillEditor({ skill, onChanged }: { skill: SkillInfo; onChanged: () => Promise<void> }) {
+function SkillEditor({ skill, hasUpdate, onChanged }: { skill: SkillInfo; hasUpdate: boolean; onChanged: () => Promise<void> }) {
 	const t = useT(M);
 	const [content, setContent] = useState<string | null>(null);
 	const [saved, setSaved] = useState("");
@@ -358,6 +476,8 @@ function SkillEditor({ skill, onChanged }: { skill: SkillInfo; onChanged: () => 
 					{skill.path}
 				</span>
 			</div>
+			<TokenPanel skill={skill} />
+			<OriginPanel skill={skill} hasUpdate={hasUpdate} onChanged={onChanged} />
 			<Textarea
 				value={content ?? ""}
 				disabled={content === null}
@@ -370,6 +490,7 @@ function SkillEditor({ skill, onChanged }: { skill: SkillInfo; onChanged: () => 
 				<Button variant="danger" disabled={busy} onClick={() => void remove()}>
 					<Trash2 className="size-4" /> {t("delete")}
 				</Button>
+				<CopyBodyButton content={() => content} />
 				<div className="flex-1" />
 				<Button
 					variant="outline"

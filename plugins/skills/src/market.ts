@@ -197,11 +197,21 @@ export async function listSource(s: MarketSource, fresh: boolean): Promise<Skill
 }
 
 /** Downloads every file of one skill folder. `source` must be one of the configured sources. */
-export async function downloadSkill(s: MarketSource, folder: string): Promise<SourceFile[]> {
+export async function downloadSkill(s: MarketSource, folder: string, fresh = false): Promise<SourceFile[]> {
+	try {
+		return await downloadOnce(s, folder, fresh);
+	} catch (err) {
+		// A cached file list can be older than the repository (a file was renamed or removed): read the list again once.
+		if (fresh) throw err;
+		return downloadOnce(s, folder, true);
+	}
+}
+
+async function downloadOnce(s: MarketSource, folder: string, fresh: boolean): Promise<SourceFile[]> {
 	const safe = safeEntryPath(`${folder}/x`);
 	if (!safe || safe !== `${folder}/x`) throw new Error("技能路径不合法");
 	const prefix = `${folder}/`;
-	const cached = await cachedTree(s, false);
+	const cached = await cachedTree(s, fresh);
 	const tree = cached.tree.filter((e) => e.path.startsWith(prefix));
 	if (!tree.some((e) => e.path === `${prefix}SKILL.md`)) throw new Error("市场里找不到该技能，请刷新后重试");
 	if (tree.length > MAX_FILES) throw new Error(`技能文件过多（上限 ${MAX_FILES} 个）`);

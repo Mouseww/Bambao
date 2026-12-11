@@ -1,20 +1,30 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { cp, mkdir, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
-import type { SkillDocument, SkillImportResult, SkillInfo, SkillMarketPage } from "@bambao/protocol";
+import type { SkillDocument, SkillExternal, SkillImportResult, SkillInfo, SkillMarketPage, SkillPublicHit, SkillRepo, SkillTrashItem, SkillUpdatePreview } from "@bambao/protocol";
 import { loadSkillsFromDir, type Skill } from "./loader.ts";
 import { checkSkillDocument, renderSkill, requireSkillName } from "./skill-file.ts";
 import { BUILTIN_SKILLS, installBuiltinSkills } from "./builtin-skills.ts";
 import { installSkillFiles } from "./install.ts";
-import { downloadSkill, listSource, parseSources } from "./market.ts";
+import { downloadSkill, listSource, parseSources, type MarketSource } from "./market.ts";
+import { applyUpdate, backupSkill, hashDir, hashFiles, isModified, listBackups, listTrash, moveToTrash, planUpdate, purgeTrash, readFolder, restoreBackup, restoreFromTrash, stripRoot, TRASH_DAYS, type MetaMap, type SkillMeta } from "./lifecycle.ts";
+import { listExternal, resolveExternal } from "./external.ts";
+import { searchSkillsSh } from "./skillssh.ts";
+import { skillTokens } from "./tokens.ts";
 import { readZip } from "./zip.ts";
 
 const MAX_ZIP_BYTES = 20 * 1024 * 1024;
 
 interface State {
 	disabled: string[];
+	/** Repositories the user subscribed to, `owner/repo[@ref]`. */
+	repos?: string[];
+}
+
+interface MetaFile {
+	items: MetaMap;
 }
 
 /** One card the personal home page shows: what this capability is and how to ask for it. */
@@ -38,10 +48,39 @@ export default definePlugin({
 		const builtinNames = new Set(BUILTIN_SKILLS.map((s) => s.name));
 		const builtinMeta = new Map(BUILTIN_SKILLS.map((s) => [s.name, s]));
 		const state = createJsonStore<State>(join(ctx.dataDir, "state.json"), () => ({ disabled: [] }));
+		const trashDir = join(ctx.dataDir, "trash");
+		const backups = join(ctx.dataDir, "backups");
+		const metaStore = createJsonStore<MetaFile>(join(ctx.dataDir, "meta.json"), () => ({ items: {} }));
+		const readMeta = async (): Promise<MetaMap> => (await metaStore.read()).items;
+		const setMeta = (name: string, meta: SkillMeta | undefined) =>
+			metaStore.update((m) => {
+				const items = { ...m.items };
+				if (meta) items[name] = meta;
+				else delete items[name];
+				return { items };
+			});
+		await purgeTrash(trashDir, undefined, TRASH_DAYS).catch(() => 0);
+
+		/** Shipped repositories (or the settings override) plus the ones the user subscribed to. */
+		const allSources = async (): Promise<MarketSource[]> => {
+			const base = parseSources(ctx.settings.sources);
+			const extra = parseSources((await state.read()).repos ?? []);
+			const seen = new Set(base.map((x) => x.id));
+			return [...base, ...extra.filter((x) => !seen.has(x.id))];
+		};
+		const sourceOf = (repo: string, ref: string): MarketSource => {
+			const [src] = parseSources([ref && ref !== "HEAD" ? `${repo}@${ref}` : repo]);
+			if (!src) throw new Error("仓库格式应为 owner/repo[@分支]");
+			return src;
+		};
 
 		const ownSkills = (): Skill[] => loadSkillsFromDir({ dir: library }).skills.filter((s) => !builtinNames.has(s.name));
 		const shippedSkills = (): Skill[] => loadSkillsFromDir({ dir: builtinDir }).skills.filter((s) => builtinNames.has(s.name));
 		const skillDir = (name: string) => join(library, requireSkillName(name));
+		/** Records where an installed skill came from and the files as installed, the baseline for edit and update checks. */
+		const recordOrigin = async (name: string, src: MarketSource, path: string) => {
+			await setMeta(name, { origin: { repo: `${src.owner}/${src.repo}`, ref: src.ref, path, installedAt: Date.now() }, hashes: hashDir(skillDir(name)) });
+		};
 
 		// Enabled library skills join PI's own discovery (~/.pi/agent/skills, <project>/.pi/skills).
 		ctx.extension((pi) => {
@@ -69,16 +108,30 @@ export default definePlugin({
 
 		ctx.rpc("list", async (): Promise<SkillInfo[]> => {
 			const disabled = new Set((await state.read()).disabled);
-			const toInfo = (s: Skill, scope: SkillInfo["scope"]): SkillInfo => ({
-				name: s.name,
-				description: s.description,
-				title: builtinMeta.get(s.name)?.title,
-				path: s.filePath,
-				scope,
-				enabled: scope !== "bambao" && scope !== "builtin" ? true : !disabled.has(s.name),
-				editable: scope === "bambao",
-				modelInvocation: !s.disableModelInvocation,
-			});
+			const meta = await readMeta();
+			const toInfo = (s: Skill, scope: SkillInfo["scope"]): SkillInfo => {
+				let tokens: Pick<SkillInfo, "descTokens" | "bodyTokens"> = {};
+				try {
+					tokens = skillTokens(readFileSync(s.filePath, "utf8"), s.name, s.description);
+				} catch {
+					// An unreadable file simply has no estimate.
+				}
+				const own = scope === "bambao";
+				const mine = meta[s.name];
+				return {
+					name: s.name,
+					description: s.description,
+					title: builtinMeta.get(s.name)?.title,
+					path: s.filePath,
+					scope,
+					enabled: scope !== "bambao" && scope !== "builtin" ? true : !disabled.has(s.name),
+					editable: own,
+					modelInvocation: !s.disableModelInvocation,
+					...tokens,
+					...(own && mine?.origin ? { origin: mine.origin, modified: isModified(s.baseDir, mine) } : {}),
+					...(own && existsSync(join(backups, s.name)) ? { hasBackup: true } : {}),
+				};
+			};
 			return [
 				...shippedSkills().map((s) => toInfo(s, "builtin")),
 				...ownSkills().map((s) => toInfo(s, "bambao")),
@@ -201,8 +254,17 @@ export default definePlugin({
 			return result;
 		});
 
+		/** Downloads one repository folder into the library and remembers where it came from. */
+		const installFrom = async (src: MarketSource, path: string, overwrite: boolean): Promise<SkillImportResult> => {
+			const files = await downloadSkill(src, path);
+			const result = await installSkillFiles(files, { library, reserved: builtinNames, overwrite, fallbackName: "skill" });
+			for (const name of result.installed) await recordOrigin(name, src, path);
+			if (result.installed.length) await ctx.reloadSessions();
+			return result;
+		};
+
 		ctx.rpc("marketList", async (params): Promise<SkillMarketPage> => {
-			const all = parseSources(ctx.settings.sources);
+			const all = await allSources();
 			// The client asks per source so slow repositories do not hold back the quick ones.
 			const sources = typeof params.source === "string" ? all.filter((x) => x.id === params.source) : all;
 			if (typeof params.source === "string" && sources.length === 0) throw new Error("该来源未在市场配置中");
@@ -213,25 +275,137 @@ export default definePlugin({
 			return { items: lists.flat().map((i) => ({ ...i, installed: have.has(i.name) })), sources: all.map((x) => x.id), errors };
 		});
 
-		ctx.rpc("marketSources", (): string[] => parseSources(ctx.settings.sources).map((x) => x.id));
+		ctx.rpc("marketSources", async (): Promise<string[]> => (await allSources()).map((x) => x.id));
 
 		ctx.rpc("marketInstall", async (params): Promise<SkillImportResult> => {
-			const src = parseSources(ctx.settings.sources).find((x) => x.id === params.source);
+			const src = (await allSources()).find((x) => x.id === params.source);
 			if (!src) throw new Error("该来源未在市场配置中");
 			if (typeof params.path !== "string" || !params.path) throw new Error("缺少技能路径");
-			const files = await downloadSkill(src, params.path);
-			const result = await installSkillFiles(files, { library, reserved: builtinNames, overwrite: params.overwrite === true, fallbackName: "skill" });
-			if (result.installed.length) await ctx.reloadSessions();
-			return result;
+			return installFrom(src, params.path, params.overwrite === true);
 		});
 
 		ctx.rpc("delete", async (params) => {
 			const name = requireSkillName(params.name);
 			if (builtinNames.has(name)) throw new Error("内置技能不能删除，可以在列表中停用");
-			await rm(skillDir(name), { recursive: true, force: true });
-			await state.update((s) => ({ disabled: s.disabled.filter((n) => n !== name) }));
+			const dir = skillDir(name);
+			if (!existsSync(dir)) throw new Error(`技能不存在：${name}`);
+			const description = ownSkills().find((x) => x.name === name)?.description ?? "";
+			await moveToTrash(trashDir, dir, name, description, (await readMeta())[name]);
+			await setMeta(name, undefined);
+			await state.update((s) => ({ ...s, disabled: s.disabled.filter((n) => n !== name) }));
 			await ctx.reloadSessions();
 			return null;
 		});
+
+		ctx.rpc("trashList", (): Promise<SkillTrashItem[]> => listTrash(trashDir));
+		ctx.rpc("trashRestore", async (params) => {
+			if (typeof params.id !== "string") throw new Error("缺少回收站条目");
+			const { name, meta } = await restoreFromTrash(trashDir, params.id, library);
+			if (meta) await setMeta(name, meta);
+			await ctx.reloadSessions();
+			return { name };
+		});
+		ctx.rpc("trashPurge", async (params) => ({ removed: await purgeTrash(trashDir, typeof params.id === "string" ? params.id : undefined) }));
+
+		// ---- repositories the user subscribes to ----
+		ctx.rpc("repoList", async (): Promise<SkillRepo[]> => {
+			const custom = new Set((await state.read()).repos ?? []);
+			return (await allSources()).map((x) => ({ id: x.id, custom: custom.has(x.id) }));
+		});
+		ctx.rpc("repoAdd", async (params) => {
+			const raw = typeof params.repo === "string" ? params.repo.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/$/, "") : "";
+			const [src] = parseSources([raw]);
+			if (!src) throw new Error("仓库格式应为 owner/repo，或 GitHub 仓库地址");
+			// Fail now, with the reason, rather than leave a dead entry in the list.
+			const found = await listSource(src, true);
+			if (found.length === 0) throw new Error("这个仓库里没有找到技能（需要包含 SKILL.md 的文件夹）");
+			await state.update((s) => ({ ...s, repos: [...new Set([...(s.repos ?? []), src.id])] }));
+			return { id: src.id, count: found.length };
+		});
+		ctx.rpc("repoRemove", async (params) => {
+			await state.update((s) => ({ ...s, repos: (s.repos ?? []).filter((x) => x !== params.repo) }));
+			return null;
+		});
+
+		// ---- updates and backups ----
+		const originOf = async (name: string) => {
+			const meta = (await readMeta())[name];
+			if (!meta?.origin) throw new Error("这个技能不是从仓库安装的，没有可检查的来源");
+			return { meta, origin: meta.origin, src: sourceOf(meta.origin.repo, meta.origin.ref), path: meta.origin.path };
+		};
+		const preview = async (name: string, fresh: boolean): Promise<SkillUpdatePreview> => {
+			const { meta, src, path } = await originOf(name);
+			const remote = stripRoot(await downloadSkill(src, path, fresh));
+			return { name, ...planUpdate(skillDir(name), meta.hashes, remote) };
+		};
+
+		ctx.rpc("checkUpdates", async (): Promise<{ name: string; hasUpdate: boolean; error?: string }[]> => {
+			const meta = await readMeta();
+			const names = ownSkills().map((x) => x.name).filter((n) => meta[n]?.origin);
+			const refreshed = new Set<string>();
+			const out: { name: string; hasUpdate: boolean; error?: string }[] = [];
+			for (const name of names) {
+				const mine = meta[name];
+				const o = mine?.origin;
+				if (!mine || !o) continue;
+				const key = `${o.repo}@${o.ref}`;
+				try {
+					const p = await preview(name, !refreshed.has(key));
+					refreshed.add(key);
+					out.push({ name, hasUpdate: p.hasUpdate });
+					await setMeta(name, { ...mine, origin: { ...o, checkedAt: Date.now() } });
+				} catch (err) {
+					out.push({ name, hasUpdate: false, error: errText(err) });
+				}
+			}
+			return out;
+		});
+
+		ctx.rpc("updatePreview", async (params): Promise<SkillUpdatePreview> => preview(requireSkillName(params.name), true));
+
+		ctx.rpc("updateApply", async (params) => {
+			const name = requireSkillName(params.name);
+			const { meta, origin, src, path } = await originOf(name);
+			const remote = stripRoot(await downloadSkill(src, path, false));
+			const dir = skillDir(name);
+			await backupSkill(backups, name, dir);
+			await applyUpdate(dir, meta.hashes, remote, params.keepLocal === true);
+			await setMeta(name, { origin: { ...origin, checkedAt: Date.now() }, hashes: hashFiles(remote) });
+			await ctx.reloadSessions();
+			return null;
+		});
+
+		ctx.rpc("restorePrevious", async (params) => {
+			const name = requireSkillName(params.name);
+			if (!(await restoreBackup(backups, name, skillDir(name)))) throw new Error("没有可恢复的旧版本");
+			// What is on disk now is an older install: its baseline is unknown, so treat it as the user's own copy.
+			const meta = (await readMeta())[name];
+			if (meta) await setMeta(name, { ...meta, hashes: hashDir(skillDir(name)) });
+			await ctx.reloadSessions();
+			return { remaining: (await listBackups(backups, name)).length };
+		});
+
+		// ---- more places to find skills ----
+		ctx.rpc("searchPublic", async (params): Promise<SkillPublicHit[]> => {
+			const have = new Set(ownSkills().map((x) => x.name));
+			return (await searchSkillsSh(typeof params.query === "string" ? params.query : "")).map((h) => ({ ...h, installed: have.has(h.skillId) || have.has(h.name) }));
+		});
+		ctx.rpc("installPublic", async (params): Promise<SkillImportResult> => {
+			if (typeof params.source !== "string" || typeof params.skillId !== "string") throw new Error("缺少来源或技能名");
+			const src = sourceOf(params.source, "HEAD");
+			const found = (await listSource(src, false)).find((i) => i.path.split("/").pop() === params.skillId || i.name === params.skillId);
+			if (!found) throw new Error("在这个仓库里没有找到该技能，可能已被移动");
+			return installFrom(src, found.path, params.overwrite === true);
+		});
+		ctx.rpc("externalList", (): SkillExternal[] => listExternal(new Set(ownSkills().map((x) => x.name))));
+		ctx.rpc("externalImport", async (params): Promise<SkillImportResult> => {
+			const dir = typeof params.path === "string" ? resolveExternal(params.path) : undefined;
+			if (!dir) throw new Error("只能导入其他 Agent 的技能目录里的技能");
+			const name = dir.split(/[\\/]/).pop() ?? "skill";
+			const result = await installSkillFiles(readFolder(dir, name), { library, reserved: builtinNames, overwrite: false, fallbackName: name });
+			if (result.installed.length) await ctx.reloadSessions();
+			return result;
+		});
+
 	},
 });

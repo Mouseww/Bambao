@@ -1102,6 +1102,77 @@ export interface SkillInfo {
 	enabled: boolean;
 	editable: boolean;
 	modelInvocation: boolean;
+	/** Rough token cost: the description always rides in the prompt, the body is read when the skill is used. */
+	descTokens?: number;
+	bodyTokens?: number;
+	/** Where an installed skill came from, when it was installed from a repository. */
+	origin?: SkillOrigin;
+	/** The folder differs from what was installed (the user edited it). */
+	modified?: boolean;
+	/** An older copy exists that "restore previous" can bring back. */
+	hasBackup?: boolean;
+}
+
+/** A GitHub repository folder a skill was installed from. */
+export interface SkillOrigin {
+	/** `owner/repo`. */
+	repo: string;
+	ref: string;
+	/** Folder inside the repository. */
+	path: string;
+	installedAt: number;
+	checkedAt?: number;
+}
+
+export interface SkillFileChange {
+	path: string;
+	kind: "added" | "removed" | "changed";
+	/** The local copy of this file differs from what was installed, so an update would overwrite the user's edit. */
+	localEdit: boolean;
+	/** Changed lines for text files that are small enough to diff. */
+	diff?: { kind: "same" | "add" | "del"; text: string }[];
+}
+
+export interface SkillUpdatePreview {
+	name: string;
+	hasUpdate: boolean;
+	changes: SkillFileChange[];
+	/** At least one changed file has a local edit. */
+	conflicts: boolean;
+}
+
+export interface SkillTrashItem {
+	id: string;
+	name: string;
+	description: string;
+	deletedAt: number;
+}
+
+/** One hit from the public skills.sh directory. */
+export interface SkillPublicHit {
+	/** `owner/repo`. */
+	source: string;
+	skillId: string;
+	name: string;
+	installs: number;
+	installed?: boolean;
+}
+
+/** A skill found in another agent's own folder (read only); it can be copied into the library. */
+export interface SkillExternal {
+	name: string;
+	description: string;
+	/** Which agent's folder, e.g. "Claude Code". */
+	agent: string;
+	path: string;
+	installed: boolean;
+}
+
+export interface SkillRepo {
+	/** `owner/repo[@ref]`. */
+	id: string;
+	/** Added by the user (can be removed) rather than shipped. */
+	custom: boolean;
 }
 
 export interface SkillDocument {
