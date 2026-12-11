@@ -647,8 +647,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	// new-chat page is scoped to the workspace it is set up in, so one project's typing never lands in another's box.
 	const draftPath = useStore((s) => s.draftWorkspace);
 	const draftId = useStore((s) => (s.draftWorkspace ? s.workspaces.find((w) => w.path === s.draftWorkspace)?.id : undefined));
-	// Where there is no workspace to choose, the agent picker sits directly in the row instead of inside the run settings.
-	const agentDirect = (personalSpace && (newChat || !!session)) || (!!session && !newChat);
+	// Open work chats, and the personal landing page (no workspace to choose), put the agent picker directly in the row.
+	const agentDirect = (personalSpace && newChat) || (!!session && !newChat && !personalSpace);
 	const draftKey = newChat ? newChatDraft(session?.workspaceId || session?.cwd || draftId || draftPath || undefined) : session?.id ?? NEW_CHAT_DRAFT;
 	const [text, setText] = useState(() => loadDraft(draftKey).text);
 	const textRef = useRef(text);
@@ -1167,7 +1167,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					</div>
 					<div className="flex min-w-0 shrink items-center gap-x-0.5">
 						<ModelPicker end />
-						<ThinkingToggle />
+						{/* Only the personal landing composer swaps the effort bars for a plain on/off switch. */}
+						{newChat && personalSpace && <ThinkingToggle />}
 						<PermissionPicker end />
 						<ContextMeter />
 					</div>
