@@ -299,7 +299,7 @@ ${current.provider}/${current.id}` : undefined}
 				{!end && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
 			{open && (
-				<PickerPanel onClose={() => setOpen(false)} desktopClass={`${end ? "right-0 left-auto" : "left-0 right-auto"} w-[26rem]`}>
+				<PickerPanel onClose={() => setOpen(false)} anchor={ref} align={end ? "end" : "start"} widthClass="w-[26rem]">
 					<div className="flex shrink-0 items-center gap-2 border-b hairline px-3">
 						<Search className="size-3.5 text-ink-500" />
 						<input autoFocus={!isTouchPrimary()} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("searchModel")} className="w-full bg-transparent py-2.5 text-sm focus:outline-none" />
@@ -424,7 +424,7 @@ function AddMenu({ full, onPickFiles, onAddFolder, canFolder, children }: { full
 				<Plus className={clsx("size-4 transition-transform", open && "rotate-45")} />
 			</button>
 			{open && (
-				<div className="sheen absolute bottom-full left-3 z-40 mb-2 w-72 max-w-[calc(100vw-1.5rem)] animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop py-1 md:left-0">
+				<PickerPanel onClose={() => setOpen(false)} anchor={ref} widthClass="w-72"><div className="py-1">
 					<button type="button" disabled={full} className={item} onClick={() => (setOpen(false), onPickFiles())}>
 						<FileIcon className="mt-0.5 size-4 shrink-0 text-ink-400" />
 						<span className="text-ink-100">{t("attachFiles")}</span>
@@ -437,6 +437,7 @@ function AddMenu({ full, onPickFiles, onAddFolder, canFolder, children }: { full
 						</span>
 					</button>
 				</div>
+				</PickerPanel>
 			)}
 		</div>
 	);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ModeInEffect, ModeSummary } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
+import { PickerPanel } from "./PickerPanel.tsx";
 import { usePopover } from "./TitleBar.tsx";
 
 const M = defineMessages({
@@ -126,7 +127,7 @@ export function ModePicker() {
 				<span className="max-w-20 truncate whitespace-nowrap sm:max-w-40">{currentTitle}</span>
 			</button>
 			{open && (
-				<div className="absolute bottom-full left-3 right-3 z-40 mb-2 max-h-[70vh] overflow-y-auto md:left-0 md:right-auto md:w-96 animate-rise rounded-xl border border-ink-700 bg-pop sheen">
+				<PickerPanel onClose={() => setOpen(false)} anchor={ref} widthClass="w-96"><div className="min-h-0 flex-1 overflow-y-auto">
 					<div className="flex items-baseline justify-between px-3.5 pt-3 pb-1">
 						<span className="text-sm font-medium text-ink-100">{t("title")}</span>
 						<span className="font-mono text-xs text-ink-500">{t("hint")}</span>
@@ -182,6 +183,7 @@ export function ModePicker() {
 							: t("notYet")}
 					</div>
 				</div>
+				</PickerPanel>
 			)}
 		</div>
 	);

@@ -87,7 +87,7 @@ export function PermissionPicker({ end = false, iconOnly = false }: { end?: bool
 				{!locked && !end && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
 			{open && (
-				<PickerPanel onClose={() => setOpen(false)} desktopClass={`${end ? "right-0 left-auto" : "left-0 right-auto"} w-80`}>
+				<PickerPanel onClose={() => setOpen(false)} anchor={ref} align={end ? "end" : "start"} widthClass="w-80">
 					<div className="flex items-baseline justify-between px-3.5 pt-3 pb-1.5">
 						<span className="text-sm font-medium text-ink-100">{t("title")}</span>
 						<span className="font-mono text-xs text-ink-500">{t("hint")}</span>
