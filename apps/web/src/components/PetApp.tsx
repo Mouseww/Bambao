@@ -121,6 +121,22 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 		}
 		return { right: 24, bottom: 16 };
 	});
+	// On a phone (the browser's floating pet) she stands on top of the composer, so her card never covers its settings row.
+	const [lift, setLift] = useState<number | null>(null);
+	useEffect(() => {
+		if (!floating) return;
+		const measure = () => {
+			const el = window.innerWidth < 768 ? document.querySelector("[data-composer]") : null;
+			setLift(el ? Math.max(0, window.innerHeight - el.getBoundingClientRect().top + 8) : null);
+		};
+		measure();
+		const timer = window.setInterval(measure, 500);
+		window.addEventListener("resize", measure);
+		return () => {
+			window.clearInterval(timer);
+			window.removeEventListener("resize", measure);
+		};
+	}, [floating]);
 	const [sizeIdx, setSizeIdx] = useState(loadSizeIndex);
 	const dims = petDims(PET_SIZES[sizeIdx] ?? 0.6);
 	dimsRef.current = dims;
@@ -452,7 +468,7 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 	return (
 		<div
 			className="flex flex-col items-center justify-end"
-			style={{ position: floating ? "fixed" : "relative", width: winW, height: winH, ...(floating ? { right: pos.right, bottom: pos.bottom, zIndex: 60 } : {}) }}
+			style={{ position: floating ? "fixed" : "relative", width: winW, height: winH, ...(floating ? { right: pos.right, bottom: lift ?? pos.bottom, zIndex: lift === null ? 60 : 30 } : {}) }}
 		>
 			<PetCard
 				menu={

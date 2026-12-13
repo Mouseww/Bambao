@@ -1,0 +1,106 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>手机输入框：目标与模型不被挤掉、不被盖住</title><style>
+:root{--ink:#111;--mut:#6b7280;--line:#e3e5e8;--bg:#f4f5f6;--green:#10a566;--red:#e5484d;--soft:#eef7f2}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9eaec;color:var(--ink);font:13px/1.5 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;padding:24px 28px 56px}
+svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+h1{font-size:19px}.sub{color:var(--mut);margin:2px 0 22px;max-width:980px}
+.grid{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start}
+.col{width:330px}
+.col h3{font-size:14px;margin-bottom:2px}.col h3 b{color:var(--green);margin-right:6px}
+.col p.d{color:var(--mut);font-size:12px;margin-bottom:10px;min-height:54px}
+/* phone */
+.ph{width:330px;height:430px;background:#fff;border-radius:26px;border:1px solid #cfd2d6;box-shadow:0 8px 26px rgba(0,0,0,.1);position:relative;overflow:hidden}
+.hd{height:38px;display:flex;align-items:center;gap:8px;padding:0 14px;font-weight:600;font-size:13px;border-bottom:1px solid #f0f1f2}
+.hello{position:absolute;top:96px;left:0;right:0;text-align:center;font-size:19px;font-weight:700}
+.dock{position:absolute;left:12px;right:12px;bottom:14px}
+.box{height:52px;border:1px solid #cfd2d6;border-radius:22px;display:flex;align-items:center;gap:8px;padding:0 12px;color:#9aa0a6;font-size:14px}
+.box .sp{flex:1}
+.row{display:flex;align-items:center;gap:2px;margin-top:6px;padding:0 4px;color:#55606b;font-size:12px;min-width:0}
+.row .sp{flex:1}
+.chip{display:flex;align-items:center;gap:5px;height:28px;padding:0 8px;border-radius:999px;white-space:nowrap;min-width:0}
+.chip span{overflow:hidden;text-overflow:ellipsis}
+.goal{border-radius:999px}
+.goal.on{background:var(--soft);color:var(--green);box-shadow:inset 0 0 0 1px #b7e2cb}
+.ring{width:16px;height:16px;border-radius:50%;border:2px solid #d9dce0;margin:0 4px}
+.lane{display:flex;align-items:center;gap:2px}
+.row2{display:flex;align-items:center;gap:2px;margin-top:2px;padding:0 4px;color:#55606b;font-size:12px}
+/* annotations */
+.bad{outline:2px solid var(--red);outline-offset:1px;border-radius:8px}
+.tag{position:absolute;background:var(--red);color:#fff;font-size:11px;padding:1px 7px;border-radius:999px;white-space:nowrap}
+.tag.g{background:var(--green)}
+.cap{margin-top:10px;font-size:12px;color:var(--mut)}
+.cap b{color:var(--ink)}
+/* pet overlay */
+.card{position:absolute;right:10px;bottom:62px;width:210px;background:#fff;border:1px solid #f1b8bb;border-radius:14px;padding:9px 11px;font-size:11.5px;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.panda{position:absolute;right:20px;bottom:-4px;width:34px;height:54px;border-radius:17px 17px 8px 8px;background:#222;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+/* sheet */
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.32)}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:68%;background:#fff;border-radius:18px 18px 0 0;padding:8px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18);overflow:hidden}
+.grab{width:34px;height:4px;border-radius:2px;background:#d5d8dc;margin:0 auto 8px}
+.sr{display:flex;align-items:center;gap:8px;margin:0 14px 6px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;color:#9aa0a6}
+.gh{font-size:11px;color:var(--mut);padding:6px 16px 2px;font-weight:600}
+.m{display:flex;justify-content:space-between;padding:7px 16px;font-size:13px}
+.m.a{background:var(--soft);color:#0a7a4b}.m small{color:var(--mut);font-family:Consolas,monospace}
+.eff{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:9px 16px 14px;font-size:12px}
+.bar{height:5px;border-radius:3px;background:#e6e8ea;margin-top:8px;position:relative}.bar i{position:absolute;inset:0 40% 0 0;background:var(--green);border-radius:3px}
+.note{margin-top:28px;max-width:980px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.note h4{font-size:13px;margin-bottom:4px}.note li{margin:3px 0 3px 18px;color:#374151}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="hand" viewBox="0 0 24 24"><path d="M8 12V6a1.5 1.5 0 0 1 3 0v5m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V13m0-3a1.5 1.5 0 0 1 3 0v4a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-3l-3-5 1.5-1.2L8 15"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+<symbol id="exp" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+</defs></svg>
+
+<h1>手机输入框：目标和模型切换不再被挤掉、被盖住</h1>
+<p class="sub">在 340 到 390 宽的手机页面上用真实界面复现，找到三处问题：①底部设置行挤在一行，目标只剩图标，工作区和模型名都被截断；②模型弹层向上展开，顶部的搜索框被标题栏切掉；③八宝的气泡和提醒卡片盖在这一行上面。主页和项目内的对话用的是同一个输入框，所以一起修。下面先看方案，确认后再改代码。</p>
+
+<div class="grid">
+
+<!-- NOW -->
+<div class="col"><h3>现在</h3><p class="d">一行塞下六个控件，空间不够时目标先丢掉文字，工作区和模型名被截成「选择工…」。</p>
+<div class="ph"><div class="hd">☰ 新会话</div><div class="hello">晚上好，想做点什么？</div>
+ <div class="card"><b>2 条提醒</b><br>电脑已经连续开机 11 天了，找个空档重启一下会更顺。</div><div class="panda"></div>
+ <div class="dock"><div class="box"><svg><use href="#plus"/></svg>下达任务，/ 查看命令<span class="sp"></span><svg><use href="#exp"/></svg><svg><use href="#mic"/></svg></div>
+ <div class="row"><div class="chip bad" style="max-width:72px"><svg><use href="#folder"/></svg><span>选择工作区</span></div><div class="chip goal bad" style="padding:0 6px"><svg><use href="#target"/></svg></div><span class="sp"></span><div class="chip bad" style="max-width:108px"><span>claude-opus-4-5-20251101</span></div><div class="chip" style="padding:0 4px"><svg><use href="#hand"/></svg></div><i class="ring"></i></div></div>
+ <span class="tag" style="left:12px;bottom:92px">目标没有文字</span><span class="tag" style="right:12px;bottom:86px;display:none"></span>
+</div><p class="cap">红框：被截断或被压缩的控件。右侧卡片是八宝的提醒，直接盖在设置行上。</p></div>
+
+<!-- A -->
+<div class="col"><h3><b>A</b>手机上设置行分两行（推荐）</h3><p class="d">第一行放「在哪做」：工作区和目标，文字完整。第二行放「用什么做」：模型、权限、用量。每个控件都有自己的位置，不再互相挤。</p>
+<div class="ph"><div class="hd">☰ 新会话</div><div class="hello">晚上好，想做点什么？</div>
+ <div class="dock"><div class="box"><svg><use href="#plus"/></svg>下达任务，/ 查看命令<span class="sp"></span><svg><use href="#exp"/></svg><svg><use href="#mic"/></svg></div>
+ <div class="row"><div class="chip"><svg><use href="#folder"/></svg><span>Prometheus-Prometheus</span></div><span class="sp"></span><div class="chip goal on"><svg><use href="#target"/></svg><span>目标</span></div></div>
+ <div class="row2"><div class="chip" style="flex:1"><span>claude-opus-4-5-20251101</span></div><div class="chip"><svg><use href="#hand"/></svg><span>默认</span></div><i class="ring"></i></div></div>
+</div><p class="cap"><b>代价：</b>设置区多占 28px 高。<b>好处：</b>目标有文字、模型名完整、工作区名完整。桌面版不变。</p></div>
+
+<!-- B -->
+<div class="col"><h3><b>B</b>仍然一行，只收次要信息</h3><p class="d">工作区收成图标，权限只留图标，用量环放进模型弹层。省出来的宽度给目标（带文字）和模型名。</p>
+<div class="ph"><div class="hd">☰ 新会话</div><div class="hello">晚上好，想做点什么？</div>
+ <div class="dock"><div class="box"><svg><use href="#plus"/></svg>下达任务，/ 查看命令<span class="sp"></span><svg><use href="#exp"/></svg><svg><use href="#mic"/></svg></div>
+ <div class="row"><div class="chip" style="padding:0 6px"><svg><use href="#folder"/></svg></div><div class="chip goal on"><svg><use href="#target"/></svg><span>目标</span></div><span class="sp"></span><div class="chip" style="max-width:150px"><span>claude-opus-4-5-20251101</span></div><div class="chip" style="padding:0 6px"><svg><use href="#hand"/></svg></div></div></div>
+</div><p class="cap"><b>代价：</b>手机上看不到工作区名，用量环要点开模型才看到。<b>好处：</b>高度不变。</p></div>
+
+<!-- Sheet -->
+<div class="col"><h3><b>C</b>模型弹层改成底部面板（搭配 A 或 B）</h3><p class="d">手机上模型、权限弹层改为从底部升起，高度不超过屏幕 70%，列表在里面滚动，搜索框和思考强度固定，不会被标题栏切掉。点背景或下滑关闭。</p>
+<div class="ph"><div class="hd">☰ 新会话</div><div class="hello">晚上好，想做点什么？</div><div class="dim"></div>
+ <div class="sheet"><div class="grab"></div>
+  <div class="sr"><svg><use href="#search"/></svg>搜索模型或渠道…</div>
+  <div class="gh">Bambao</div>
+  <div class="m"><span>claude-haiku-5-5</span><small>思考 视觉 1000k</small></div>
+  <div class="m a"><span>claude-opus-4-5-20251101</span><small>思考 视觉</small></div>
+  <div class="m"><span>claude-sonnet-5-5</span><small>思考 视觉 1000k</small></div>
+  <div class="m"><span>deepseek-v4-pro</span><small>思考 128k</small></div>
+  <div class="eff"><b>思考强度</b> <span style="float:right;color:var(--green)">中</span><div class="bar"><i></i></div></div>
+ </div></div><p class="cap">面板打开时八宝的气泡和卡片隐藏，不再盖在弹层上。</p></div>
+</div>
+
+<div class="note"><h4>还有一件需要你定的事：八宝的气泡和提醒卡片盖住输入框</h4>
+<ul><li><b>X（推荐）</b>手机上八宝的气泡和卡片只出现在输入框上方，不覆盖设置行；有弹层或面板打开时先收起。</li>
+<li><b>Y</b>手机上八宝整体移到右上角，气泡向下展开，输入框区域完全留给输入。</li></ul>
+<p class="cap" style="margin-top:6px">这块设计稿之前没有覆盖，所以先不动它，等你选。</p></div>
+</body></html>

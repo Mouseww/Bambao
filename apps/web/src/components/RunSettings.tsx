@@ -117,7 +117,7 @@ export function RunSettings({ newChat, personal }: { newChat: boolean; personal:
 				)}
 			>
 				{pending ? <LoaderCircle className="size-3.5 shrink-0 animate-spin" /> : <Icon className="size-3.5 shrink-0" />}
-				<span className="min-w-0 truncate">{label}</span>
+				<span className="min-w-0 truncate max-md:hidden">{label}</span>
 				{/* Sent before the chat was ready: say what the wait is, in words, not only with the spinner. */}
 				{pending && <span className="shrink-0 text-ember-400">{worktree ? t("preparingShortWt") : t("preparingShort")}</span>}
 				{worktree && (

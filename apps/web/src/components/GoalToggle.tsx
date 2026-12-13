@@ -42,7 +42,7 @@ export function GoalToggle() {
 			)}
 		>
 			<Target className="size-3.5" />
-			<span className="@max-[40rem]:hidden">{t("goal")}</span>
+			<span className="md:@max-[40rem]:hidden">{t("goal")}</span>
 		</button>
 	);
 }

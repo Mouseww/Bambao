@@ -109,6 +109,25 @@ function Ring({ percent }: { percent: number | null }) {
 
 const METER_FIELDS = ["id", "stats", "banner", "isStreaming"] as const;
 
+/** One line of the same numbers as the ring, for the phone's model sheet (the ring itself is not in the phone's row). */
+export function ContextLine() {
+	const t = useT(M);
+	const stats = useSessionPick(METER_FIELDS)?.stats;
+	if (!stats || !(stats.contextTokens > 0)) return null;
+	const percent = stats.contextPercent != null ? ` · ${Math.round(stats.contextPercent)}%` : "";
+	return (
+		<div className="flex items-center gap-2 border-t hairline px-4 py-2 text-xs text-ink-400">
+			<Ring percent={stats.contextPercent} />
+			<span>{t("title")}</span>
+			<span className="ml-auto font-mono text-ink-300">
+				{stats.contextEstimated ? "~" : ""}
+				{fmt(stats.contextTokens)} / {fmt(stats.contextWindow)}
+				{percent}
+			</span>
+		</div>
+	);
+}
+
 /** Composer-footer usage ring; opens a popover with the context makeup and a manual compact action. */
 export function ContextMeter() {
 	const t = useT(M);

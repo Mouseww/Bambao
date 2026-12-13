@@ -19,7 +19,8 @@ import { sendAsk } from "../lib/ask.ts";
 import { BACK_LAYER, useBackLayer } from "../lib/back.ts";
 import { useIsMobile, useVisualViewport } from "../lib/viewport.ts";
 import { ComposerSheet, isSheetSendChord } from "./ComposerSheet.tsx";
-import { ContextMeter } from "./ContextMeter.tsx";
+import { ContextLine, ContextMeter } from "./ContextMeter.tsx";
+import { PickerPanel } from "./PickerPanel.tsx";
 import { ModePicker } from "./ModePicker.tsx";
 import { RunSettings } from "./RunSettings.tsx";
 import { RuntimeMenu } from "./RuntimeMenu.tsx";
@@ -281,12 +282,12 @@ ${current.provider}/${current.id}` : undefined}
 				{!end && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
 			{open && (
-				<div className={`absolute bottom-full left-3 right-3 z-40 mb-2 ${end ? "md:right-0 md:left-auto" : "md:left-0 md:right-auto"} md:w-[26rem] animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen`}>
-					<div className="flex items-center gap-2 border-b hairline px-3">
+				<PickerPanel onClose={() => setOpen(false)} desktopClass={`${end ? "right-0 left-auto" : "left-0 right-auto"} w-[26rem]`}>
+					<div className="flex shrink-0 items-center gap-2 border-b hairline px-3">
 						<Search className="size-3.5 text-ink-500" />
 						<input autoFocus={!isTouchPrimary()} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("searchModel")} className="w-full bg-transparent py-2.5 text-sm focus:outline-none" />
 					</div>
-					<div className="max-h-[min(20rem,45dvh)] overflow-y-auto py-1">
+					<div className="min-h-0 max-h-[min(20rem,45dvh)] overflow-y-auto py-1 max-md:max-h-none max-md:flex-1">
 						{groups.length === 0 && (
 							<div className="px-3.5 py-6 text-center text-sm text-ink-500">
 								<p>{t("noModels")}</p>
@@ -379,10 +380,13 @@ ${m.provider}/${m.id}`}
 							</div>
 						))}
 					</div>
-					<div className="border-t hairline px-4 pt-3 pb-3.5">
+					<div className="shrink-0 border-t hairline px-4 pt-3 pb-3.5">
 						<EffortSlider />
 					</div>
-				</div>
+					<div className="shrink-0 md:hidden">
+						<ContextLine />
+					</div>
+				</PickerPanel>
 			)}
 		</div>
 	);
@@ -1003,6 +1007,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 
 	return (
 		<div
+			data-composer
 			className="chat-col relative mx-auto w-full px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:pb-5"
 			onDragOver={(e) => {
 				if (![...e.dataTransfer.types].includes("Files")) return;
