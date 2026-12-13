@@ -429,6 +429,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return this.externalServices;
 	}
 
+	/** The tool bus, started on first use. Web access opens its endpoint here. */
+	async toolBus(): Promise<ToolBus> {
+		return (await this.servicesFor()).bus;
+	}
+
 	/** The agent profile behind an id; built-ins have none unless the user configured an override. */
 	private profileOf(id: string): AgentProfile | undefined {
 		return this.runtime.config.agents().find((a) => a.id === id);

@@ -7,6 +7,7 @@ import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { toast, useStore } from "../lib/store.ts";
 import { QrCode } from "./QrCode.tsx";
+import { WebAccessSettings } from "./WebAccessSettings.tsx";
 import { Button, Field, Input, PageHeader, Textarea } from "./ui.tsx";
 
 const M = defineMessages({
@@ -377,6 +378,8 @@ export function NetworkSettings() {
 						)}
 						{status.tunnel.state !== "off" && <p className="text-xs text-ink-500">{t(shownMode === "bambao" ? "tunnelWarnFixed" : "tunnelWarn")}</p>}
 					</Section>
+
+					{editable && <WebAccessSettings />}
 
 					<Section title={t("hosts")} hint={t("hostsHint")}>
 						<Textarea rows={4} value={hosts} disabled={!editable} onChange={(e) => setHosts(e.target.value)} placeholder={t("hostsPlaceholder")} spellCheck={false} className="font-mono text-sm" />

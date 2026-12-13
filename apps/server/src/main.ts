@@ -3,11 +3,11 @@ import "./proxy-env.ts";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { delimiter, dirname, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { builtinPlugins } from "@bambao/builtin-plugins";
 import { DEFAULT_LAN_PORT, isShareIdentity, isShareToken, BambaoHost } from "@bambao/core";
-import { AppError, type ClientFrame, encodeBinaryFrame, encodeError, type Identity, type NetworkPatch, type NetworkStatus, PROTOCOL_VERSION, type RuntimeEnv, type ServerFrame, type ShareGrantView } from "@bambao/protocol";
+import { AppError, type ClientFrame, encodeBinaryFrame, encodeError, type Identity, type NetworkPatch, type NetworkStatus, PROTOCOL_VERSION, type RuntimeEnv, type ServerFrame, type ShareGrantView, type WebAccessPatch, type WebAccessView } from "@bambao/protocol";
 import { WebSocket, WebSocketServer } from "ws";
 import {
 	type Access,
@@ -31,6 +31,7 @@ import { isLoopbackAddress, originAllowed, parseCookies, tokensEqual } from "./s
 import { defaultWebRoot, serveStatic } from "./static.ts";
 import { FixedTunnel } from "./fixed-tunnel.ts";
 import { QuickTunnel } from "./tunnel.ts";
+import { isWebMcpPath, WebAccess } from "./web-access.ts";
 
 const HOST = process.env.BAMBAO_HOST ?? "127.0.0.1";
 const PORT = Number(process.env.BAMBAO_PORT ?? 7420);
@@ -143,6 +144,22 @@ const host = await BambaoHost.create({
 const config = host.runtime.config;
 const quickTunnel = new QuickTunnel(config.dataDir);
 const fixedTunnel = new FixedTunnel(config.dataDir, () => host.tunnelConfig());
+const webAccess = new WebAccess(join(host.runtime.dataDir, "web-access.json"), () => host.toolBus(), (m) => console.info(m));
+
+/** Web access as the settings page sees it: the stored state, recent calls and the tunnel address. */
+async function webAccessView(patch?: WebAccessPatch): Promise<WebAccessView> {
+	const status = patch ? await webAccess.configure(patch) : await webAccess.status();
+	return { ...status, tunnelUrl: tunnel.status().url };
+}
+
+/** Only the patch fields a client may send; anything else is dropped. */
+function webAccessPatch(body: Partial<WebAccessPatch>): WebAccessPatch {
+	return {
+		...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
+		...(typeof body.cwd === "string" ? { cwd: body.cwd } : {}),
+		...(body.resetToken === true ? { resetToken: true } : {}),
+	};
+}
 /** The tunnel in use: whichever was started last. */
 let tunnel: QuickTunnel | FixedTunnel = quickTunnel;
 process.on("exit", () => {
@@ -330,6 +347,22 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse, kind: Kind)
 		res.on("close", () => stream.destroy());
 		stream.pipe(res);
 		return;
+	}
+
+	// A web chat page (ChatGPT's MCP connector) cannot sign in with the password, so this path carries its own token.
+	if (isWebMcpPath(req.url)) return webAccess.handle(req, res);
+
+	if (url.pathname === "/api/web-access") {
+		if (!httpAuthorized(req, kind)) return json(res, 401, { error: "unauthorized" });
+		if (req.method === "POST") {
+			const body = (await readJson(req)) as Partial<WebAccessPatch>;
+			try {
+				return json(res, 200, await webAccessView(webAccessPatch(body)));
+			} catch (err) {
+				return json(res, 400, { error: err instanceof Error ? err.message : String(err) });
+			}
+		}
+		return json(res, 200, await webAccessView());
 	}
 
 	if (url.pathname.startsWith("/plugins/")) {
@@ -616,13 +649,17 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 			case "rpc": {
 				try {
 					let data: unknown;
-					if (isShareIdentity(client.identity) && (frame.method === "network.get" || frame.method === "network.set" || frame.method === "runtime.env")) throw new AppError("shareForbidden", { method: frame.method });
+					if (isShareIdentity(client.identity) && (frame.method === "network.get" || frame.method === "network.set" || frame.method === "runtime.env" || frame.method.startsWith("webAccess."))) throw new AppError("shareForbidden", { method: frame.method });
 					if (frame.method.startsWith("share.") && frame.method !== "share.whoami" && (!access.local || client.identity)) throw new AppError("shareLocalOnly");
 					if (frame.method === "network.get") data = networkStatus(access.local && !client.identity);
 					else if (frame.method === "network.set") {
 						// Only the machine itself, with nothing in between, may open or reshape network access.
 						if (!access.local || client.identity) throw new AppError("networkLocalOnly");
 						data = await updateNetwork(frame.params as NetworkPatch);
+					} else if (frame.method === "webAccess.get" || frame.method === "webAccess.set") {
+						// The address carries the credential for this machine's tools, so only the machine itself may read or change it.
+						if (!access.local || client.identity) throw new AppError("networkLocalOnly");
+						data = frame.method === "webAccess.get" ? await webAccessView() : await webAccessView(webAccessPatch(frame.params as Partial<WebAccessPatch>));
 					} else if (frame.method === "runtime.env") {
 						// Changes what every command the agent runs inherits, so only the machine itself may do it.
 						if (!access.local || client.identity) throw new AppError("networkLocalOnly");
@@ -663,6 +700,7 @@ async function shutdown(): Promise<void> {
 	for (const c of clients) c.ws.close(1001, "server shutdown");
 	main.close();
 	tunnel.stop();
+	webAccess.dispose();
 	await stopNetwork();
 	await host.dispose().catch(() => {});
 	process.exit(0);

@@ -1757,7 +1757,42 @@ export interface VoiceState extends VoiceSettings {
 // ---------- Network access ----------
 
 /** Server RPCs that never reach the PI host. */
-export type ServerRpcMethod = "network.get" | "network.set" | "runtime.env";
+export type ServerRpcMethod = "network.get" | "network.set" | "runtime.env" | "webAccess.get" | "webAccess.set";
+
+/** One tool call a web chat page made through web access. */
+export interface WebAccessCall {
+	/** Epoch ms. */
+	at: number;
+	name: string;
+	/** The path, command or pattern the call was about, shortened. */
+	target: string;
+	ok: boolean;
+	durationMs: number;
+	/** Why a call failed or was refused. */
+	error?: string;
+}
+
+/** Lets a chat page (ChatGPT) drive tools in one workspace through a public address. */
+export interface WebAccessView {
+	enabled: boolean;
+	/** Workspace the web model may modify. */
+	cwd: string;
+	/** The credential in the address; shown only to the machine itself. */
+	token: string;
+	/** Path on the public host, e.g. "/web-mcp". */
+	path: string;
+	/** The tunnel address when one is on. */
+	tunnelUrl?: string;
+	/** Newest first. */
+	recent: WebAccessCall[];
+}
+
+export interface WebAccessPatch {
+	enabled?: boolean;
+	cwd?: string;
+	/** Issue a new token; the old one stops working at once. */
+	resetToken?: boolean;
+}
 
 /** Environment for on-demand runtimes (Python, Go, ...) the desktop shell installed; applied to the running server. */
 export interface RuntimeEnv {
@@ -1821,6 +1856,8 @@ export interface RpcMethods {
 	"network.get": { params: Record<string, never>; result: NetworkStatus };
 	"network.set": { params: NetworkPatch; result: NetworkStatus };
 	"runtime.env": { params: RuntimeEnv; result: null };
+	"webAccess.get": { params: Record<string, never>; result: WebAccessView };
+	"webAccess.set": { params: WebAccessPatch; result: WebAccessView };
 
 	/** Point-to-point sharing; the server lets only the machine's own user call these. `token` is shown once. */
 	"share.create": { params: ShareCreateInput; result: { grant: ShareGrantView; token: string } };
