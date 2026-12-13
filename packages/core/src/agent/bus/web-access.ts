@@ -2,9 +2,25 @@
 // not on the tool bus, so this module wraps the PI SDK's own tools as bus tools. Calls are approved
 // automatically; the one fence is that writes and edits must stay inside the workspace.
 import { isAbsolute, relative, resolve } from "node:path";
-import { createBashTool, createEditTool, createFindTool, createGrepTool, createLsTool, createPowerShellTool, createReadTool, createWriteTool } from "@earendil-works/pi-coding-agent";
 import type { PluginTool, PluginToolResult } from "@bambao/plugin-sdk";
+import { AppError } from "@bambao/protocol";
+import { isPiMissing } from "../../pi-paths.ts";
 import type { BeforeCall, BusSession, ToolBus } from "./tool-bus.ts";
+
+type PiModule = typeof import("@earendil-works/pi-coding-agent");
+
+/**
+ * The PI SDK is an optional package that may not be installed when the server starts, so it is loaded here, when web access
+ * is turned on, and never through a static import (the desktop bundle checks that nothing reachable from the entry has one).
+ */
+async function loadPi(): Promise<PiModule> {
+	try {
+		return await import("@earendil-works/pi-coding-agent");
+	} catch (err) {
+		if (isPiMissing(err)) throw new AppError("piNotInstalled");
+		throw err;
+	}
+}
 
 /** Fixed id of the web session, so its endpoint is `/mcp/web-access`. */
 export const WEB_ACCESS_ID = "web-access";
@@ -14,7 +30,7 @@ const READ_ONLY: ReadonlySet<string> = new Set(["read", "grep", "find", "ls"]);
 const WRITERS: ReadonlySet<string> = new Set(["write", "edit"]);
 
 /** What the PI SDK's tool factories return; the SDK does not export the type from its entry point. */
-type PiTool = ReturnType<typeof createReadTool>;
+type PiTool = ReturnType<PiModule["createReadTool"]>;
 
 function adapt(tool: PiTool): PluginTool {
 	return {
@@ -32,10 +48,11 @@ function adapt(tool: PiTool): PluginTool {
 }
 
 /** The tools a web model gets for one workspace. */
-export function webAccessTools(cwd: string, platform: NodeJS.Platform = process.platform): PluginTool[] {
+export async function webAccessTools(cwd: string, platform: NodeJS.Platform = process.platform): Promise<PluginTool[]> {
+	const pi = await loadPi();
 	// PowerShell on Windows, bash elsewhere.
-	const shell = platform === "win32" ? createPowerShellTool(cwd) : createBashTool(cwd);
-	const tools = [createReadTool(cwd), createLsTool(cwd), createFindTool(cwd), createGrepTool(cwd), createEditTool(cwd), createWriteTool(cwd), shell];
+	const shell = platform === "win32" ? pi.createPowerShellTool(cwd) : pi.createBashTool(cwd);
+	const tools = [pi.createReadTool(cwd), pi.createLsTool(cwd), pi.createFindTool(cwd), pi.createGrepTool(cwd), pi.createEditTool(cwd), pi.createWriteTool(cwd), shell];
 	return tools.map((t) => adapt(t as unknown as PiTool));
 }
 
@@ -57,8 +74,8 @@ export function webAccessGuard(cwd: string): BeforeCall {
 }
 
 /** Open the web session on the bus. Replaces a previous one, which revokes its token. */
-export function openWebAccess(bus: ToolBus, cwd: string, onEvent?: Parameters<ToolBus["open"]>[0]["onEvent"]): BusSession {
-	const tools = webAccessTools(cwd);
+export async function openWebAccess(bus: ToolBus, cwd: string, onEvent?: Parameters<ToolBus["open"]>[0]["onEvent"]): Promise<BusSession> {
+	const tools = await webAccessTools(cwd);
 	return bus.open({
 		sessionId: WEB_ACCESS_ID,
 		cwd: () => cwd,

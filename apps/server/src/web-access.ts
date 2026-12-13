@@ -115,9 +115,11 @@ export class WebAccess {
 			if (!info?.isDirectory()) throw new AppError(cwd ? "webAccessBadWorkspace" : "webAccessNoWorkspace", cwd ? { path: cwd } : {});
 		}
 		const next: WebAccessState = { enabled: patch.enabled ?? current.enabled, cwd, token: patch.resetToken ? newToken() : current.token };
+		// Opening the session first means a failure (the PI package is not installed) is reported now and never saved as "on".
+		if (next.enabled) await this.ensureSession(next.cwd);
+		else this.closeSession();
 		await this.save(next);
 		this.state = next;
-		if (!next.enabled || next.cwd !== this.sessionCwd) this.closeSession();
 		return this.status();
 	}
 
@@ -131,9 +133,10 @@ export class WebAccess {
 		if (this.session && this.sessionCwd === cwd) return this.session;
 		this.closeSession();
 		const bus = await this.bus();
-		this.session = openWebAccess(bus, cwd, (e) => this.record(e));
+		const session = await openWebAccess(bus, cwd, (e) => this.record(e));
+		this.session = session;
 		this.sessionCwd = cwd;
-		return this.session;
+		return session;
 	}
 
 	private record(e: Parameters<NonNullable<Parameters<typeof openWebAccess>[2]>>[0]): void {

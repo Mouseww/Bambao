@@ -27,10 +27,10 @@ describe("web access fence", () => {
 		expect(await call("edit", {})).toMatchObject({ allow: false });
 	});
 
-	it("offers a read, search, edit and shell tool set", () => {
-		const names = webAccessTools(tmpdir(), "linux").map((t) => t.name);
+	it("offers a read, search, edit and shell tool set", async () => {
+		const names = (await webAccessTools(tmpdir(), "linux")).map((t) => t.name);
 		expect(names).toEqual(["read", "ls", "find", "grep", "edit", "write", "bash"]);
-		expect(webAccessTools(tmpdir(), "win32").map((t) => t.name).at(-1)).toBe("powershell");
+		expect((await webAccessTools(tmpdir(), "win32")).map((t) => t.name).at(-1)).toBe("powershell");
 	});
 });
 
@@ -50,7 +50,7 @@ describe("web access over the bus", () => {
 	it("lists tools and writes a file inside the workspace, but not outside", async () => {
 		const cwd = await mkdtemp(join(tmpdir(), "web-access-"));
 		await bus.start();
-		const session = openWebAccess(bus, cwd);
+		const session = await openWebAccess(bus, cwd);
 		expect(session.sessionId).toBe(WEB_ACCESS_ID);
 
 		const list = await rpc(session.url, session.token, "tools/list");
@@ -72,7 +72,7 @@ describe("web access over the bus", () => {
 
 	it("rejects a wrong token", async () => {
 		await bus.start();
-		const session = openWebAccess(bus, tmpdir());
+		const session = await openWebAccess(bus, tmpdir());
 		expect((await rpc(session.url, "wrong", "tools/list")).status).toBe(401);
 	});
 });
