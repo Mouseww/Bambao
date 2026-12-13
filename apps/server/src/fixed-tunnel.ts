@@ -48,7 +48,7 @@ export function frpcConfig(c: FixedTunnelConfig, localPort: number): string {
 		"loginFailExit = true",
 		"",
 		"[[proxies]]",
-		'name = "bambao"',
+		`name = ${q(`bambao-${c.subdomain}`)}`,
 		'type = "http"',
 		'localIP = "127.0.0.1"',
 		`localPort = ${localPort}`,

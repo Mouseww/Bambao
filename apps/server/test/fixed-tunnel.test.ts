@@ -10,6 +10,8 @@ describe("fixed tunnel", () => {
 		expect(toml).toContain('type = "http"');
 		expect(toml).toContain("localPort = 3000");
 		expect(toml).toContain('subdomain = "k3x9p2qa"');
+		// frps requires proxy names to be unique server-wide, so the name must be per account.
+		expect(toml).toContain('name = "bambao-k3x9p2qa"');
 		expect(toml).not.toContain("customDomains");
 	});
 
