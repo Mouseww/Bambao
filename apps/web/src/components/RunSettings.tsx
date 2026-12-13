@@ -61,7 +61,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * Everything that used to sit around the composer (workspace, branch, worktree, agent, mode) opens from here, so the
  * composer itself keeps a single quiet row.
  */
-export function RunSettings({ newChat, personal }: { newChat: boolean; personal: boolean }) {
+export function RunSettings({ newChat, personal, compact = false }: { newChat: boolean; personal: boolean; compact?: boolean }) {
 	const t = useT(M);
 	// A folder just picked shows at once, while its chat is still being created (a worktree checkout can take seconds).
 	const pending = useStore((s) => s.pendingWorkspace);
@@ -117,7 +117,7 @@ export function RunSettings({ newChat, personal }: { newChat: boolean; personal:
 				)}
 			>
 				{pending ? <LoaderCircle className="size-3.5 shrink-0 animate-spin" /> : <Icon className="size-3.5 shrink-0" />}
-				<span className="min-w-0 truncate max-md:hidden">{label}</span>
+				{!compact && <span className="min-w-0 truncate">{label}</span>}
 				{/* Sent before the chat was ready: say what the wait is, in words, not only with the spinner. */}
 				{pending && <span className="shrink-0 text-ember-400">{worktree ? t("preparingShortWt") : t("preparingShort")}</span>}
 				{worktree && (
@@ -168,7 +168,7 @@ export function RunSettings({ newChat, personal }: { newChat: boolean; personal:
 					</Row>
 					{/* The desktop composer row carries the mode itself; this is the phone's way to it. */}
 					{hasModes && (
-						<div className="md:hidden">
+						<div className={compact ? undefined : "hidden"}>
 							<Row label={t("mode")}>
 								<ModePicker />
 							</Row>

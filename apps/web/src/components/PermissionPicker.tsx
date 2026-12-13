@@ -64,7 +64,7 @@ export function usePermissionMode(): PermissionMode {
 }
 
 /** Composer-footer chooser for how tool calls are gated; the same cycle is on Shift+Tab. */
-export function PermissionPicker({ end = false }: { end?: boolean }) {
+export function PermissionPicker({ end = false, iconOnly = false }: { end?: boolean; iconOnly?: boolean }) {
 	const t = useT(M);
 	const mode = usePermissionMode();
 	const grant = useSharedGrant(useStore((s) => s.session?.id));
@@ -83,7 +83,7 @@ export function PermissionPicker({ end = false }: { end?: boolean }) {
 				title={locked ? t("sharedLocked") : `${t("title")} · ${t("hint")}`}
 			>
 				<Icon className="size-3.5 shrink-0" />
-				<span className="whitespace-nowrap max-sm:hidden">{t(mode)}</span>
+				{!iconOnly && <span className="whitespace-nowrap">{t(mode)}</span>}
 				{!locked && !end && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
 			{open && (

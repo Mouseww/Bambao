@@ -20,7 +20,7 @@ const M = defineMessages({
 });
 
 /** The composer's Goal switch, after the Codex desktop app: on, the message sent next becomes the conversation's goal. */
-export function GoalToggle() {
+export function GoalToggle({ compact = false }: { compact?: boolean }) {
 	const t = useT(M);
 	const sessionId = useStore((s) => s.session?.id ?? null);
 	const hasGoal = useStore((s) => !!s.session?.goal && s.session.goal.status !== "complete");
@@ -42,7 +42,7 @@ export function GoalToggle() {
 			)}
 		>
 			<Target className="size-3.5" />
-			<span className="md:@max-[40rem]:hidden">{t("goal")}</span>
+			<span className={compact ? undefined : "@max-[40rem]:hidden"}>{t("goal")}</span>
 		</button>
 	);
 }

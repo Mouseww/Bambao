@@ -225,7 +225,24 @@ function Attachments({
 	);
 }
 
-function ModelPicker({ end = false }: { end?: boolean }) {
+/** Below this width the settings row drops to icons: a phone, or a desktop chat column squeezed by side panels. */
+const COMPACT_ROW_PX = 448;
+
+/** Whether the element is narrower than the compact threshold (or the screen is a phone). */
+function useCompactRow(ref: React.RefObject<HTMLElement | null>): boolean {
+	const mobile = useIsMobile();
+	const [narrow, setNarrow] = useState(false);
+	useEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const ro = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? COMPACT_ROW_PX) < COMPACT_ROW_PX));
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [ref]);
+	return mobile || narrow;
+}
+
+function ModelPicker({ end = false, compact = false }: { end?: boolean; compact?: boolean }) {
 	const t = useT(M);
 	const models = useStore((s) => s.models);
 	const gateways = useStore((s) => s.gateways);
@@ -383,9 +400,11 @@ ${m.provider}/${m.id}`}
 					<div className="shrink-0 border-t hairline px-4 pt-3 pb-3.5">
 						<EffortSlider />
 					</div>
-					<div className="shrink-0 md:hidden">
-						<ContextLine />
-					</div>
+					{compact && (
+						<div className="shrink-0">
+							<ContextLine />
+						</div>
+					)}
 				</PickerPanel>
 			)}
 		</div>
@@ -594,6 +613,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	const t = useT(M);
 	// A phone fits the long placeholder only on two lines, which makes the box taller than it needs to be.
 	const narrow = useIsMobile();
+	const rowRef = useRef<HTMLDivElement>(null);
+	const compact = useCompactRow(rowRef);
 	const session = useSessionPick(COMPOSER_FIELDS);
 	const sharedGrant = useSharedGrant(session?.id);
 	const viewOnly = sharedGrant?.level === "view";
@@ -1152,27 +1173,27 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 				</div>
 			</div>
 				{/* Settings and status live under the box, so the box itself stays a plain writing area. */}
-				<div className="@container mt-1.5 flex min-w-0 items-center gap-1 px-2">
+				<div ref={rowRef} className="@container mt-1.5 flex min-w-0 items-center gap-1 px-2">
 					{/* On a phone both sides must fit one row: each keeps a minimum and truncates its own text instead of overlapping. */}
 					<div className="flex min-w-[5.5rem] flex-1 items-center gap-0.5">
 						{/* An open chat, and the personal space's new chat, have only the agent to set (no workspace to choose), so the agent
 						    picker itself sits here; a phone keeps the run settings, which also hold the mode. */}
 						{agentDirect ? (
 							<>
-								<div className="max-md:hidden"><RuntimeMenu mode={newChat ? "draft" : "session"} footer /></div>
-								<div className="md:hidden"><RunSettings newChat={newChat} personal={personalSpace} /></div>
+								{compact ? <RunSettings newChat={newChat} personal={personalSpace} compact /> : <RuntimeMenu mode={newChat ? "draft" : "session"} footer />}
 							</>
 						) : (
-							(newChat || session) && <RunSettings newChat={newChat} personal={personalSpace} />
+							(newChat || session) && <RunSettings newChat={newChat} personal={personalSpace} compact={compact} />
 						)}
 						{/* Too tight on a phone: there the mode stays inside the run settings. */}
-						<div className="max-md:hidden"><ModePicker /></div>
-						{!viewOnly && <GoalToggle />}
+						{!compact && <ModePicker />}
+						{!viewOnly && <GoalToggle compact={compact} />}
 					</div>
 					<div className="flex min-w-0 shrink items-center gap-x-0.5">
-						<ModelPicker end />
-						<PermissionPicker end />
-						<ContextMeter />
+						<ModelPicker end compact={compact} />
+						<PermissionPicker end iconOnly={compact} />
+						{/* No room in a narrow row: its numbers are at the foot of the model panel. */}
+						{!compact && <ContextMeter />}
 					</div>
 				</div>
 
