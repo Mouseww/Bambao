@@ -121,10 +121,14 @@ export class FixedTunnel {
 			await rename(join(work, dir, this.exe), target);
 			if (process.platform !== "win32") await chmod(target, 0o755);
 			// The file may have come through a third-party mirror: refuse anything that is not the frpc we asked for.
-			const ver = spawnSync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
-			if (ver.status !== 0 || ver.stdout.trim() !== FRP_VERSION) {
+			// First run on Windows can be slow (antivirus scan), so allow more time and retry once.
+			let ver = spawnSync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+			if (ver.status !== 0) ver = spawnSync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+			const got = `${ver.stdout ?? ""}${ver.stderr ?? ""}`.trim().replace(/^v/i, "");
+			if (ver.status !== 0 || !got.split(/\s+/).includes(FRP_VERSION)) {
 				await rm(target, { force: true });
-				throw new NetworkError("下载的 frpc 校验失败（版本不符），已丢弃。请重试或手动安装 frpc 并加入 PATH");
+				const why = ver.error ? ver.error.message : `退出码 ${String(ver.status)}，输出「${got.slice(0, 80)}」`;
+				throw new NetworkError(`下载的 frpc 校验失败（版本不符：${why}），已丢弃。请重试或手动安装 frpc 并加入 PATH`);
 			}
 		} finally {
 			await rm(archive, { force: true });
