@@ -685,6 +685,22 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 process.on("uncaughtException", (err) => console.error("[prometheus] uncaughtException", err));
 process.on("unhandledRejection", (err) => console.error("[prometheus] unhandledRejection", err));
 
+// A previous instance may still be releasing the port (restart, update, crash). Retry for a while, then exit
+// loudly so the supervisor restarts us; staying alive without a listener leaves every client disconnected.
+const LISTEN_RETRY_MS = 1000;
+const LISTEN_RETRY_MAX = 30;
+let listenAttempts = 0;
+main.on("error", (err: NodeJS.ErrnoException) => {
+	if (err.code === "EADDRINUSE" && listenAttempts < LISTEN_RETRY_MAX) {
+		listenAttempts++;
+		console.error(`[prometheus] 端口 ${PORT} 被占用，${LISTEN_RETRY_MS}ms 后重试 (${listenAttempts}/${LISTEN_RETRY_MAX})`);
+		setTimeout(() => main.listen(PORT, HOST), LISTEN_RETRY_MS);
+		return;
+	}
+	console.error("[prometheus] 无法监听主端口，退出", err);
+	process.exit(1);
+});
+
 main.listen(PORT, HOST, () => {
 	const addr = main.address();
 	mainPort = addr && typeof addr === "object" ? addr.port : PORT;
