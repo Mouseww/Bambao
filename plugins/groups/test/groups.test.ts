@@ -331,6 +331,14 @@ describe("rooms", () => {
 		await h.rooms.idle(g.id);
 		expect(h.runs[0]?.thinking).toBe("high");
 		expect(cleanBot({ name: "x", thinking: "bogus" }, undefined, 0).thinking).toBeUndefined();
+		const link = { id: "0a959a58-0000-4000-8000-000000000001", version: 2, mine: true };
+		const linked = cleanBot({ name: "x", market: link }, undefined, 0);
+		expect(linked.market).toEqual(link);
+		// An edit that says nothing keeps the link; null cuts it; a malformed one is dropped.
+		expect(cleanBot({ name: "x" }, linked, 1).market).toEqual(link);
+		expect(cleanBot({ name: "x", market: null }, linked, 1).market).toBeUndefined();
+		expect(cleanBot({ name: "x", market: { id: "no", version: 1 } }, undefined, 0).market).toBeUndefined();
+		expect(cleanBot({ name: "x", market: { id: link.id, version: 0 } }, undefined, 0).market).toBeUndefined();
 		expect(cleanBot({ name: "x", thinking: "low" }, undefined, 0).thinking).toBe("low");
 	});
 	it("a failed bookkeeping write does not lose the reply or its hand-off", async () => {

@@ -164,6 +164,26 @@ describe("CenterService", () => {
 		expect(r.recent[0]).toEqual({ who: "a***@x.com", points: 1000, at: "2026-01-02T00:00:00.000Z" });
 	});
 
+	it("market: browsing is public, sharing needs the login, and a refusal comes back as data", async () => {
+		const { center, calls } = await setup((url, init) => {
+			if (url.pathname === "/api/v1/auth/token") return { body: { accessToken: "at", expiresIn: 900, refreshToken: "rt", gatewayKey: "k", user: { id: "u1" } } };
+			if (url.pathname === "/api/v1/market/bots" && init?.method === "GET") return { body: { items: [], next: null } };
+			if (url.pathname === "/api/v1/market/bots" && init?.method === "POST") return { status: 400, body: { code: "invalid_request", message: "bad", data: { hits: ["email address"] } } };
+			return base(url, init);
+		});
+		// Signed out: the list works, sharing asks for the login.
+		await expect(center.market("GET", "/api/v1/market/bots", { query: { q: "x" } })).resolves.toEqual({ items: [], next: null });
+		await expect(center.market("POST", "/api/v1/market/bots", { body: {} })).rejects.toMatchObject({ code: "centerNotLoggedIn" });
+		expect(calls.some((c) => c.startsWith("POST /api/v1/market/bots"))).toBe(false);
+
+		await center.loginStart();
+		await center.loginPoll();
+		await expect(center.market("POST", "/api/v1/market/bots", { body: { name: "x" } })).resolves.toEqual({ error: { code: "invalid_request", data: { hits: ["email address"] } } });
+		// Only the market's own paths are reachable through this call.
+		await expect(center.market("GET", "/api/v1/gateway/config")).rejects.toMatchObject({ code: "centerError" });
+		await expect(center.market("GET", "/api/v1/market/../me")).rejects.toMatchObject({ code: "centerError" });
+	});
+
 	it("requires a login for account actions", async () => {
 		const { center } = await setup(base);
 		await expect(center.checkin()).rejects.toMatchObject({ code: "centerNotLoggedIn" });

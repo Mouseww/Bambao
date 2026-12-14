@@ -1,10 +1,11 @@
 import clsx from "clsx";
-import { ChevronUp, Pencil } from "lucide-react";
+import { ChevronUp, Pencil, Store } from "lucide-react";
 import { useT } from "../../lib/i18n.ts";
 import { usePopover } from "../TitleBar.tsx";
 import type { Bot } from "./api.ts";
 import { BotTile } from "./BotTile.tsx";
 import { P } from "./copy-polish.ts";
+import { K } from "./market/market-copy.ts";
 
 interface MemberLibraryProps {
 	bots: Bot[];
@@ -16,11 +17,14 @@ interface MemberLibraryProps {
 	onChat: (botId: string) => void;
 	/** Open the editor for members and presets. */
 	onEdit: () => void;
+	/** Open the bot market. */
+	onMarket: () => void;
 }
 
 /** The foot of the group list: every member as a face; open it to chat with one privately or to edit them. */
-export function MemberLibrary({ bots, busy, activeId, onChat, onEdit }: MemberLibraryProps) {
+export function MemberLibrary({ bots, busy, activeId, onChat, onEdit, onMarket }: MemberLibraryProps) {
 	const p = useT(P);
+	const k = useT(K);
 	const { open, setOpen, ref } = usePopover();
 	return (
 		<div ref={ref} className="relative">
@@ -72,6 +76,17 @@ export function MemberLibrary({ bots, busy, activeId, onChat, onEdit }: MemberLi
 						<Pencil className="size-3.5" />
 						{p("editMembers")}
 						<span className="ml-auto font-mono text-xs text-ink-500">{bots.length}</span>
+					</button>
+					<button
+						type="button"
+						onClick={() => {
+							setOpen(false);
+							onMarket();
+						}}
+						className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm text-ember-200 hover:text-ember-100"
+					>
+						<Store className="size-3.5" />
+						{k("goMarket")}
 					</button>
 				</div>
 			)}

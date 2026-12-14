@@ -2046,6 +2046,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"center.checkin": () => this.center.checkin(),
 		"center.redeem": ({ code }) => this.center.redeem(code),
 		"center.invite": () => this.center.invite(),
+		"center.market": ({ method, path, query, body }) => this.center.market(method, path, { ...(query ? { query } : {}), ...(body !== undefined ? { body } : {}) }),
 
 		"gateway.piList": async () => {
 			const existing = new Set(this.runtime.config.gateways().map((g) => g.id));

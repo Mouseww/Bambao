@@ -2059,6 +2059,8 @@ export interface RpcMethods {
 	"center.redeem": { params: { code: string }; result: { points: number; balance: number } };
 	/** The invite link, rules and results. Needs sign-in. */
 	"center.invite": { params: Record<string, never>; result: CenterInvite };
+	/** The bot market on Center (paths under /api/v1/market). A refusal comes back as `{ error: { code, data? } }`. */
+	"center.market": { params: { method: "GET" | "POST" | "DELETE"; path: string; query?: Record<string, string>; body?: unknown }; result: unknown };
 
 	/** AI vendors that can be signed in to with OAuth (subscription plans), and whether each one is. */
 	"subscription.list": { params: Record<string, never>; result: SubscriptionInfo[] };

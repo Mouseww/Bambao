@@ -208,14 +208,16 @@ export class CenterService {
 	}
 
 	/** Authenticated call; one retry after a refresh when the token was rejected early. */
-	private async authed(method: string, path: string, body?: unknown): Promise<unknown> {
+	private async authed(method: string, path: string, body?: unknown, raw = false): Promise<unknown> {
+		// `raw`: a refusal from Center is handed on as it is (for callers that word it themselves) instead of being turned into an app error.
+		const fail = (e: unknown): unknown => (raw && e instanceof CenterHttpError && e.code !== "unauthorized" ? e : toAppError(e));
 		const attempt = async (token: string) => this.http(method, path, { token, ...(body !== undefined ? { body } : {}) });
 		let token = await this.accessToken();
 		if (!token) throw new AppError("centerNotLoggedIn");
 		try {
 			return await attempt(token);
 		} catch (err) {
-			if (!(err instanceof CenterHttpError) || err.code !== "unauthorized") throw toAppError(err);
+			if (!(err instanceof CenterHttpError) || err.code !== "unauthorized") throw fail(err);
 			const s = await this.load();
 			s.accessExp = 0;
 			token = await this.accessToken();
@@ -224,7 +226,7 @@ export class CenterService {
 				return await attempt(token);
 			} catch (err2) {
 				if (err2 instanceof CenterHttpError && err2.code === "unauthorized") await this.clearLogin();
-				throw toAppError(err2);
+				throw fail(err2);
 			}
 		}
 	}
@@ -391,6 +393,22 @@ export class CenterService {
 			earned: num(r.earned) ?? 0,
 			recent,
 		};
+	}
+
+	/**
+	 * The bot market on Center. Browsing the list and one bot's page is public; sharing, adding, reporting and "mine" need sign-in.
+	 * A refusal from Center (bad input, over a limit, not found) comes back as `{ error: { code, data } }` so the caller can word it;
+	 * network and login problems throw as usual.
+	 */
+	async market(method: "GET" | "POST" | "DELETE", path: string, opts: { query?: Record<string, string>; body?: unknown } = {}): Promise<unknown> {
+		if (!/^\/api\/v1\/market\/[\w/-]*$/.test(path)) throw new AppError("centerError", { code: "bad_path" });
+		const open = method === "GET" && /^\/api\/v1\/market\/bots(\/[0-9a-f-]{36})?$/i.test(path);
+		try {
+			return open ? await this.http(method, path, { ...(opts.query ? { query: opts.query } : {}) }) : await this.authed(method, path, opts.body, true);
+		} catch (err) {
+			if (err instanceof CenterHttpError && err.code !== "unauthorized") return { error: { code: err.code, ...(err.data ? { data: err.data } : {}) } };
+			throw toAppError(err);
+		}
 	}
 
 	/** The bell's feed. Announcements need no login; the personal inbox is added when signed in and quietly left out when it cannot be read. */

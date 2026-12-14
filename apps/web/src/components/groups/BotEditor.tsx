@@ -1,4 +1,5 @@
 import { type ModeSummary, THINKING_LEVELS, type ThinkingLevel } from "@bambao/protocol";
+import { Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { useT } from "../../lib/i18n.ts";
@@ -9,6 +10,9 @@ import { type Bot, type BotRuntime, groupsApi } from "./api.ts";
 import { fileToAvatar } from "./avatar-image.ts";
 import { BotTile, HUES } from "./BotTile.tsx";
 import { C } from "./copy.ts";
+import { K } from "./market/market-copy.ts";
+import { MarketStatus } from "./market/MarketStatus.tsx";
+import { ShareDialog } from "./market/ShareDialog.tsx";
 import { M } from "./messages.ts";
 
 interface BotEditorProps {
@@ -27,6 +31,11 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	const [draft, setDraft] = useState<Partial<Bot>>(bot ?? { name: "", intro: "", persona: "" });
 	const [busy, setBusy] = useState(false);
 	const [modes, setModes] = useState<ModeSummary[]>([]);
+	const k = useT(K);
+	/** The member as last written to disk; its market link tells whether it was shared. */
+	const [saved, setSaved] = useState<Bot | undefined>(bot);
+	const [sharing, setSharing] = useState<Bot | null>(null);
+	const [statusKey, setStatusKey] = useState(0);
 	useEffect(() => {
 		void pluginCall<{ modes: ModeSummary[] }>("modes", "list").then((r) => r && setModes(r.modes));
 	}, []);
@@ -46,14 +55,33 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 		}
 	};
 
+	/** Writes the draft; a new member gets its id here, so a later save (or a share) edits the same one. */
+	const persist = async (): Promise<Bot | undefined> => {
+		const r = await groupsApi.saveBot({ ...draft, image: draft.image ?? "", id: saved?.id });
+		if (!r) {
+			toast(t("failedAction"), "error");
+			return undefined;
+		}
+		setSaved(r.bot);
+		return r.bot;
+	};
+
 	const save = async () => {
 		if (busy || !draft.name?.trim()) return;
 		setBusy(true);
-		const r = await groupsApi.saveBot({ ...draft, image: draft.image ?? "", id: bot?.id });
+		const b = await persist();
 		setBusy(false);
-		if (!r) return toast(t("failedAction"), "error");
-		onSaved?.(r.bot);
+		if (!b) return;
+		onSaved?.(b);
 		onClose();
+	};
+
+	const startShare = async () => {
+		if (busy || !draft.name?.trim() || !draft.persona?.trim()) return;
+		setBusy(true);
+		const b = await persist();
+		setBusy(false);
+		if (b) setSharing(b);
 	};
 
 	const remove = async () => {
@@ -62,7 +90,9 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	};
 
 	return (
+		<>
 		<Dialog title={bot ? t("editBot") : t("newBot")} onClose={onClose}>
+			{saved?.market?.mine && <MarketStatus marketId={saved.market.id} refreshKey={statusKey} />}
 			<Field label={t("avatar")} hint={c("avatarHint")}>
 				<div className="flex items-center gap-4">
 					<BotTile bot={{ name: draft.name || "?", image: draft.image, hue: draft.hue, runtime: draft.runtime }} size="xl" />
@@ -154,11 +184,27 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 					</Button>
 				)}
 				<span className="flex-1" />
+				<Button variant="outline" disabled={busy || !draft.name?.trim() || !draft.persona?.trim()} onClick={() => void startShare()} title={k("saveFirst")}>
+					<Share2 className="size-3.5" />
+					{saved?.market?.mine ? k("shareUpdate") : k("shareEntry")}
+				</Button>
 				<Button onClick={onClose}>{t("cancel")}</Button>
 				<Button variant="primary" disabled={busy || !draft.name?.trim()} onClick={() => void save()}>
 					{t("save")}
 				</Button>
 			</div>
 		</Dialog>
+		{sharing && (
+			<ShareDialog
+				bot={sharing}
+				onClose={() => setSharing(null)}
+				onShared={(b) => {
+					setSaved(b);
+					setDraft((d) => ({ ...d, market: b.market }));
+					setStatusKey((n) => n + 1);
+				}}
+			/>
+		)}
+		</>
 	);
 }

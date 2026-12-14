@@ -17,6 +17,8 @@ export interface Bot {
 	thinking?: ThinkingLevel;
 	runtime?: BotRuntime;
 	preset?: string;
+	/** Link to the bot market: `mine` when shared by this user, otherwise added from there. */
+	market?: { id: string; version: number; mine: boolean };
 	createdAt: number;
 }
 

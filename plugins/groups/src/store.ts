@@ -100,6 +100,7 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 	const sent = b.image === undefined ? existing?.image : cleanImage(b.image);
 	if (b.image !== undefined && b.image !== "" && sent === undefined) throw new InputError("bad image");
 	const image = sent || undefined;
+	const link = marketLink(b.market, existing?.market);
 	const rawHue = b.hue === undefined ? existing?.hue : b.hue === null ? undefined : Number(b.hue);
 	const hue = rawHue !== undefined && Number.isFinite(rawHue) ? ((Math.round(rawHue) % 360) + 360) % 360 : undefined;
 	return {
@@ -114,8 +115,18 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 		...(THINKING_LEVELS.includes(b.thinking as ThinkingLevel) ? { thinking: b.thinking as ThinkingLevel } : {}),
 		...(b.runtime === "claude-code" || b.runtime === "codex" ? { runtime: b.runtime } : {}),
 		...(existing?.preset ? { preset: existing.preset } : {}),
+		...(link ? { market: link } : {}),
 		createdAt: existing?.createdAt ?? now,
 	};
+}
+
+/** The market link: an absent field keeps the old one, null removes it, anything malformed is dropped. */
+function marketLink(raw: unknown, existing: Bot["market"]): Bot["market"] {
+	if (raw === undefined) return existing;
+	const o = raw as { id?: unknown; version?: unknown; mine?: unknown } | null;
+	if (!o || typeof o !== "object" || typeof o.id !== "string" || !/^[0-9a-f-]{36}$/i.test(o.id)) return undefined;
+	const version = Number(o.version);
+	return Number.isInteger(version) && version > 0 ? { id: o.id, version, mine: o.mine === true } : undefined;
 }
 
 /** Bots saved before avatars became pictures carry an emoji `avatar`; it is simply not part of the bot any more. */

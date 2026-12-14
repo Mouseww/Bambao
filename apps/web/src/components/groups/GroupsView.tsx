@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Archive, Ellipsis, Plus, Upload, Users } from "lucide-react";
+import { Archive, Ellipsis, Plus, Store, Upload, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { relativeTime, useT } from "../../lib/i18n.ts";
 import { showContextMenu } from "../../lib/contextMenu.ts";
@@ -13,6 +13,8 @@ import { type Bot, botById, groupsApi, type GroupSummary, useGroupsData } from "
 import { BotTile, hueOf } from "./BotTile.tsx";
 import { C } from "./copy.ts";
 import { GroupChat } from "./GroupChat.tsx";
+import { K } from "./market/market-copy.ts";
+import { MarketView } from "./market/MarketView.tsx";
 import { M } from "./messages.ts";
 import { MemberLibrary } from "./MemberLibrary.tsx";
 import { NewGroup } from "./NewGroup.tsx";
@@ -27,6 +29,7 @@ export function GroupsView() {
 	const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(LAST_KEY));
 	const [creating, setCreating] = useState(false);
 	const [botsOpen, setBotsOpen] = useState(false);
+	const [marketOpen, setMarketOpen] = useState(false);
 
 	const [showArchived, setShowArchived] = useState(false);
 	const fileInput = useRef<HTMLInputElement>(null);
@@ -51,6 +54,7 @@ export function GroupsView() {
 	const current = all.find((g) => g.id === openId) ?? (isMobile ? undefined : groups[0]);
 
 	function open(id: string | null) {
+		setMarketOpen(false);
 		setOpenId(id);
 		if (id) localStorage.setItem(LAST_KEY, id);
 		else localStorage.removeItem(LAST_KEY);
@@ -107,12 +111,14 @@ export function GroupsView() {
 				)}
 			</div>
 			<div className="shrink-0 border-t hairline p-2">
-				<MemberLibrary bots={bots} busy={(id) => all.some((g) => g.running && g.members.includes(id) && (g.kind === "direct" || g.id === current?.id))} activeId={current?.kind === "direct" ? current.members[0] : undefined} onChat={(id) => void openMember(id)} onEdit={() => setBotsOpen(true)} />
+				<MemberLibrary bots={bots} busy={(id) => all.some((g) => g.running && g.members.includes(id) && (g.kind === "direct" || g.id === current?.id))} activeId={current?.kind === "direct" ? current.members[0] : undefined} onChat={(id) => void openMember(id)} onEdit={() => setBotsOpen(true)} onMarket={() => setMarketOpen(true)} />
 			</div>
 		</aside>
 	);
 
-	const chatPane = current ? (
+	const chatPane = marketOpen ? (
+		<MarketView bots={bots} onClose={() => setMarketOpen(false)} />
+	) : current ? (
 		<GroupPane key={current.id} id={current.id} bots={bots} groups={all} onBack={isMobile ? () => open(null) : undefined} />
 	) : (
 		<div className="grid flex-1 place-items-center">
@@ -127,7 +133,7 @@ export function GroupsView() {
 
 	return (
 		<div className="relative flex h-full min-h-0">
-			{isMobile ? (current ? <section className="flex min-w-0 flex-1 flex-col">{chatPane}</section> : listPane) : (
+			{isMobile ? (current || marketOpen ? <section className="flex min-w-0 flex-1 flex-col">{chatPane}</section> : listPane) : (
 				<>
 					{listPane}
 					<section className="flex min-w-0 flex-1 flex-col">{chatPane}</section>
@@ -144,7 +150,16 @@ export function GroupsView() {
 					}}
 				/>
 			)}
-			{botsOpen && <BotsDialog bots={bots} onClose={() => setBotsOpen(false)} />}
+			{botsOpen && (
+				<BotsDialog
+					bots={bots}
+					onClose={() => setBotsOpen(false)}
+					onMarket={() => {
+						setBotsOpen(false);
+						setMarketOpen(true);
+					}}
+				/>
+			)}
 		</div>
 	);
 }
@@ -216,7 +231,8 @@ function GroupPane({ id, bots, groups, onBack }: { id: string; bots: Bot[]; grou
 }
 
 /** Every bot, shared by all groups: open one to edit it, or make a new one. */
-function BotsDialog({ bots, onClose }: { bots: Bot[]; onClose: () => void }) {
+function BotsDialog({ bots, onClose, onMarket }: { bots: Bot[]; onClose: () => void; onMarket: () => void }) {
+	const k = useT(K);
 	const t = useT(M);
 	const [editing, setEditing] = useState<Bot | "new" | null>(null);
 	useEffect(() => {
@@ -240,7 +256,11 @@ function BotsDialog({ bots, onClose }: { bots: Bot[]; onClose: () => void }) {
 					</li>
 				))}
 			</ul>
-			<div className="flex justify-end">
+			<div className="flex justify-end gap-2">
+				<Button variant="outline" onClick={onMarket}>
+					<Store className="size-3.5" />
+					{k("goMarket")}
+				</Button>
 				<Button variant="outline" onClick={() => setEditing("new")}>
 					<Plus className="size-3.5" />
 					{t("newBot")}

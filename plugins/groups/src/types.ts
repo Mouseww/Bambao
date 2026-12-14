@@ -21,7 +21,15 @@ export interface Bot {
 	runtime?: BotRuntime;
 	/** Came from a preset; the user may still edit or delete it. */
 	preset?: string;
+	/** Link to the bot market: `mine` when the user shared it, otherwise it was added from there at `version`. */
+	market?: BotMarketLink;
 	createdAt: number;
+}
+
+export interface BotMarketLink {
+	id: string;
+	version: number;
+	mine: boolean;
 }
 
 export type BotRuntime = "pi" | "claude-code" | "codex";
