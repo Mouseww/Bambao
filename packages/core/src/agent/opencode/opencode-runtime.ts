@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
-import { type AgentServer, type GatewayConfig, type ModelInfo, pickGatewayFormat, type UsageStats } from "@bambao/protocol";
+import { type AgentServer, type GatewayConfig, type ModelInfo, modelServes, pickGatewayFormat, type UsageStats } from "@bambao/protocol";
 import { withLoopbackNoProxy } from "../loopback-env.ts";
 import type { AgentRuntime, GatewayChoice, NativeSessionInfo, ResumeInit, RuntimeHealth, RuntimeServices, RuntimeSession, SessionInit, SessionRef } from "../types.ts";
 import { DEFAULT_MODEL, OPENCODE_FORMATS, OpenCodeSession } from "./opencode-session.ts";
@@ -171,7 +171,9 @@ export class OpenCodeRuntime implements AgentRuntime {
 	}
 
 	private fromGateway(g: GatewayConfig): ModelInfo[] {
-		return g.models.map((m) => ({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000 }));
+		// OpenCode talks one protocol to the gateway; a model that protocol cannot reach is not offered.
+		const format = pickGatewayFormat(g, OPENCODE_FORMATS);
+		return g.models.filter((m) => !format || modelServes(m, format)).map((m) => ({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000 }));
 	}
 
 	async listAllModels(gateways: GatewayConfig[]): Promise<ModelInfo[]> {

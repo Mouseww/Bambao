@@ -811,6 +811,8 @@ export interface GatewayModel {
 	max?: boolean;
 	/** Price per 1M tokens; unset means free (cost shows 0). */
 	cost?: ModelPricing;
+	/** Protocols this model can be called over. Absent = every protocol the gateway speaks (the gateway cannot tell them apart). */
+	formats?: GatewayFormat[];
 }
 
 export interface PiGatewayInfo {
@@ -964,6 +966,17 @@ export function gatewayAs<T extends Pick<GatewayConfig, "format" | "baseUrl" | "
 	if (g.format === format) return g;
 	const url = g.alternates?.[format]?.trim();
 	return url ? { ...g, format, baseUrl: url } : undefined;
+}
+
+/** Whether a model can be called over this protocol; a model that lists no formats is open to all of them. */
+export function modelServes(m: Pick<GatewayModel, "formats">, format: GatewayFormat): boolean {
+	return !m.formats?.length || m.formats.includes(format);
+}
+
+/** The protocol a model is called over on this gateway: the primary one when the model has it, else the first the gateway speaks that the model also has. */
+export function modelFormat(g: Pick<GatewayConfig, "format" | "alternates">, m: Pick<GatewayModel, "formats">): GatewayFormat {
+	if (modelServes(m, g.format)) return g.format;
+	return gatewayFormats(g).find((f) => modelServes(m, f)) ?? g.format;
 }
 
 /** First of `preferred` the gateway speaks; the order expresses what the caller handles best. */

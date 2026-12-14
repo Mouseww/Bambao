@@ -583,6 +583,7 @@ export class CenterService {
 			await this.save();
 		}
 		const format = (GATEWAY_FORMATS as readonly string[]).includes(String(r.format)) ? (r.format as GatewayFormat) : "openai-completions";
+		const modelFormats = (v: unknown): GatewayFormat[] => (Array.isArray(v) ? v.filter((f): f is GatewayFormat => (GATEWAY_FORMATS as readonly string[]).includes(String(f))) : []);
 		const models: GatewayModel[] = (Array.isArray(r.models) ? r.models : []).flatMap((raw): GatewayModel[] => {
 			const m = asObj(raw);
 			const id = str(m.id);
@@ -598,6 +599,8 @@ export class CenterService {
 					// The Center caps the thinking effort; PI only offers xhigh/max when the model opts in, so a cap below them adds nothing.
 					...(m.reasoning === true && (m.maxThinking === "xhigh" || m.maxThinking === "max") ? { xhigh: true } : {}),
 					...(m.reasoning === true && m.maxThinking === "max" ? { max: true } : {}),
+					// Only sent when the Center knows the model is not open to every protocol.
+					...(modelFormats(m.formats).length ? { formats: modelFormats(m.formats) } : {}),
 					...(prices.has(id) ? { cost: { ...(prices.get(id) as { input: number; output: number }), cacheRead: 0, cacheWrite: 0 } } : {}),
 				},
 			];

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { AppError, gatewayAs, type GatewayConfig, type ModelInfo, type UsageStats } from "@bambao/protocol";
+import { AppError, gatewayAs, modelServes, type GatewayConfig, type ModelInfo, type UsageStats } from "@bambao/protocol";
 import type { AgentRuntime, GatewayChoice, NativeSessionInfo, ResumeInit, RuntimeHealth, RuntimeServices, RuntimeSession, SessionInit, SessionRef } from "../types.ts";
 import { resolveCodexCommand } from "./app-server.ts";
 import { CodexSession, DEFAULT_MODEL } from "./codex-session.ts";
@@ -39,7 +39,7 @@ export class CodexRuntime implements AgentRuntime {
 		const out: ModelInfo[] = [...NATIVE_MODELS];
 		for (const g of gateways) {
 			if (g.enabled === false || !gatewayAs(g, "openai-responses")) continue;
-			for (const m of g.models) out.push({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000, thinkingLevels: ["low", "medium", "high"] });
+			for (const m of g.models.filter((x) => modelServes(x, "openai-responses"))) out.push({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000, thinkingLevels: ["low", "medium", "high"] });
 		}
 		return out;
 	}
@@ -48,7 +48,7 @@ export class CodexRuntime implements AgentRuntime {
 		if (gateway.mode !== "bambao") return NATIVE_MODELS;
 		const g = (await this.getServices()).gateway(gateway.gatewayId);
 		if (!g || !gatewayAs(g, "openai-responses")) return [];
-		return g.models.map((m) => ({
+		return g.models.filter((m) => modelServes(m, "openai-responses")).map((m) => ({
 			provider: g.id,
 			id: m.id,
 			name: m.name?.trim() || m.id,

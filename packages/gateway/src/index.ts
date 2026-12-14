@@ -1,4 +1,4 @@
-import { AppError, encodeError, GATEWAY_FORMATS, type GatewayConfig, type GatewayFormat, type GatewayModel } from "@bambao/protocol";
+import { AppError, encodeError, GATEWAY_FORMATS, modelFormat, type GatewayConfig, type GatewayFormat, type GatewayModel } from "@bambao/protocol";
 
 /** Structural mirror of PI's ProviderConfig (only the fields Bambao emits). */
 export interface PiProviderConfig {
@@ -14,6 +14,9 @@ export interface PiProviderConfig {
 export interface PiChatModelConfig {
 	id: string;
 	name: string;
+	/** Set only when the model uses a different protocol than the provider's `api`. */
+	api?: GatewayFormat;
+	baseUrl?: string;
 	input: ("text" | "image")[];
 	cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
 	reasoning: boolean;
@@ -166,7 +169,13 @@ export function toProviderConfig(g: GatewayConfig): PiProviderConfig {
 		api: g.format,
 		...(Object.keys(headers).length ? { headers } : {}),
 		...(authHeader ? { authHeader } : {}),
-		models: g.models.map((m) => toModel(m, g.format)),
+		models: g.models.map((m) => {
+			// A model the gateway only serves over another protocol is called over that one, with that protocol's own URL.
+			const format = modelFormat(g, m);
+			const model = toModel(m, format);
+			if (format === g.format) return model;
+			return { ...model, api: format, baseUrl: normalizeProviderBaseUrl(format, g.alternates?.[format] ?? g.baseUrl) };
+		}),
 	};
 }
 

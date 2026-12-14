@@ -1,7 +1,7 @@
 // AcpRuntime: any agent that speaks the Agent Client Protocol over stdio (Qwen Code, Goose, Kimi CLI,
 // the Claude Code and Codex ACP adapters, ...). One runtime instance per agent profile; one process per chat.
 import { randomUUID } from "node:crypto";
-import { type GatewayConfig, type ModelInfo, pickGatewayFormat, type UsageStats } from "@bambao/protocol";
+import { type GatewayConfig, type ModelInfo, modelServes, pickGatewayFormat, type UsageStats } from "@bambao/protocol";
 import type { AgentRuntime, GatewayChoice, NativeSessionInfo, ResumeInit, RuntimeHealth, RuntimeServices, RuntimeSession, SessionInit, SessionRef } from "../types.ts";
 import { AcpConnection, acpCommandExists, resolveAcpCommand } from "./acp-connection.ts";
 import { acpGatewayAdapter } from "./acp-gateway.ts";
@@ -87,7 +87,9 @@ export class AcpRuntime implements AgentRuntime {
 	}
 
 	private fromGateway(g: GatewayConfig): ModelInfo[] {
-		return g.models.map((m) => ({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000 }));
+		// The adapter talks one protocol to the gateway; a model that protocol cannot reach is not offered.
+		const format = acpGatewayAdapter(this.spec().command) && pickGatewayFormat(g, acpGatewayAdapter(this.spec().command)!.formats);
+		return g.models.filter((m) => !format || modelServes(m, format)).map((m) => ({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000 }));
 	}
 
 	async listAllModels(gateways: GatewayConfig[]): Promise<ModelInfo[]> {

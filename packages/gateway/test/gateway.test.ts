@@ -236,3 +236,25 @@ describe("GATEWAY_PRESETS", () => {
 		}
 	});
 });
+
+describe("toProviderConfig per-model protocol", () => {
+	const gateway: GatewayConfig = {
+		id: "bambao",
+		name: "Bambao",
+		format: "anthropic-messages",
+		baseUrl: "https://c.test/ai/api",
+		auth: { type: "native" },
+		apiKey: "key",
+		alternates: { "openai-responses": "https://c.test/ai/api" },
+		models: [{ id: "claude-x" }, { id: "gpt-r", formats: ["openai-responses"] }, { id: "both", formats: ["anthropic-messages", "openai-responses"] }],
+	};
+
+	it("leaves a model on the provider protocol when it has it, and overrides api and baseUrl when it does not", () => {
+		const cfg = toProviderConfig(gateway);
+		expect(cfg.api).toBe("anthropic-messages");
+		const by = Object.fromEntries(cfg.models.map((m) => [m.id, m]));
+		expect(by["claude-x"]!.api).toBeUndefined();
+		expect(by["both"]!.api).toBeUndefined();
+		expect(by["gpt-r"]).toMatchObject({ api: "openai-responses", baseUrl: "https://c.test/ai/api" });
+	});
+});

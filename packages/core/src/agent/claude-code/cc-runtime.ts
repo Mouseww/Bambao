@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { AppError, gatewayAs, type GatewayConfig, type ModelInfo, type UsageStats } from "@bambao/protocol";
+import { AppError, gatewayAs, modelServes, type GatewayConfig, type ModelInfo, type UsageStats } from "@bambao/protocol";
 import type { AgentRuntime, GatewayChoice, NativeSessionInfo, ResumeInit, RuntimeHealth, RuntimeServices, RuntimeSession, SessionInit, SessionRef } from "../types.ts";
 import { ClaudeCodeSession } from "./cc-session.ts";
 import { transcriptToMessages } from "./transcript.ts";
@@ -106,7 +106,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
 		if (gateway.mode === "native") return NATIVE_MODELS;
 		const g = (await this.getServices()).gateway(gateway.gatewayId);
 		if (!g || !gatewayAs(g, "anthropic-messages")) return [];
-		return g.models.map((m) => ({
+		return g.models.filter((m) => modelServes(m, "anthropic-messages")).map((m) => ({
 			provider: g.id,
 			id: m.id,
 			name: m.name?.trim() || m.id,
@@ -120,7 +120,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
 		const out = [...NATIVE_MODELS];
 		for (const g of gateways) {
 			if (g.enabled === false || !gatewayAs(g, "anthropic-messages")) continue;
-			for (const m of g.models) out.push({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000 });
+			for (const m of g.models.filter((x) => modelServes(x, "anthropic-messages"))) out.push({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000 });
 		}
 		return out;
 	}
