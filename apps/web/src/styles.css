@@ -800,6 +800,18 @@ html[data-fullscreen] .mac-lights { display: none; }
 	background: linear-gradient(160deg, hsl(var(--h) 60% 55% / 0.19), hsl(var(--h) 55% 45% / 0.13));
 	box-shadow: inset 0 0 0 1px hsl(var(--h) 60% 40% / 0.22);
 }
+/* A drawn shape: no tile behind it, the outline carries the colour. */
+.bot-tile.shape { background: none; box-shadow: none; border-radius: 50%; color: hsl(var(--h) 62% 60%); }
+:root[data-theme="light"] .bot-tile.shape { background: none; box-shadow: none; color: hsl(var(--h) 55% 48%); }
+.bot-tile.shape svg { width: 100%; height: 100%; display: block; }
+.bot-tile.shape.live::after { border-radius: 50%; inset: -4px; }
+/* A group's face: its members' shapes in one neutral tile. */
+.group-face { position: relative; display: grid; flex: none; place-items: center; grid-template-columns: repeat(var(--n, 2), 1fr); gap: 2px; padding: 2px; border-radius: 30%; background: rgb(var(--hair) / 0.07); box-shadow: inset 0 0 0 1px rgb(var(--hair) / 0.08); }
+.group-face-cell { display: grid; place-items: center; color: hsl(var(--h) 62% 60%); }
+:root[data-theme="light"] .group-face-cell { color: hsl(var(--h) 55% 48%); }
+.group-face-cell svg { width: 100%; height: 100%; display: block; }
+.group-face-img { width: 100%; height: 100%; border-radius: 30%; background-size: cover; background-position: center; }
+.group-face-more { position: absolute; right: -3px; bottom: -3px; font: 600 9px/1 ui-monospace, Consolas, monospace; padding: 2px 3px; border-radius: 4px; background: var(--color-ink-100); color: var(--color-ink-950); }
 .bot-tile.has-image { color: transparent; background-size: cover; background-position: center; }
 .bot-tile .rt {
 	position: absolute;

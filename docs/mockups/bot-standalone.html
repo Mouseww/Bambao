@@ -1,0 +1,494 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Bot 独立使用</title><style>
+:root{--ink-950:#1c1814;--ink-900:#242019;--ink-850:#2b261f;--ink-800:#342e27;--ink-700:#443c34;--ink-600:#574d43;--ink-500:#7a6d62;--ink-400:#a09387;--ink-300:#c0b4a7;--ink-200:#d7ccbf;--ink-100:#e9e0d5;--ember-500:#ff5a1f;--ember-400:#ff7a2f;--ember-300:#ffa055;--ember-200:#ffc061;--pop:#2a251e;--ok:#9bc77a;--bad:#f0767a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0f0d0b;color:var(--ink-100);font:13px/1.5 "IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif;padding:20px 24px 40px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.top{max-width:1180px;margin:0 auto 12px}.top h1{font-size:18px}.top p{color:var(--ink-500);font-size:12px}
+.tabs{display:flex;gap:6px;max-width:1180px;margin:0 auto 14px;flex-wrap:wrap}
+.tabs button{padding:6px 12px;border-radius:8px;border:1px solid var(--ink-800);color:var(--ink-400);background:none;font:inherit;font-size:12px;cursor:pointer}
+.tabs button.on{background:var(--ink-800);color:var(--ink-100)}
+.pane{display:none}.pane.on{display:block}
+.cap{max-width:1180px;margin:0 auto 10px;color:var(--ink-300);font-size:13px}.cap b{color:var(--ember-300);margin-right:6px}
+.notes{max-width:1180px;margin:12px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px 24px;color:var(--ink-400);font-size:12px}.notes b{color:var(--ember-300);margin-right:4px}
+/* new parts are outlined with dashes */
+.new{outline:1.5px dashed var(--ember-400);outline-offset:3px;border-radius:8px}
+/* app frame */
+.app{max-width:1180px;height:720px;margin:0 auto;border:1px solid var(--ink-800);border-radius:12px;background:var(--ink-950);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.tb{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--ink-800);color:var(--ink-400);font-size:12.5px}.tb .fl{color:var(--ember-400)}.tb b{color:var(--ink-100);font-weight:500}
+.body{flex:1;display:flex;min-height:0}
+.gl{width:288px;border-right:1px solid var(--ink-800);display:flex;flex-direction:column}
+.gl .h{height:48px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid var(--ink-800);gap:6px}.gl .h b{font-size:13.5px}.gl .h small{color:var(--ink-500);font-size:12px;flex:1}.gl .h i{color:var(--ink-400);display:grid;place-items:center;width:26px;height:26px}
+.gl .ls{flex:1;padding:8px}
+.gr{display:flex;gap:10px;padding:8px 10px;border-radius:8px}.gr.on{background:rgba(233,224,213,.08)}
+.gi{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-weight:600;color:#fff;font-size:13px;flex-shrink:0}
+.gr .t{font-size:13px}.gr .d{font-size:12px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.gl .ft{border-top:1px solid var(--ink-800);padding:8px;position:relative}
+.ml{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:8px;color:var(--ink-300);font-size:13px}.ml .fs{margin-left:auto;display:flex;gap:3px}
+.tile{border-radius:28%;display:grid;place-items:center;color:#fff;font-weight:600;flex-shrink:0;position:relative}
+.t-xs{width:18px;height:18px;font-size:10px}.t-md{width:28px;height:28px;font-size:12px}.t-lg{width:36px;height:36px;font-size:14px}.t-xl{width:56px;height:56px;font-size:22px}
+.rt{position:absolute;right:-4px;bottom:-4px;font:600 8.5px/1 ui-monospace,Consolas,monospace;background:var(--ink-100);color:var(--ink-950);border-radius:4px;padding:2px 3px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.chat{flex:1;padding:24px 40px;color:var(--ink-500)}
+.msg{display:flex;gap:10px;margin-bottom:16px}.msg .w{font-size:12px;color:var(--ink-400)}.msg p{color:var(--ink-200);font-size:13.5px;max-width:620px}
+/* dialog */
+.veil{position:absolute;inset:0;background:rgba(0,0,0,.35);backdrop-filter:blur(2px)}
+.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:512px;max-height:92%;overflow:hidden;background:var(--pop);border:1px solid var(--ink-700);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;box-shadow:0 30px 80px -20px #000}
+.dlg.w6{width:600px}
+.dh{display:flex;align-items:center;justify-content:space-between}.dh h2{font-size:18px;font-weight:600;letter-spacing:-.01em}.dh i{color:var(--ink-400)}
+.f{display:flex;flex-direction:column;gap:6px}.f .l{font-size:12px;font-weight:600;color:var(--ink-300)}.f .hn{font-size:12px;color:var(--ink-500)}
+.in{height:34px;border:1px solid var(--ink-700);border-radius:8px;background:var(--ink-900);padding:0 10px;display:flex;align-items:center;color:var(--ink-100);font-size:13px}
+.ta{border:1px solid var(--ink-700);border-radius:8px;background:var(--ink-900);padding:8px 10px;color:var(--ink-200);font-size:12.5px;line-height:1.6}
+.sel{justify-content:space-between}.sel svg{width:14px;height:14px;color:var(--ink-500)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border-radius:8px;border:1px solid transparent;color:var(--ink-200);font-size:13px;white-space:nowrap}
+.btn.o{border-color:var(--ink-700)}.btn.p{background:var(--ember-500);color:#fff}.btn.d{color:var(--bad)}.btn.s{height:28px;padding:0 10px;font-size:12px}.btn.dis{opacity:.45}
+.row{display:flex;align-items:center;gap:8px}.sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:99px;border:1px solid var(--ink-700);font-size:11.5px;color:var(--ink-400)}
+.chip.on{background:rgba(255,90,31,.14);border-color:rgba(255,122,47,.5);color:var(--ember-200)}
+.state{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;font-size:12.5px;border:1px solid}
+.state.wait{border-color:rgba(255,192,97,.35);background:rgba(255,192,97,.07);color:var(--ember-200)}
+.state.ok{border-color:rgba(155,199,122,.35);background:rgba(155,199,122,.07);color:var(--ok)}
+.state.bad{border-color:rgba(240,118,122,.35);background:rgba(240,118,122,.07);color:var(--bad)}
+.state small{color:var(--ink-400);margin-left:auto;font-size:12px}
+.box{border:1px solid var(--ink-800);border-radius:10px;background:var(--ink-900);padding:12px 14px}
+.kv{display:grid;grid-template-columns:76px 1fr;gap:6px 12px;font-size:12.5px}.kv dt{color:var(--ink-500)}.kv dd{color:var(--ink-200)}
+.off{color:var(--ink-500);text-decoration:line-through}
+mark{background:rgba(240,118,122,.22);color:#ffb4b6;border-bottom:1.5px solid var(--bad);padding:0 2px;border-radius:2px}
+.warn{display:flex;gap:8px;font-size:12px;color:var(--bad);align-items:flex-start}
+.mute{font-size:12px;color:var(--ink-500)}
+/* market */
+.mk-h{height:48px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--ink-800)}.mk-h b{font-size:14px}.mk-h small{color:var(--ink-500);font-size:12px}
+.mk-bar{display:flex;align-items:center;gap:8px;padding:14px 20px 10px;flex-wrap:wrap}
+.srch{height:32px;width:280px;border:1px solid var(--ink-700);border-radius:8px;padding:0 10px;display:flex;align-items:center;gap:8px;color:var(--ink-500);font-size:12.5px}
+.seg{display:flex;border:1px solid var(--ink-700);border-radius:8px;overflow:hidden;margin-left:auto}.seg span{padding:5px 12px;font-size:12px;color:var(--ink-400)}.seg span.on{background:var(--ink-800);color:var(--ink-100)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:4px 20px 20px;overflow:hidden}
+.card{border:1px solid var(--ink-800);background:var(--ink-900);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.card.sel{border-color:rgba(255,122,47,.6);box-shadow:0 0 0 1px rgba(255,122,47,.25)}
+.card .n{font-size:14px;font-weight:600}.card .i{font-size:12.5px;color:var(--ink-400);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:38px}
+.card .m{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--ink-500)}.card .m .sp{flex:1}
+.have{color:var(--ok);font-size:11.5px;display:inline-flex;gap:4px;align-items:center}.have svg{width:13px;height:13px}
+.tag{font:10.5px ui-monospace,Consolas,monospace;padding:1px 6px;border-radius:5px;border:1px solid var(--ink-700);color:var(--ink-300)}
+.pop{position:absolute;bottom:100%;left:8px;right:8px;margin-bottom:6px;background:var(--pop);border:1px solid var(--ink-700);border-radius:12px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:5}
+.pop .hh{font-size:12px;color:var(--ink-500);padding:4px 8px 6px}
+.pi{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px}.pi .a{font-size:13px}.pi .b{font-size:12px;color:var(--ink-500)}
+.pf{display:flex;align-items:center;gap:8px;padding:8px 8px 6px;border-top:1px solid var(--ink-800);margin-top:4px;color:var(--ink-400);font-size:13px}
+/* drawer */
+.drw{position:absolute;top:0;right:0;bottom:0;width:440px;background:var(--pop);border-left:1px solid var(--ink-700);box-shadow:-20px 0 60px -20px #000;display:flex;flex-direction:column}
+.drw .dt{padding:18px 20px 12px;display:flex;gap:14px;align-items:flex-start;border-bottom:1px solid var(--ink-800)}
+.drw .dt h3{font-size:18px}.drw .dt .by{font-size:12px;color:var(--ink-500);margin-top:2px}
+.drw .db{flex:1;overflow:hidden;padding:14px 20px;display:flex;flex-direction:column;gap:14px}
+.drw .df{padding:12px 20px;border-top:1px solid var(--ink-800);display:flex;align-items:center;gap:8px}
+.sec{font:600 11px ui-monospace,Consolas,monospace;letter-spacing:.06em;color:var(--ink-500);text-transform:uppercase}
+.persona{font-size:12.5px;line-height:1.7;color:var(--ink-200);white-space:pre-wrap;background:var(--ink-900);border:1px solid var(--ink-800);border-radius:10px;padding:12px 14px}
+.rtwarn{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:rgba(255,192,97,.07);border:1px solid rgba(255,192,97,.3);color:var(--ember-200);font-size:12px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="upl" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></symbol>
+<symbol id="pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+<symbol id="share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.5M8.2 13.2l7.6 4.5"/></symbol>
+<symbol id="store" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v4M12 17.5v.01"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5"/></symbol>
+<symbol id="flame" viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3-1-3 0-6 1-9z"/></symbol>
+<symbol id="dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+</defs></svg>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="sh-drop" viewBox="0 0 40 40"><path d="M20 4C24 11 33 16 33 25a13 13 0 0 1-26 0C7 16 16 11 20 4Z" fill="currentColor" stroke="none"/><path d="M15 20l-.4 3M25 20l-.4 3" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="sh-squircle" viewBox="0 0 40 40"><rect x="6" y="6" width="28" height="28" rx="10" transform="rotate(12 20 20)" fill="currentColor" stroke="none"/><path d="M15 19l-.4 3M25 19l-.4 3" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="sh-flower" viewBox="0 0 40 40"><g fill="currentColor" stroke="none"><circle cx="14" cy="14" r="9"/><circle cx="26" cy="14" r="9"/><circle cx="14" cy="26" r="9"/><circle cx="26" cy="26" r="9"/><rect x="12" y="12" width="16" height="16"/></g><path d="M15 19l-.4 3M25 19l-.4 3" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="sh-star" viewBox="0 0 40 40"><path d="M20 5Q23 17 35 20Q23 23 20 35Q17 23 5 20Q17 17 20 5Z" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><path d="M17 19l-.3 2.5M23 19l-.3 2.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="sh-loaf" viewBox="0 0 40 40"><rect x="3" y="11" width="34" height="19" rx="9.5" transform="rotate(-10 20 20)" fill="currentColor" stroke="none"/><path d="M14 19l-.4 3M24 18l-.4 3" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="sh-blob" viewBox="0 0 40 40"><path d="M10 12C14 5 28 4 33 12C38 20 33 33 22 35C11 37 3 27 5 20C6 16 8 14 10 12Z" fill="currentColor" stroke="none"/><path d="M15 19l-.4 3M25 19l-.4 3" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+</defs></svg>
+<style>
+.av{display:inline-block;flex-shrink:0}
+.sbh{display:flex;align-items:center;gap:6px;padding:10px 12px 4px;font:600 11px ui-monospace,Consolas,monospace;letter-spacing:.06em;color:var(--ink-500);text-transform:uppercase}.sbh .sp{flex:1}.sbh .z{text-transform:none;letter-spacing:0;font:12px inherit;color:var(--ink-500)}
+.br{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:10px;position:relative}.br.on{background:rgba(233,224,213,.08)}
+.br .t{font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px}.br .d{font-size:12px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:178px}
+.br .d.w{color:var(--ember-300)}.br>span{flex:1;min-width:0}.br .u{width:8px;height:8px;border-radius:50%;background:var(--ember-400);margin-left:auto;flex-shrink:0}
+.br .tm{margin-left:auto;font-size:11px;color:var(--ink-500);font-weight:400}
+.dots{display:inline-flex;gap:2px;margin-left:3px}.dots i{width:3px;height:3px;border-radius:50%;background:var(--ember-300);opacity:.4}.dots i:nth-child(2){opacity:.7}.dots i:nth-child(3){opacity:1}
+.ring{position:relative;display:inline-grid;place-items:center}.ring::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid rgba(255,122,47,.55);border-top-color:transparent}
+.hd{height:60px;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--ink-800)}.hd .n{font-size:15px;font-weight:600;line-height:1.2}.hd .i{font-size:12px;color:var(--ink-500)}.hd .i.w{color:var(--ember-300)}
+.ic{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border-radius:8px;color:var(--ink-300);font-size:12px;border:1px solid transparent}.ic.bd{border-color:var(--ink-700)}
+.cmp{margin:0 24px 18px;border:1px solid var(--ink-700);border-radius:14px;background:var(--ink-900);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.cmp .tx{color:var(--ink-500);font-size:13.5px;min-height:22px}.cmp .bar{display:flex;align-items:center;gap:6px}
+.send{width:30px;height:30px;border-radius:50%;background:var(--ember-500);display:grid;place-items:center;color:#fff}
+.tg{width:30px;height:17px;border-radius:99px;background:var(--ink-700);position:relative;flex-shrink:0}.tg::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--ink-300)}.tg.on{background:var(--ember-500)}.tg.on::after{left:15px;background:#fff}
+.opt{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--ink-800)}.opt:last-child{border:none}.opt .a{font-size:13px;color:var(--ink-100)}.opt .b{font-size:12px;color:var(--ink-500)}.opt .sp{flex:1}
+.seg3{display:flex;border:1px solid var(--ink-700);border-radius:8px;overflow:hidden}.seg3 span{flex:1;text-align:center;padding:6px 8px;font-size:12px;color:var(--ink-400)}.seg3 span.on{background:var(--ink-800);color:var(--ink-100)}
+.pop2{position:absolute;background:var(--pop);border:1px solid var(--ink-700);border-radius:12px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.45);z-index:5}
+.mi{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;font-size:13px;color:var(--ink-200)}.mi svg{color:var(--ink-400);width:15px}.mi .sp{flex:1}.mi small{color:var(--ink-500);font-size:11.5px}
+.hr{height:1px;background:var(--ink-800);margin:4px 0}
+.cv{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:8px}.cv.on{background:rgba(233,224,213,.08)}.cv .t{font-size:13px}.cv .d{font-size:11.5px;color:var(--ink-500)}.cv .sp{flex:1}
+.pal{position:absolute;left:50%;top:92px;transform:translateX(-50%);width:560px;background:var(--pop);border:1px solid var(--ink-700);border-radius:16px;box-shadow:0 30px 80px -20px #000;overflow:hidden}
+.pal .q{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--ink-800);font-size:15px}.pal .q em{color:var(--ink-500);font-style:normal}
+.pal .it{display:flex;align-items:center;gap:12px;padding:9px 16px}.pal .it.on{background:rgba(233,224,213,.08)}.pal .it .a{font-size:13.5px}.pal .it .b{font-size:12px;color:var(--ink-500)}.pal .it .sp{flex:1}
+.kb{font:11px ui-monospace,Consolas,monospace;border:1px solid var(--ink-700);border-radius:5px;padding:1px 6px;color:var(--ink-400)}
+.pal .ft2{display:flex;gap:14px;padding:8px 16px;border-top:1px solid var(--ink-800);font-size:11.5px;color:var(--ink-500)}
+.lock{opacity:.55}
+.lay{display:flex;gap:10px;align-items:center;padding:8px 12px;font-size:13px}.lay .k{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;flex-shrink:0}
+.k.dn{background:rgba(155,199,122,.18);color:var(--ok)}.k.go{background:rgba(255,122,47,.2);color:var(--ember-300)}.k.td{border:1px solid var(--ink-700);color:var(--ink-500)}
+.mono{font:11.5px/1.7 ui-monospace,Consolas,monospace;color:var(--ink-300);background:var(--ink-950);border:1px solid var(--ink-800);border-radius:8px;padding:8px 10px;margin:2px 12px 8px}
+.cmpg{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cmpg .box{padding:16px 18px;display:flex;flex-direction:column;gap:16px}.cmpg h3{font-size:14px}.cmpg h3 small{color:var(--ink-500);font-weight:400;margin-left:6px;font-size:12px}
+.rowa{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}.rowa span.c{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-400)}
+.ltile{border-radius:12px;height:104px;display:grid;place-items:center}
+.mk-card{border:1px solid var(--ink-800);background:var(--ink-900);border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:8px}.mk-card.sel{border-color:rgba(255,122,47,.6);box-shadow:0 0 0 1px rgba(255,122,47,.25)}
+.mk-card .ft3{display:flex;align-items:center;gap:8px;padding:0 6px 4px}.mk-card .nm{font-size:13.5px;font-weight:600}.mk-card .au{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ink-500)}
+.mk-card .ds{font-size:12px;color:var(--ink-400);padding:0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px}
+.mini{width:16px;height:16px;border-radius:50%;background:var(--ink-700);display:grid;place-items:center;font-size:9px;color:var(--ink-200)}
+.pills{display:flex;gap:6px;flex-wrap:wrap}.pills span{padding:4px 12px;border-radius:99px;font-size:12px;color:var(--ink-400)}.pills span.on{background:var(--ink-800);color:var(--ink-100)}
+.part{border:1px solid var(--ink-700);border-radius:10px;background:var(--ink-900);overflow:hidden}.part .ph{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--ink-800);font-size:12px;font-weight:600;color:var(--ink-300)}.part .ph small{font-weight:400;color:var(--ink-500);margin-left:auto}
+.part .pb{padding:8px 12px;font-size:12.5px;line-height:1.6;color:var(--ink-200)}
+.shp{display:flex;gap:6px}.shp span{width:40px;height:40px;border-radius:10px;border:1px solid var(--ink-700);display:grid;place-items:center}.shp span.on{border-color:var(--ember-400);background:rgba(255,90,31,.1)}
+.sw{display:flex;gap:6px}.sw i{width:22px;height:22px;border-radius:50%}.sw i.on{box-shadow:0 0 0 2px var(--pop),0 0 0 3.5px var(--ember-400)}
+.cl{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:2px;border-radius:12px;background:var(--ink-800);place-items:center;flex-shrink:0;width:36px;height:36px}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink-700);border-radius:99px;padding:3px 10px 3px 4px;font-size:12px;color:var(--ink-400)}
+.stk{display:inline-flex}.stk .ring-s{margin-left:-6px}.stk .ring-s:first-child{margin-left:0}
+.ring-s{position:relative;display:inline-flex;border-radius:50%}.ring-s .sd{position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;background:var(--ink-600);border:2px solid var(--ink-950)}
+.sd.w{background:var(--ember-400)!important}.sd.q{background:#d8a73a!important}
+.tabs2{display:flex;height:36px;gap:4px;padding:0 12px;border-bottom:1px solid var(--ink-800)}.tabs2 span{display:flex;align-items:center;padding:0 12px;font-size:13px;color:var(--ink-400);position:relative}.tabs2 span small{color:var(--ink-500);margin-left:5px;font-size:11.5px}.tabs2 span.on{color:var(--ink-100)}.tabs2 span.on::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;background:var(--ember-500)}
+.ho{display:flex;align-items:center;gap:6px;margin:6px 0 0 38px;font-size:12px;color:var(--ink-400)}.ho .hl{color:var(--ink-500);margin-left:6px}.ho svg{width:12px;color:var(--ink-500)}
+
+</style>
+
+<div class="top"><h1>Bot 独立使用(第二稿)</h1><p>橙色虚线框是新增的部分，其余是现有界面。第二稿吸收了 Muse 和 Grok Bot 的做法：侧栏按 bot 列，头像带状态，头像可选形状，市场卡片加大图。设计说明见 docs/bot-standalone-design.md。</p></div>
+<div class="tabs" id="tabs"></div>
+
+<template id="sb">
+	<div class="gl"><div class="h"><b>群组</b><small>3</small><i><svg><use href="#search"/></svg></i><i><svg><use href="#plus"/></svg></i></div>
+		<div class="ls" style="padding:0 8px 8px">
+			<div class="new" style="margin:6px 0 8px;padding-bottom:6px">
+				<div class="sbh">Bot<span class="sp"></span><span class="z">5</span></div>
+				<div class="br on"><i data-av="drop:280:36"></i><span><div class="t">文案狐<span class="tm">刚刚</span></div><div class="d">标题：月薪 8k 也能在家喝上现磨拿铁</div></span></div>
+				<div class="br"><i data-av="blob:24:36"></i><span><div class="t">写手<span class="tm">刚刚</span></div><div class="d w">正在改第二版开头<span class="dots"><i></i><i></i><i></i></span></div></span></div>
+				<div class="br"><i data-av="star:190:36"></i><span><div class="t">调研员<span class="tm">2 小时前</span></div><div class="d">整理了 12 家竞品的定价表</div></span><i class="u"></i></div>
+				<div class="br"><i data-av="flower:350:36"></i><span><div class="t">评审<span class="tm">昨天</span></div><div class="d">通过，有两处小建议</div></span></div>
+				<div class="br"><i data-av="loaf:150:36"></i><span><div class="t">导演<span class="tm">周二</span></div><div class="d">分镜表第 3 集已出</div></span></div>
+				<div class="br" style="color:var(--ink-500);font-size:12.5px;gap:10px"><span style="flex:none;width:36px;height:36px;border:1px dashed var(--ink-600);border-radius:12px;display:grid;place-items:center"><svg><use href="#plus"/></svg></span>添加 bot</div>
+			</div>
+			<div class="sbh" style="padding-top:2px">群组</div>
+			<div class="gr new"><span class="cl"><i data-av="blob:24:15"></i><i data-av="drop:280:15"></i><i data-av="flower:350:15"></i><i data-av="star:190:15"></i></span><span style="flex:1;min-width:0"><div class="t">写作工作室</div><div class="d" style="color:var(--ember-300)">评审正在读第二章</div></span></div>
+			<div class="gr new"><span class="cl"><i data-av="loaf:150:15"></i><i data-av="blob:24:15"></i><i data-av="flower:350:15"></i></span><span style="flex:1;min-width:0"><div class="t">短剧创作组</div><div class="d">导演: 分镜表第 3 集已出</div></span></div>
+		</div>
+		<div class="ft"><div class="ml">成员库<span class="fs"><i data-av="drop:280:18"></i><i data-av="blob:24:18"></i><i data-av="star:190:18"></i><i data-av="flower:350:18"></i></span><svg style="width:14px;color:var(--ink-500)"><use href="#chev"/></svg></div></div>
+	</div>
+</template>
+
+<!-- 1 -->
+<section class="pane" data-t="① 按 bot 列的侧栏">
+<div class="cap"><b>①</b>侧栏顶部新增「Bot」区，一个 bot 一行：头像、名字、它最近说的一句话。群组列表原样在下面。点一个 bot 就回到它那条持续的对话。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>文案狐</b></div>
+	<div class="body">
+		<div data-sb></div>
+		<div class="main">
+			<div class="hd"><i data-av="drop:280:40"></i><span><div class="n">文案狐</div><div class="i">把产品卖点写成小红书风格的种草文案</div></span><span class="sp"></span><span class="ic bd new"><svg style="width:14px"><use href="#more"/></svg></span><span class="ic bd">设置</span></div>
+			<div class="chat">
+				<div class="msg"><span class="tile t-md" style="background:hsl(150 40% 40%)">我</span><span><div class="w">你</div><p>帮我给这台 1500 元的半自动咖啡机写一篇种草笔记，受众是刚工作的年轻人。</p></span></div>
+				<div class="msg"><i data-av="drop:280:28"></i><span><div class="w">文案狐</div><p>先确认两点：发在小红书还是公众号？要不要带品牌名？不过我先给你一版小红书的：<br>标题：月薪 8k 也能在家喝上现磨拿铁</p></span></div>
+			</div>
+			<div class="cmp"><div class="tx">给文案狐发消息</div>
+				<div class="bar"><span class="chip">默认模型<svg style="width:12px"><use href="#chev"/></svg></span><span class="chip">思考 中<svg style="width:12px"><use href="#chev"/></svg></span><span class="chip new">只读 · 联网</span><span class="sp"></span><span class="send"><svg><use href="#up"/></svg></span></div></div>
+		</div>
+	</div>
+</div>
+<div class="notes"><div><b>一个 bot 一条主对话</b>像 Grok Bot 和 Muse 的做法，靠记忆接着聊，不用先想要不要开新对话。需要换话题时才用右上角菜单里的「新对话」。</div><div><b>每行显示它最近说的话</b>不是时间。橙点表示有没读的新回复，右侧是时间。</div><div><b>沿用现有的消息样式</b>不改成气泡。头像换成新的形状头像（见 ⑤），气泡是否需要，等 bot 开始主动发消息时再议。</div></div>
+</section>
+
+<!-- 2 -->
+<section class="pane" data-t="② 菜单与历史对话">
+<div class="cap"><b>②</b>头部右上角的「···」菜单收纳次要动作。「新对话」和「历史对话」放在这里，不占头部位置，也不在侧栏里露出。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>文案狐</b></div>
+	<div class="body">
+		<div data-sb></div>
+		<div class="main">
+			<div class="hd"><i data-av="drop:280:40"></i><span><div class="n">文案狐</div><div class="i">把产品卖点写成小红书风格的种草文案</div></span><span class="sp"></span><span class="ic bd" style="background:var(--ink-800)"><svg style="width:14px"><use href="#more"/></svg></span><span class="ic bd">设置</span></div>
+			<div class="pop2 new" style="right:90px;top:60px;width:230px">
+				<div class="mi"><svg><use href="#pen"/></svg>新对话<span class="sp"></span><span class="kb">Ctrl N</span></div>
+				<div class="mi"><svg><use href="#clock"/></svg>历史对话<span class="sp"></span><small>4</small><svg style="width:12px"><use href="#chev"/></svg></div>
+				<div class="hr"></div>
+				<div class="mi"><svg><use href="#flag"/></svg>固定到侧栏顶部</div>
+				<div class="mi"><svg><use href="#link"/></svg>复制分享链接</div>
+				<div class="mi"><svg><use href="#share"/></svg>分享到市场</div>
+			</div>
+			<div class="pop2 new" style="right:330px;top:96px;width:290px">
+				<div class="cv on"><span><div class="t">当前：咖啡机种草文案</div><div class="d">刚刚 · 24 条</div></span><span class="sp"></span><svg style="width:14px;color:var(--ink-400)"><use href="#check"/></svg></div>
+				<div class="cv"><span><div class="t">护肤精华测评稿</div><div class="d">3 天前 · 41 条</div></span></div>
+				<div class="cv"><span><div class="t">双十一预热文案</div><div class="d">上周 · 12 条</div></span></div>
+				<div class="cv"><span><div class="t">露营灯种草</div><div class="d">11 月 20 日 · 8 条</div></span></div>
+			</div>
+			<div class="chat"></div>
+			<div class="cmp"><div class="tx">给文案狐发消息</div><div class="bar"><span class="chip">默认模型</span><span class="chip">思考 中</span><span class="chip">只读 · 联网</span><span class="sp"></span><span class="send"><svg><use href="#up"/></svg></span></div></div>
+		</div>
+	</div>
+</div>
+<div class="notes"><div><b>菜单里的三个分享动作</b>固定到侧栏顶部、复制分享链接、分享到市场。链接学 Grok Bot：对方点开直接唤起应用并加入。</div><div><b>历史对话</b>默认只显示最近 4 条，每条悬停可改名、归档、删除。</div><div><b>空对话</b>新对话里显示 bot 头像、简介和三个示例开场白。</div></div>
+</section>
+
+<!-- 3 -->
+<section class="pane" data-t="③ 对话设置">
+<div class="cap"><b>③</b>私聊现在写着「设置跟着成员走」，没有设置页。改成一个只管这条对话的抽屉，只放四项加文件夹，不放群才有的讨论模式和轮数。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>文案狐</b></div>
+	<div class="body">
+		<div data-sb></div>
+		<div class="main"><div class="hd"><i data-av="drop:280:40"></i><span><div class="n">文案狐</div><div class="i">把产品卖点写成小红书风格的种草文案</div></span><span class="sp"></span><span class="ic bd"><svg style="width:14px"><use href="#more"/></svg></span><span class="ic bd" style="background:var(--ink-800)">设置</span></div><div class="chat"></div></div>
+	</div>
+	<div class="drw new" style="width:400px">
+		<div class="dt"><span style="flex:1"><h3 style="font-size:16px">对话设置</h3><div class="by">只影响「咖啡机种草文案」这一条</div></span><i style="color:var(--ink-400)"><svg><use href="#x"/></svg></i></div>
+		<div class="db" style="gap:4px">
+			<div class="f" style="padding:4px 0 10px"><span class="l">访问级别</span><div class="seg3"><span class="on">只读</span><span>可改文件</span><span>完全</span></div><span class="hn">只读：只看不改。可改文件：能在下面的文件夹里写。完全：也能运行命令，每次仍会询问。</span></div>
+			<div class="opt"><span><div class="a">联网</div><div class="b">搜索、读网页、内置浏览器</div></span><span class="sp"></span><span class="tg on"></span></div>
+			<div class="opt"><span><div class="a">MCP 工具</div><div class="b">使用已连接的 MCP 服务</div></span><span class="sp"></span><span class="tg"></span></div>
+			<div class="f" style="padding:10px 0"><span class="l">连接的工作区</span><div class="in sel">未连接<svg><use href="#chev"/></svg></div><span class="hn">连接后它可以读这些项目，并把任务发给项目里的助手</span></div>
+			<div class="f" style="padding:4px 0"><span class="l">文件夹</span><div class="in" style="font-size:12px;color:var(--ink-400)">.bambao\direct\咖啡机种草文案</div><span class="hn">这条对话产出的文件放在这里</span></div>
+		</div>
+		<div class="df"><span class="mute">改动立即生效</span><span class="sp"></span><span class="btn o s">关闭</span></div>
+	</div>
+</div>
+<div class="notes"><div><b>默认值</b>新对话一律只读、联网开、MCP 关、不连工作区。</div><div><b>不放</b>讨论模式、并发数、最大轮数、成员管理。</div><div><b>升级权限</b>切到「可改文件」或「完全」沿用现有的审批提示。</div></div>
+</section>
+
+<!-- 4 status -->
+<section class="pane" data-t="④ 干活时的状态">
+<div class="cap"><b>④</b>bot 在干活时，头像外圈转动，头部和侧栏那一行都显示一句话状态。点开是任务清单，再点开才是工具调用细节。学 Muse 的三层披露。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>写手</b></div>
+	<div class="body">
+		<div data-sb></div>
+		<div class="main">
+			<div class="hd"><span class="ring new"><i data-av="blob:24:40"></i></span><span><div class="n">写手</div><div class="i w new">正在改第二版开头<span class="dots"><i></i><i></i><i></i></span></div></span><span class="sp"></span><span class="ic bd"><svg style="width:14px"><use href="#more"/></svg></span><span class="ic bd">设置</span></div>
+			<div class="pop2 new" style="left:80px;top:62px;width:420px;padding:4px 0">
+				<div class="sbh" style="padding-top:8px">第二层 · 做了什么</div>
+				<div class="lay"><span class="k dn"><svg style="width:11px"><use href="#check"/></svg></span>读了第二章和评审意见</div>
+				<div class="lay"><span class="k go"></span>改写第二版开头<span class="sp" style="flex:1"></span><span class="mute">进行中</span></div>
+				<div class="lay"><span class="k td"></span>对照人物小传检查称呼</div>
+				<div class="sbh" style="padding-top:6px">第三层 · 执行细节<span class="sp"></span><span class="z">已展开</span></div>
+				<div class="mono">read  chapters/02.md          1.2s<br>read  review/notes.md         0.3s<br>edit  chapters/02.md  (+18 -9) 进行中</div>
+			</div>
+			<div class="chat"><div class="msg" style="margin-left:0"><span class="tile t-md" style="background:hsl(150 40% 40%)">我</span><span><div class="w">你</div><p>按评审的意见改一下第二章开头。</p></span></div></div>
+			<div class="cmp"><div class="tx">给写手发消息，它干完会通知你</div><div class="bar"><span class="chip">默认模型</span><span class="chip">思考 中</span><span class="chip">可改文件</span><span class="sp"></span><span class="send" style="background:var(--ink-700)"><svg><use href="#x"/></svg></span></div></div>
+		</div>
+	</div>
+</div>
+<div class="notes"><div><b>第一层</b>一句话：头部副标题和侧栏那一行同步显示，不用点开就知道它在忙什么。</div><div><b>第二层</b>点头部那句话展开任务清单，对勾表示已完成。</div><div><b>第三层</b>就是现在的工具卡片内容，不用新做，只是换了个入口。</div></div>
+</section>
+
+<!-- 5 avatars -->
+<section class="pane" data-t="⑤ 头像对比">
+<div class="cap"><b>⑤</b>两种头像并排：A 是现在的「字加色块」，B 是「形状加两只眼睛」。B 的好处是不用读字，看轮廓就能认出是谁，也更像一个伙伴。上传自己的图片仍然可以。</div>
+<div class="cmpg">
+	<div class="box"><h3>A · 现有<small>首字加色块</small></h3>
+		<div class="rowa">
+			<span class="c"><span class="tile t-xl" style="background:hsl(280 55% 50%)">文</span>文案狐</span><span class="c"><span class="tile t-xl" style="background:hsl(24 55% 50%)">写</span>写手</span><span class="c"><span class="tile t-xl" style="background:hsl(190 55% 45%)">研</span>调研员</span><span class="c"><span class="tile t-xl" style="background:hsl(350 55% 50%)">评</span>评审</span><span class="c"><span class="tile t-xl" style="background:hsl(150 55% 42%)">导</span>导演</span>
+		</div>
+		<div class="rowa" style="align-items:center"><span class="tile t-lg" style="background:hsl(280 55% 50%)">文</span><span class="tile t-md" style="background:hsl(24 55% 50%)">写</span><span class="tile t-xs" style="background:hsl(190 55% 45%)">研</span><span class="mute">三种尺寸</span></div>
+		<div class="ltile" style="background:linear-gradient(135deg,hsl(280 30% 24%),hsl(280 30% 16%))"><span class="tile t-xl" style="background:hsl(280 55% 50%)">文</span></div>
+	</div>
+	<div class="box new"><h3>B · 形状加脸<small>每个 bot 一个轮廓，一种颜色</small></h3>
+		<div class="rowa">
+			<span class="c"><i data-av="drop:280:56"></i>文案狐</span><span class="c"><i data-av="blob:24:56"></i>写手</span><span class="c"><i data-av="star:190:56"></i>调研员</span><span class="c"><i data-av="flower:350:56"></i>评审</span><span class="c"><i data-av="loaf:150:56"></i>导演</span>
+		</div>
+		<div class="rowa" style="align-items:center"><i data-av="drop:280:36"></i><i data-av="blob:24:28"></i><i data-av="star:190:18"></i><span class="mute">三种尺寸，小尺寸时眼睛仍然看得见</span></div>
+		<div class="ltile" style="background:linear-gradient(135deg,hsl(280 30% 24%),hsl(280 30% 16%))"><i data-av="drop:280:64"></i></div>
+	</div>
+</div>
+<div class="cmpg" style="margin-top:14px">
+	<div class="box new"><h3>B 的选择器<small>编辑 bot 里的头像区</small></h3>
+		<div class="f"><span class="l">形状</span><div class="shp"><span class="on"><i data-av="drop:280:28"></i></span><span><i data-av="blob:280:28"></i></span><span><i data-av="star:280:28"></i></span><span><i data-av="flower:280:28"></i></span><span><i data-av="loaf:280:28"></i></span><span><i data-av="squircle:280:28"></i></span></div></div>
+		<div class="f"><span class="l">颜色</span><div class="sw"><i style="background:hsl(350 62% 58%)"></i><i style="background:hsl(24 62% 56%)"></i><i style="background:hsl(45 62% 52%)"></i><i style="background:hsl(150 50% 46%)"></i><i style="background:hsl(190 55% 48%)"></i><i style="background:hsl(220 60% 62%)"></i><i class="on" style="background:hsl(280 62% 60%)"></i><i style="background:hsl(320 58% 60%)"></i></div></div>
+		<div class="row"><span class="btn o s">改用上传的图片</span><span class="mute">上传后形状头像不再显示</span></div>
+	</div>
+	<div class="box"><h3>说明</h3>
+		<div class="mute" style="line-height:1.8">· 只有 6 个形状，全部是纯色几何加两道白色小线，没有渐变和描边，不画角色。<br>· 现有的 bot 不改：没选过形状的，按名字算出一个形状和颜色，换头像时可以改。<br>· 头像里的「眼睛」在忙碌时可以轻轻眨动，空闲时不动，不做额外动画。<br>· 同色渐变底只用在市场卡片和详情页的大图区。</div>
+	</div>
+</div>
+</section>
+
+<!-- 6 palette -->
+<section class="pane" data-t="⑥ 命令面板">
+<div class="cap"><b>⑥</b>在任何地方按 Ctrl+K，输入 bot 名直接开聊。同一个面板也能搜历史对话和群组。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>写作工作室</b></div>
+	<div class="body"><div data-sb></div><div class="main"><div class="chat"></div></div></div>
+	<div class="veil"></div>
+	<div class="pal new">
+		<div class="q"><svg><use href="#search"/></svg><span>文案</span><em>｜</em><span class="sp" style="flex:1"></span><span class="kb">Esc</span></div>
+		<div class="sbh">Bot</div>
+		<div class="it on"><i data-av="drop:280:30"></i><span><div class="a">和 文案狐 聊聊</div><div class="b">继续「咖啡机种草文案」</div></span><span class="sp"></span><span class="kb">↵</span><span class="kb">Ctrl ↵ 新对话</span></div>
+		<div class="sbh">历史对话</div>
+		<div class="it"><i data-av="drop:280:30"></i><span><div class="a">护肤精华测评稿</div><div class="b">文案狐 · 3 天前</div></span></div>
+		<div class="it"><i data-av="drop:280:30"></i><span><div class="a">双十一预热文案</div><div class="b">文案狐 · 上周</div></span></div>
+		<div class="sbh">群组</div>
+		<div class="it"><span class="gi" style="background:hsl(24 52% 52%);width:30px;height:30px;font-size:12px">写</span><span><div class="a">写作工作室</div><div class="b">群组</div></span></div>
+		<div class="ft2"><span><span class="kb">↑↓</span> 选择</span><span><span class="kb">↵</span> 打开</span><span><span class="kb">Ctrl ↵</span> 新对话</span></div>
+	</div>
+</div>
+<div class="notes"><div><b>匹配</b>名字、简介、对话标题都能搜到。</div><div><b>没有结果时</b>最后一行给「去市场找 文案」。</div><div><b>快捷键</b>如果 Ctrl+K 已被占用，改成 Ctrl+P，实现时再核对。</div></div>
+</section>
+
+<!-- 7 market -->
+<section class="pane" data-t="⑦ 市场卡片与先试聊">
+<div class="cap"><b>⑦</b>市场卡片学 Grok Bot：上面是头像加同色底的大图区，卡片上直接有「加入」。详情页只讲一句话，三个动作并排：加入、先试聊、复制链接。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>Bot 市场</b></div>
+	<div class="body"><div data-sb></div>
+		<div class="main"><div class="mk-h"><b>Bot 市场</b><small>由社区分享，上架前已审核</small></div>
+			<div class="mk-bar"><span class="pills new"><span class="on">全部</span><span>写作</span><span>调研</span><span>开发</span><span>创作</span><span>效率</span></span><span class="srch" style="margin-left:auto"><svg><use href="#search"/></svg>搜索名字或作者</span></div>
+			<div class="grid new" style="grid-template-columns:repeat(3,1fr)">
+				<div class="mk-card sel"><div class="ltile" style="background:linear-gradient(135deg,hsl(40 40% 26%),hsl(40 40% 17%))"><i data-av="squircle:40:56"></i></div><div class="ft3"><span style="flex:1"><div class="nm">账单管家</div><div class="au"><span class="mini">阿</span>阿蒙 · 128 次加入</div></span><span class="btn o s">加入</span></div><div class="ds">把乱糟糟的账单整理成月度收支表，指出可以省的地方</div></div>
+				<div class="mk-card"><div class="ltile" style="background:linear-gradient(135deg,hsl(210 40% 26%),hsl(210 40% 17%))"><i data-av="drop:210:56"></i></div><div class="ft3"><span style="flex:1"><div class="nm">周报助手</div><div class="au"><span class="mini">林</span>小林 · 96 次加入</div></span><span class="btn o s">加入</span></div><div class="ds">按你的流水账生成结论先行的周报</div></div>
+				<div class="mk-card"><div class="ltile" style="background:linear-gradient(135deg,hsl(330 40% 26%),hsl(330 40% 17%))"><i data-av="flower:330:56"></i></div><div class="ft3"><span style="flex:1"><div class="nm">面试官</div><div class="au"><span class="mini">K</span>Kai · 77 次加入</div></span><span class="btn o s"><svg style="width:13px"><use href="#check"/></svg>已加入</span></div><div class="ds">模拟技术面试，追问并给出评分</div></div>
+			</div>
+		</div>
+	</div>
+	<div class="drw">
+		<div class="dt" style="flex-direction:column;gap:12px;padding:16px 20px"><div class="ltile" style="width:100%;height:150px;background:linear-gradient(135deg,hsl(40 40% 26%),hsl(40 40% 17%))"><i data-av="squircle:40:84"></i></div><div class="row" style="width:100%"><span style="flex:1"><h3>账单管家</h3><div class="by">阿蒙 · 128 次加入 · v3</div></span><i style="color:var(--ink-400)"><svg><use href="#x"/></svg></i></div></div>
+		<div class="db"><div style="font-size:14px;color:var(--ink-100)">把乱糟糟的账单整理成月度收支表，指出可以省的地方。</div>
+			<div class="sec">人设</div><div class="persona" style="max-height:92px;overflow:hidden">你是一位耐心的家庭账务顾问。用户给你账单截图或流水后，先归类，再按月汇总……</div>
+			<dl class="kv"><dt>分类</dt><dd>效率</dd><dt>运行环境</dt><dd>PI</dd><dt>额度</dt><dd>用你自己的模型和额度运行</dd></dl></div>
+		<div class="df new"><span class="btn o s"><svg style="width:13px"><use href="#link"/></svg>复制链接</span><span class="sp"></span><span class="btn o"><svg style="width:14px"><use href="#clock"/></svg>先试聊</span><span class="btn p">加入成员库</span></div>
+	</div>
+</div>
+<div class="notes"><div><b>卡片</b>大图区的底色取头像颜色的深色版，不用渐变以外的装饰。已在成员库里的显示「已加入」。</div><div><b>复制链接</b>对方点开链接，直接唤起应用并打开这个 bot 的详情页，不用再去市场里找。</div><div><b>先试聊</b>用法同上一稿：只读、不联网、不开 MCP，不会保存到成员库。</div></div>
+</section>
+
+<!-- 8 trial -->
+<section class="pane" data-t="⑧ 试聊中">
+<div class="cap"><b>⑧</b>试聊是一条受限的对话：只读、不联网、不开 MCP，设置锁住。头部的提示条说明状态，满意就一键加入。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>试聊 账单管家</b></div>
+	<div class="body"><div data-sb></div>
+		<div class="main">
+			<div class="hd"><i data-av="squircle:40:40"></i><span><div class="n">账单管家</div><div class="i">把乱糟糟的账单整理成月度收支表，指出可以省的地方</div></span><span class="sp"></span><span class="ic bd lock">设置</span></div>
+			<div style="padding:10px 20px 0" class="new"><div class="state wait"><svg><use href="#clock"/></svg>试聊中，只读、不联网，不会保存到成员库<small></small><span class="btn p s">加入成员库</span><span class="btn o s">结束试聊</span></div></div>
+			<div class="chat">
+				<div class="msg"><span class="tile t-md" style="background:hsl(150 40% 40%)">我</span><span><div class="w">你</div><p>我这个月餐饮花了 2300，是不是太多了？</p></span></div>
+				<div class="msg"><i data-av="squircle:40:28"></i><span><div class="w">账单管家</div><p>先看一下你的收入和固定支出。如果月收入 8000，餐饮占 29%，略高于常见的 20% 到 25%。你可以把流水发给我，我来分类。</p></span></div>
+			</div>
+			<div class="cmp"><div class="tx">给账单管家发消息</div><div class="bar"><span class="chip lock">默认模型</span><span class="chip lock">思考 中</span><span class="chip lock">只读 · 不联网</span><span class="sp"></span><span class="send"><svg><use href="#up"/></svg></span></div></div>
+		</div>
+	</div>
+</div>
+<div class="notes"><div><b>加入</b>临时 bot 转成普通 bot，对话保留，设置解锁。重名时弹出改名。</div><div><b>结束</b>点「结束试聊」，临时 bot 和对话一起清掉。意外关闭时，下次启动清理。</div><div><b>为什么锁</b>人设来自陌生人，试用阶段不给它任何写文件或联网的机会。</div></div>
+</section>
+
+<!-- 9 editor -->
+<section class="pane" data-t="⑨ 人设分三块">
+<div class="cap"><b>⑨</b>编辑 bot 里，人设从一大段文字拆成三块：规矩、长期职责、当前任务。改优先级只动第三块，规矩不会被误改。头像换成 ⑤ 的选择器。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>文案狐</b></div>
+	<div class="body"><div data-sb></div><div class="main"><div class="chat"></div></div></div>
+	<div class="veil"></div>
+	<div class="dlg w6" style="width:620px">
+		<div class="dh"><h2>编辑 bot</h2><i><svg><use href="#x"/></svg></i></div>
+		<div class="row" style="gap:16px;align-items:flex-start"><div class="f" style="width:150px"><span class="l">头像</span><div class="new" style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><i data-av="drop:280:56"></i><div class="shp" style="gap:4px;flex-wrap:wrap;width:130px"><span class="on" style="width:26px;height:26px"><i data-av="drop:280:18"></i></span><span style="width:26px;height:26px"><i data-av="blob:280:18"></i></span><span style="width:26px;height:26px"><i data-av="star:280:18"></i></span><span style="width:26px;height:26px"><i data-av="flower:280:18"></i></span><span style="width:26px;height:26px"><i data-av="loaf:280:18"></i></span><span style="width:26px;height:26px"><i data-av="squircle:280:18"></i></span></div></div></div>
+			<div style="flex:1;display:flex;flex-direction:column;gap:10px"><div class="f"><span class="l">名字</span><div class="in">文案狐</div></div><div class="f"><span class="l">一句话简介</span><div class="in">把产品卖点写成小红书风格的种草文案</div></div></div></div>
+		<div class="f new"><span class="l">人设</span>
+			<div class="part"><div class="ph">规矩<small>不能违反的底线，很少改</small></div><div class="pb">不编造数据，不夸大功效。涉及医疗、金融的说法一律不写。每篇都标注哪些是推测。</div></div>
+			<div class="part"><div class="ph">长期职责<small>它负责什么、交付什么</small></div><div class="pb">把产品卖点写成种草文案。标题不超过 20 字，正文 3 到 5 段，每段一个卖点，结尾给 3 个话题标签。</div></div>
+			<div class="part"><div class="ph">当前任务<small>随时可以改，不影响上面两块</small></div><div class="pb">这周主推咖啡机和露营灯，语气偏轻松。</div></div>
+		</div>
+		<div class="row" style="padding-top:2px"><span class="btn d">删除</span><span class="sp"></span><span class="btn o"><svg><use href="#share"/></svg>分享到市场</span><span class="btn">取消</span><span class="btn p">保存</span></div>
+	</div>
+</div>
+<div class="notes"><div><b>兼容旧 bot</b>现有的整段人设放进「长期职责」，另两块为空，不丢内容。</div><div><b>拼接顺序</b>运行时按规矩、长期职责、当前任务拼成同一段人设，对模型没有差别。</div><div><b>分享到市场</b>三块一起分享，「当前任务」默认不带，避免带出私人安排。</div></div>
+</section>
+
+<!-- 10 group chat -->
+<section class="pane" data-t="⑩ 群聊整体">
+<div class="cap"><b>⑩</b>群组跟着单聊一起换：头像用成员的形状头像合成，成员胶囊里每个头像带状态，干活的成员显示一句话状态，bot 之间的交接用一行轻提示。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>写作工作室</b></div>
+	<div class="body">
+		<div data-sb></div>
+		<div class="main">
+			<div class="hd" style="height:56px"><span class="cl new" style="width:40px;height:40px"><i data-av="blob:24:17"></i><i data-av="drop:280:17"></i><i data-av="flower:350:17"></i><i data-av="star:190:17"></i></span><span><div class="n">写作工作室</div><div class="i">长篇小说《灯塔》的写作与评审</div></span><span class="sp"></span>
+				<span class="pill new"><span class="stk"><span class="ring-s"><i data-av="blob:24:22"></i><b class="sd w"></b></span><span class="ring-s"><i data-av="flower:350:22"></i><b class="sd w"></b></span><span class="ring-s"><i data-av="star:190:22"></i><b class="sd q"></b></span><span class="ring-s"><i data-av="drop:280:22"></i><b class="sd"></b></span></span>4 位成员<svg style="width:12px"><use href="#chev"/></svg></span><span class="ic bd"><svg style="width:14px"><use href="#more"/></svg></span></div>
+			<div class="tabs2"><span class="on">消息</span><span>话题 <small>2</small></span><span>任务 <small>3</small></span><span>文件</span><span>设置</span></div>
+			<div class="chat" style="padding:18px 40px">
+				<div class="msg"><span class="tile t-md" style="background:hsl(150 40% 40%)">我</span><span><div class="w">你</div><p>@写手 把第二章开头按评审的意见改一下，改完让评审再看一遍。</p></span></div>
+				<div class="msg"><i data-av="blob:24:28"></i><span><div class="w">写手</div><p>好的，已经改好了：把灯塔的描写提前到第一段，删掉了重复的对话。请评审看看。</p></span></div>
+				<div class="ho new"><i data-av="blob:24:16"></i>写手<svg style="width:12px"><use href="#chev" style="transform:rotate(-90deg)"/></svg><i data-av="flower:350:16"></i>评审<span class="hl">请评审看第二章新开头</span></div>
+				<div class="msg" style="margin-top:12px"><span class="ring new"><i data-av="flower:350:28"></i></span><span><div class="w">评审 <span style="color:var(--ember-300)">正在读第二章<span class="dots"><i></i><i></i><i></i></span></span> <span class="mute">12 秒</span></div></span></div>
+				<div class="msg"><span style="opacity:.6"><i data-av="star:190:28"></i></span><span><div class="w">调研员 <span class="mute">排队中，在评审后面</span></div></span></div>
+			</div>
+			<div class="cmp"><div class="tx">发消息，@ 某位成员点名</div><div class="bar"><span class="chip">讨论模式 主持人</span><span class="chip">只读 · 联网</span><span class="sp"></span><span class="send" style="background:var(--ink-700)"><svg><use href="#x"/></svg></span></div></div>
+		</div>
+	</div>
+</div>
+<div class="notes"><div><b>群组头像</b>用成员头像合成，规则见 ⑫。换了成员，群头像自动跟着变，不用再单独设置颜色。</div><div><b>成员胶囊</b>叠放成员头像，每个带一个小圆点：橙色在回复，黄色排队，灰色空闲。点开是 ⑪。</div><div><b>交接提示</b>一个成员 @ 另一个成员时，消息流里出现一行小字「写手 → 评审 · 请评审看第二章新开头」，比整条 @ 消息更容易扫读。</div></div>
+</section>
+
+<!-- 11 members + mention -->
+<section class="pane" data-t="⑪ 成员菜单与 @">
+<div class="cap"><b>⑪</b>成员菜单和 @ 弹层都带上形状头像和状态，干活的成员显示它此刻在做什么，不用翻消息。</div>
+<div class="app">
+	<div class="tb"><svg class="fl"><use href="#flame"/></svg><span>群组</span><span>/</span><b>写作工作室</b></div>
+	<div class="body">
+		<div data-sb></div>
+		<div class="main">
+			<div class="hd" style="height:56px"><span class="cl" style="width:40px;height:40px"><i data-av="blob:24:17"></i><i data-av="drop:280:17"></i><i data-av="flower:350:17"></i><i data-av="star:190:17"></i></span><span><div class="n">写作工作室</div><div class="i">长篇小说《灯塔》的写作与评审</div></span><span class="sp"></span>
+				<span class="pill" style="background:var(--ink-800)"><span class="stk"><span class="ring-s"><i data-av="blob:24:22"></i><b class="sd w"></b></span><span class="ring-s"><i data-av="flower:350:22"></i><b class="sd w"></b></span><span class="ring-s"><i data-av="star:190:22"></i><b class="sd q"></b></span><span class="ring-s"><i data-av="drop:280:22"></i><b class="sd"></b></span></span>4 位成员<svg style="width:12px"><use href="#chev"/></svg></span><span class="ic bd"><svg style="width:14px"><use href="#more"/></svg></span></div>
+			<div class="pop2 new" style="right:60px;top:58px;width:340px">
+				<div class="cv"><span class="ring-s"><i data-av="blob:24:30"></i><b class="sd w"></b></span><span><div class="t">写手 <span class="mute">主持</span></div><div class="d" style="color:var(--ember-300)">正在改第二章开头</div></span></div>
+				<div class="cv"><span class="ring-s"><i data-av="flower:350:30"></i><b class="sd w"></b></span><span><div class="t">评审</div><div class="d" style="color:var(--ember-300)">正在读第二章</div></span></div>
+				<div class="cv"><span class="ring-s"><i data-av="star:190:30"></i><b class="sd q"></b></span><span><div class="t">调研员</div><div class="d">排队中</div></span></div>
+				<div class="cv"><span class="ring-s"><i data-av="drop:280:30"></i><b class="sd"></b></span><span><div class="t">文案狐</div><div class="d">空闲 · 2 小时前说过话</div></span></div>
+				<div class="hr"></div><div class="mi"><svg><use href="#plus"/></svg>管理成员<span class="sp"></span><small>在设置里</small></div>
+			</div>
+			<div class="chat"></div>
+			<div class="pop2 new" style="left:48px;bottom:94px;width:360px">
+				<div class="sbh" style="padding-top:4px">点名</div>
+				<div class="cv on"><i data-av="flower:350:30"></i><span><div class="t">评审</div><div class="d">挑毛病，给修改意见</div></span><span class="sp"></span><span class="mute">正在回复</span></div>
+				<div class="cv"><i data-av="star:190:30"></i><span><div class="t">调研员</div><div class="d">查资料，整理成表</div></span></div>
+				<div class="cv"><i data-av="drop:280:30"></i><span><div class="t">文案狐</div><div class="d">把卖点写成种草文案</div></span></div>
+			</div>
+			<div class="cmp"><div class="tx">@评</div><div class="bar"><span class="chip">讨论模式 主持人</span><span class="chip">只读 · 联网</span><span class="sp"></span><span class="send"><svg><use href="#up"/></svg></span></div></div>
+		</div>
+	</div>
+</div>
+<div class="notes"><div><b>成员菜单</b>每行：头像、名字、它此刻在做的一句话。排队中和空闲各用一种颜色的圆点，和胶囊里的一致。</div><div><b>@ 弹层</b>头像加一句简介，正在回复的成员右侧标出，点名前就知道它忙不忙。</div><div><b>不新增数据</b>状态来自现有的 member-state，一句话取它当前工具调用的摘要。</div></div>
+</section>
+
+<!-- 12 cluster spec -->
+<section class="pane" data-t="⑫ 群头像规则">
+<div class="cap"><b>⑫</b>群头像由成员头像合成，不再用「首字加色块」。规则只有四条，三种尺寸都看得清。</div>
+<div class="cmpg" style="grid-template-columns:1.4fr 1fr">
+	<div class="box"><h3>合成规则<small>按成员顺序取，主持在最前</small></h3>
+		<div class="rowa" style="gap:26px">
+			<span class="c"><span class="cl" style="width:56px;height:56px;grid-template-columns:1fr;"><i data-av="blob:24:40"></i></span>1 位<br>单聊同款</span>
+			<span class="c"><span class="cl" style="width:56px;height:56px"><i data-av="blob:24:24"></i><i data-av="flower:350:24"></i></span>2 位<br>并排</span>
+			<span class="c"><span class="cl" style="width:56px;height:56px"><i data-av="blob:24:24"></i><i data-av="flower:350:24"></i><i data-av="star:190:24"></i></span>3 位<br>三角</span>
+			<span class="c"><span class="cl" style="width:56px;height:56px"><i data-av="blob:24:24"></i><i data-av="flower:350:24"></i><i data-av="star:190:24"></i><i data-av="drop:280:24"></i></span>4 位及以上<br>前 4 个</span>
+		</div>
+		<div class="rowa" style="align-items:center;gap:18px"><span class="cl" style="width:40px;height:40px"><i data-av="blob:24:17"></i><i data-av="drop:280:17"></i><i data-av="flower:350:17"></i><i data-av="star:190:17"></i></span><span class="cl" style="width:36px;height:36px"><i data-av="blob:24:15"></i><i data-av="drop:280:15"></i><i data-av="flower:350:15"></i><i data-av="star:190:15"></i></span><span class="cl" style="width:24px;height:24px;border-radius:8px;padding:1px;gap:1px"><i data-av="blob:24:10"></i><i data-av="drop:280:10"></i><i data-av="flower:350:10"></i><i data-av="star:190:10"></i></span><span class="mute">头部 40，侧栏 36，小列表 24</span></div>
+	</div>
+	<div class="box"><h3>说明</h3><div class="mute" style="line-height:1.8">· 底色用中性深灰，不再随群名取色，避免和成员头像抢颜色。<br>· 用户自己上传过群头像的，仍然用上传的图。<br>· 成员数大于 4 时，在右下角叠一个小的「+N」。<br>· 现有群组没有头像字段，升级后自动按成员合成，不需要迁移。</div></div>
+</div>
+</section>
+
+<script>
+const AV=(s,h,z)=>`<svg class="av" viewBox="0 0 40 40" style="width:${z}px;height:${z}px;color:hsl(${h} 62% 58%)"><use href="#sh-${s}"/></svg>`;
+const fill=root=>root.querySelectorAll('[data-av]').forEach(el=>{const [s,h,z]=el.dataset.av.split(':');const w=document.createElement('span');w.style.display='inline-flex';w.innerHTML=AV(s,h,z);el.replaceWith(w.firstChild.cloneNode(true))});
+const tpl=document.getElementById('sb');fill(tpl.content);
+document.querySelectorAll('[data-sb]').forEach(el=>{const c=tpl.content.cloneNode(true);el.replaceWith(c)});
+document.querySelectorAll('.br').forEach(b=>{});
+fill(document);
+const panes=[...document.querySelectorAll('.pane')],tabs=document.getElementById('tabs');
+const show=i=>{panes.forEach((p,j)=>p.classList.toggle('on',i===j));[...tabs.children].forEach((b,j)=>b.classList.toggle('on',i===j));location.hash=String(i+1)};
+panes.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.dataset.t;b.onclick=()=>show(i);tabs.appendChild(b)});
+show(Math.max(0,(parseInt(location.hash.slice(1))||1)-1));
+</script>
+</body></html>

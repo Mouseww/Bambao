@@ -19,8 +19,17 @@ export interface Bot {
 	preset?: string;
 	/** Link to the bot market: `mine` when shared by this user, otherwise added from there. */
 	market?: { id: string; version: number; mine: boolean };
+	/** Outline of the drawn face; unset means one derived from the name. */
+	shape?: BotShape;
+	/** The persona in three parts; `persona` is always these joined. */
+	parts?: PersonaParts;
+	/** A market bot being tried out: not in the member library, read-only. */
+	trial?: boolean;
 	createdAt: number;
 }
+
+export { BOT_SHAPES, type BotShape, joinParts, type PersonaParts, sharedPersona } from "./shapes.ts";
+import type { BotShape, PersonaParts } from "./shapes.ts";
 
 export type BotRuntime = "pi" | "claude-code" | "codex";
 export type GroupMode = "host" | "all" | "mention";
@@ -31,6 +40,8 @@ export type Speaker = { kind: "user" } | { kind: "bot"; botId: string } | { kind
 export interface Group {
 	id: string;
 	kind?: GroupKind;
+	/** Private chats: the conversation's title. */
+	title?: string;
 	name: string;
 	topic: string;
 	members: string[];
@@ -165,12 +176,12 @@ export const groupsApi = {
 	list: () => pluginCall<GroupsList>(PLUGIN, "list"),
 	get: (id: string) => pluginCall<GroupDetail>(PLUGIN, "get", { id }),
 	create: (input: { name?: string; topic?: string; members?: string[]; mode?: GroupMode; template?: string }) => pluginCall<{ group: Group }>(PLUGIN, "create", { ...input }),
-	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "concurrency" | "projects" | "archived">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
+	update: (id: string, patch: Partial<Pick<Group, "name" | "topic" | "members" | "mode" | "access" | "network" | "mcp" | "maxHops" | "concurrency" | "projects" | "archived" | "title">>) => pluginCall<{ group: Group }>(PLUGIN, "update", { id, ...patch }),
 	remove: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "remove", { id }),
 	send: (id: string, text: string, opts: { threadRoot?: number; peopleOnly?: boolean } = {}) => pluginCall<{ message: GroupMessage }>(PLUGIN, "send", { id, text, ...opts }),
 	rerun: (id: string, seq: number, botId?: string) => pluginCall<{ ok: boolean }>(PLUGIN, "rerun", { id, seq, ...(botId ? { botId } : {}) }),
 	recall: (id: string, seq: number) => pluginCall<{ ok: boolean }>(PLUGIN, "message.recall", { id, seq }),
-	direct: (botId: string) => pluginCall<{ group: Group }>(PLUGIN, "direct", { botId }),
+	direct: (botId: string, fresh = false) => pluginCall<{ group: Group }>(PLUGIN, "direct", { botId, ...(fresh ? { fresh } : {}) }),
 	threads: (id: string) => pluginCall<{ threads: ThreadSummary[] }>(PLUGIN, "threads", { id }),
 	thread: (id: string, root: number) => pluginCall<{ root: number; messages: GroupMessage[] }>(PLUGIN, "thread", { id, root }),
 	readme: (id: string) => pluginCall<{ text: string }>(PLUGIN, "readme", { id }),

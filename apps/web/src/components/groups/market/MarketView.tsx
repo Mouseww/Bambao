@@ -7,7 +7,7 @@ import { usePrefs } from "../../../lib/prefs.ts";
 import { toast } from "../../../lib/store.ts";
 import { Button, Empty } from "../../ui.tsx";
 import type { Bot } from "../api.ts";
-import { BotTile, RUNTIME_LABEL } from "../BotTile.tsx";
+import { BotTile, hueOf, RUNTIME_LABEL } from "../BotTile.tsx";
 import { CATEGORIES, failText, type ListQuery, listMarket, listMine, type MarketCategory, type MarketSummary, type MineItem, withdrawMine } from "./market-api.ts";
 import { K, type MarketKey } from "./market-copy.ts";
 import { MarketDetail } from "./MarketDetail.tsx";
@@ -64,7 +64,7 @@ export function MarketView({ bots, onClose }: MarketViewProps) {
 	}, [query, mine, load]);
 
 	const set = (patch: Partial<ListQuery>) => setQuery((q) => ({ ...q, ...patch, offset: 0 }));
-	const have = (id: string) => bots.some((b) => b.market?.id === id);
+	const have = (id: string) => bots.some((b) => !b.trial && b.market?.id === id);
 
 	return (
 		<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -163,10 +163,15 @@ export function MarketView({ bots, onClose }: MarketViewProps) {
 function Card({ m, active, have, onOpen }: { m: MarketSummary; active: boolean; have: boolean; onOpen: () => void }) {
 	const t = useT(K);
 	return (
-		<button type="button" onClick={onOpen} className={clsx("flex flex-col gap-2 rounded-xl border bg-ink-900 p-3.5 text-left transition-colors hover:border-ink-600", active ? "border-ember-400/60 shadow-[0_0_0_1px_rgba(255,122,47,0.25)]" : "border-ink-800")}>
-			<span className="flex items-center gap-2">
-				<BotTile bot={{ name: m.name, image: m.image ?? undefined, hue: m.hue ?? undefined, runtime: m.runtime }} size="lg" />
-				<span className="flex-1" />
+		<button type="button" onClick={onOpen} className={clsx("flex flex-col gap-2 rounded-xl border bg-ink-900 p-2 text-left transition-colors hover:border-ink-600", active ? "border-ember-400/60 shadow-[0_0_0_1px_rgba(255,122,47,0.25)]" : "border-ink-800")}>
+				<span className="grid h-[92px] place-items-center rounded-lg" style={{ background: `linear-gradient(135deg, hsl(${hueOf({ name: m.name, hue: m.hue ?? undefined })} 40% 24%), hsl(${hueOf({ name: m.name, hue: m.hue ?? undefined })} 40% 16%))` }}>
+					<span className="scale-[1.4]">
+						<BotTile bot={{ name: m.name, image: m.image ?? undefined, hue: m.hue ?? undefined, runtime: m.runtime }} size="xl" badge={false} />
+					</span>
+				</span>
+				<span className="flex items-center gap-2 px-1.5">
+					<span className="text-sm font-semibold text-ink-100">{m.name}</span>
+					<span className="flex-1" />
 				{m.featured && <span className="rounded-full border border-ember-400/50 bg-ember-500/10 px-2 py-px text-[11px] text-ember-200">{t("featured")}</span>}
 				{have && (
 					<span className="inline-flex items-center gap-1 text-[11px] text-moss-400">
@@ -175,9 +180,8 @@ function Card({ m, active, have, onOpen }: { m: MarketSummary; active: boolean; 
 					</span>
 				)}
 			</span>
-			<span className="text-sm font-semibold text-ink-100">{m.name}</span>
-			<span className="line-clamp-2 min-h-[38px] text-[12.5px] text-ink-400">{m.intro}</span>
-			<span className="flex items-center gap-2 text-[11.5px] text-ink-500">
+			<span className="line-clamp-2 min-h-[38px] px-1.5 text-[12.5px] text-ink-400">{m.intro}</span>
+				<span className="flex items-center gap-2 px-1.5 pb-1 text-[11.5px] text-ink-500">
 				<span className="min-w-0 flex-1 truncate">{m.author ? m.author.nickname : t("collectedBy", { name: m.source?.name.split(/[\s(/（]/)[0] ?? "" })}</span>
 				{m.runtime !== "pi" && <span className="rounded border border-ink-700 px-1.5 font-mono text-[10.5px] text-ink-300">{RUNTIME_LABEL[m.runtime]}</span>}
 				{m.lang !== "zh" && <span className="rounded border border-ink-700 px-1.5 font-mono text-[10.5px] text-ink-400">{t("english")}</span>}

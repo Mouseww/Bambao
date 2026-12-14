@@ -23,7 +23,23 @@ export interface Bot {
 	preset?: string;
 	/** Link to the bot market: `mine` when the user shared it, otherwise it was added from there at `version`. */
 	market?: BotMarketLink;
+	/** Outline of the drawn face (with `hue`); unset means one derived from the name. */
+	shape?: BotShape;
+	/** The persona split in three; `persona` is always these joined, so every runtime keeps reading one text. */
+	parts?: PersonaParts;
+	/** A market bot being tried out: kept out of the member library, read-only, removed when the trial ends. */
+	trial?: boolean;
 	createdAt: number;
+}
+
+export const BOT_SHAPES = ["drop", "blob", "star", "flower", "loaf", "squircle"] as const;
+export type BotShape = (typeof BOT_SHAPES)[number];
+
+/** rules: lines never to cross; duty: what the bot owns; task: the current assignment (never shared). */
+export interface PersonaParts {
+	rules?: string;
+	duty?: string;
+	task?: string;
 }
 
 export interface BotMarketLink {
@@ -47,6 +63,8 @@ export interface Group {
 	id: string;
 	/** Missing means "group". */
 	kind?: GroupKind;
+	/** Private chats only: the conversation's title (the first words of the first message unless renamed). */
+	title?: string;
 	name: string;
 	topic: string;
 	/** Bot ids in speaking order; the first one is the host. */

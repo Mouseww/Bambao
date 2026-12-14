@@ -10,6 +10,8 @@ import { type Bot, groupsApi } from "../api.ts";
 import { BotTile, RUNTIME_LABEL } from "../BotTile.tsx";
 import { countAdd, failText, getMarketBot, type MarketDetail as Detail, type MarketSummary, nameTaken, reportBot, suggestName } from "./market-api.ts";
 import { K } from "./market-copy.ts";
+import { S } from "../copy-solo.ts";
+import { openChat } from "../SoloChat.tsx";
 
 interface MarketDetailProps {
 	summary: MarketSummary;
@@ -22,6 +24,7 @@ interface MarketDetailProps {
 export function MarketDetail({ summary, bots, onClose }: MarketDetailProps) {
 	const t = useT(K);
 	const lang = usePrefs((s) => s.lang);
+	const so = useT(S);
 	const [detail, setDetail] = useState<Detail | null>(null);
 	const [failed, setFailed] = useState<string | null>(null);
 	const [renaming, setRenaming] = useState<string | null>(null);
@@ -43,7 +46,34 @@ export function MarketDetail({ summary, bots, onClose }: MarketDetailProps) {
 		};
 	}, [summary.id, t]);
 
-	const have = bots.some((b) => b.market?.id === summary.id);
+	const have = bots.some((b) => !b.trial && b.market?.id === summary.id);
+	const mineLib = bots.find((b) => !b.trial && b.market?.id === summary.id);
+
+	/** Starts a read-only chat with a throwaway copy; nothing is added to the member library unless the user keeps it. */
+	const tryIt = async () => {
+		if (!detail || busy) return;
+		setBusy(true);
+		const left = bots.find((b) => b.trial && b.market?.id === detail.id);
+		const made =
+			left ??
+			(
+				await groupsApi.saveBot({
+					name: `${detail.name.replace(/[@\s]+/g, "").slice(0, 18)}（试聊）`,
+					intro: detail.intro,
+					persona: detail.persona,
+					trial: true,
+					...(detail.runtime !== "pi" ? { runtime: detail.runtime } : {}),
+					...(detail.thinking && THINKING_LEVELS.includes(detail.thinking as ThinkingLevel) ? { thinking: detail.thinking as ThinkingLevel } : {}),
+					...(detail.hue !== null ? { hue: detail.hue } : {}),
+					...(detail.image ? { image: detail.image } : {}),
+					market: { id: detail.id, version: detail.version, mine: false },
+				})
+			)?.bot;
+		const chat = made ? await groupsApi.direct(made.id) : undefined;
+		setBusy(false);
+		if (!chat) return toast(so("tryFailed"), "error");
+		openChat({ groupId: chat.group.id });
+	};
 	const d = detail ?? { ...summary, persona: "", thinking: null, note: "", updatedAt: "", origin: null };
 	const byName = summary.author?.nickname ?? summary.source?.name.split(/[\s(/（]/)[0];
 
@@ -178,12 +208,24 @@ export function MarketDetail({ summary, bots, onClose }: MarketDetailProps) {
 				)}
 				<span className="flex-1" />
 				{have ? (
-					<span className="text-xs text-moss-400">{t("haveIt")}</span>
+					<>
+						<span className="text-xs text-moss-400">{t("haveIt")}</span>
+						{mineLib && (
+							<Button variant="outline" onClick={() => openChat({ botId: mineLib.id })}>
+								{so("paletteTalk", { name: mineLib.name })}
+							</Button>
+						)}
+					</>
 				) : (
+					<>
+					<Button variant="outline" disabled={!detail || busy} onClick={() => void tryIt()}>
+						{so("tryChat")}
+					</Button>
 					<Button variant="primary" disabled={!detail || busy} onClick={add}>
 						<Plus className="size-3.5" />
 						{t("add")}
 					</Button>
+					</>
 				)}
 			</div>
 

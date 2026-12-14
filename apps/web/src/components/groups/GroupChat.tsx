@@ -7,7 +7,9 @@ import { confirmDialog } from "../../lib/dialogs.ts";
 import { toast } from "../../lib/store.ts";
 import { Button, Dialog } from "../ui.tsx";
 import { type Bot, botById, downloadText, type GroupAccess, type GroupDetail, type GroupMessage, groupsApi, type GroupSummary } from "./api.ts";
-import { BotTile } from "./BotTile.tsx";
+import { BotTile, GroupFace } from "./BotTile.tsx";
+import { S } from "./copy-solo.ts";
+import { DirectSettings, TrialBar, useSoloMenu } from "./SoloChat.tsx";
 import { Composer } from "./Composer.tsx";
 import { C } from "./copy.ts";
 import { P } from "./copy-polish.ts";
@@ -33,11 +35,14 @@ type Tab = "messages" | "threads" | "tasks" | "files" | "settings";
 export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 	const t = useT(M);
 	const c = useT(C);
-	const p = useT(P);
+		const p = useT(P);
+	const s = useT(S);
+	const soloMenu = useSoloMenu();
 	const { group, messages, running } = detail;
 	const direct = group.kind === "direct";
 	const members = useMemo(() => group.members.map((id) => botById(bots, id)).filter((b): b is Bot => Boolean(b)), [group.members, bots]);
-	const [tab, setTab] = useState<Tab>("messages");
+		const [tab, setTab] = useState<Tab>("messages");
+	const [drawer, setDrawer] = useState(false);
 	const [forwarding, setForwarding] = useState<GroupMessage | null>(null);
 	const [openRoot, setOpenRoot] = useState<number | null>(null);
 	const scroller = useRef<HTMLDivElement>(null);
@@ -47,8 +52,9 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 
 	// A different conversation starts at the messages again, with no thread open.
 	useEffect(() => {
-		setTab("messages");
+				setTab("messages");
 		setOpenRoot(null);
+		setDrawer(false);
 	}, [group.id]);
 
 	const openMore = (e: MouseEvent<HTMLButtonElement>) => {
@@ -61,7 +67,8 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 			const x = await groupsApi.exportGroup(group.id, "json");
 			if (x) downloadText(x.filename, x.content, "application/json");
 		};
-		showContextMenu(r.right - 160, r.bottom + 4, [
+				showContextMenu(r.right - 220, r.bottom + 4, [
+			...(direct && members[0] ? soloMenu({ bot: members[0], group, groups, onRemovedCurrent: () => (onBack ? onBack() : undefined) }) : []),
 			{ label: t("clear"), danger: true, run: () => void clearAll() },
 			{ label: t("exportMd"), run: () => void exportMd() },
 			...(direct ? [] : [{ label: t("exportJson"), run: () => void exportJson() }]),
@@ -128,7 +135,7 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 	};
 
 	return (
-		<div className="flex h-full min-h-0">
+		<div className="relative flex h-full min-h-0">
 			<div className="flex h-full min-w-0 flex-1 flex-col">
 				<header className="flex h-12 shrink-0 items-center gap-2.5 px-3">
 					{onBack && (
@@ -136,16 +143,23 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 							<ArrowLeft className="size-4" />
 						</button>
 					)}
-					{direct && members[0] && <BotTile bot={members[0]} size="md" />}
+					{direct && members[0] && <BotTile bot={members[0]} size="md" live={Boolean(running)} />}
+					{!direct && <GroupFace bots={members} size={36} />}
 					<div className="min-w-0 flex-1">
 						<div className="truncate text-base leading-tight font-semibold text-ink-100">{direct ? (members[0]?.name ?? group.name) : group.name}</div>
-						<div className="truncate text-xs text-ink-500">{direct ? members[0]?.intro : group.topic || c("membersN", { n: members.length })}</div>
+						<div className={clsx("truncate text-xs", direct && running ? "text-ember-300" : "text-ink-500")}>{direct ? (running ? `${s("working")}…` : members[0]?.intro) : group.topic || c("membersN", { n: members.length })}</div>
 					</div>
 					{!direct && <MembersMenu members={members} running={running} onManage={() => setTab("settings")} />}
+					{direct && (
+						<button type="button" onClick={() => setDrawer((v) => !v)} className={clsx("rounded-md px-2 py-1 text-xs hover:bg-ink-800 hover:text-ink-100", drawer ? "bg-ink-800 text-ink-100" : "text-ink-400")}>
+							{s("settingsBtn")}
+						</button>
+					)}
 					<button type="button" onClick={openMore} aria-label={c("groupMore")} title={c("groupMore")} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
 						<Ellipsis className="size-4" />
 					</button>
 				</header>
+				{direct && members[0]?.trial && <TrialBar bot={members[0]} />}
 				<nav className="flex h-9 shrink-0 items-stretch gap-1 border-b hairline px-3">
 					{tabs
 						.filter((x) => !direct || x.key === "messages" || x.key === "files")
@@ -240,6 +254,8 @@ export function GroupChat({ detail, bots, groups, onBack }: GroupChatProps) {
 					onRecall={(m) => void recall(m)}
 				/>
 			)}
+
+			{direct && drawer && <DirectSettings group={group} bot={members[0]} dir={detail.dir} onClose={() => setDrawer(false)} />}
 
 			{forwarding && <ForwardDialog from={group.id} message={forwarding} groups={groups.filter((g) => g.id !== group.id && !g.archived && g.kind !== "direct")} onClose={() => setForwarding(null)} />}
 		</div>

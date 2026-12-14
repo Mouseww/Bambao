@@ -35,6 +35,8 @@ export default definePlugin({
 		if (ctx.host !== "server") return;
 
 		const store = createGroupsStore(ctx.dataDir);
+		// A trial left over from a run that ended before it was finished or ended has no place in the library.
+		await store.purgeTrials().catch(() => undefined);
 		/** Bot session -> where it belongs, so the context provider can hand it its persona. */
 		const registry = new Map<string, { groupId: string; botId: string }>();
 		for (const g of await store.groups()) {
@@ -134,9 +136,12 @@ export default definePlugin({
 				const cur = await requireGroup(p);
 				const bots = await store.bots();
 				const direct = cur.kind === "direct";
+				const locked = direct && Boolean(bots.find((b) => b.id === cur.members[0])?.trial);
+				if (locked) for (const k of ["access", "network", "mcp", "projects"]) delete (p as Record<string, unknown>)[k];
 				const group = await store.updateGroup(cur.id, (g) => ({
 					...g,
 					...(typeof p.name === "string" && p.name.trim() ? { name: p.name.trim().slice(0, 40) } : {}),
+					...(direct && typeof p.title === "string" ? { title: p.title.trim().slice(0, 60) } : {}),
 					...(typeof p.topic === "string" ? { topic: p.topic.trim().slice(0, 200) } : {}),
 					...(p.members !== undefined && !direct ? { members: memberIdsFrom(p.members, bots) } : {}),
 					...(p.mode !== undefined && !direct ? { mode: mode(p.mode) } : {}),
@@ -280,7 +285,7 @@ export default definePlugin({
 		ctx.rpc(
 			"direct",
 			handle(async (p) => {
-				const group = await store.directGroup(validId(p.botId));
+				const group = await store.directGroup(validId(p.botId), p.fresh === true);
 				ctx.notifyChanged();
 				return { group };
 			}),

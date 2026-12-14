@@ -10,7 +10,10 @@ import { toast } from "../../lib/store.ts";
 import { Button, Dialog, Empty } from "../ui.tsx";
 import { BotEditor } from "./BotEditor.tsx";
 import { type Bot, botById, groupsApi, type GroupSummary, useGroupsData } from "./api.ts";
-import { BotTile, hueOf } from "./BotTile.tsx";
+import { BotTile, GroupFace } from "./BotTile.tsx";
+import { BotRail } from "./BotRail.tsx";
+import { S } from "./copy-solo.ts";
+import { OPEN_BOT_EVENT, OPEN_BOT_KEY } from "./SoloChat.tsx";
 import { C } from "./copy.ts";
 import { GroupChat } from "./GroupChat.tsx";
 import { K } from "./market/market-copy.ts";
@@ -30,6 +33,7 @@ export function GroupsView() {
 	const [creating, setCreating] = useState(false);
 	const [botsOpen, setBotsOpen] = useState(false);
 	const [marketOpen, setMarketOpen] = useState(false);
+	const [editingBot, setEditingBot] = useState<Bot | "new" | null>(null);
 
 	const [showArchived, setShowArchived] = useState(false);
 	const fileInput = useRef<HTMLInputElement>(null);
@@ -45,11 +49,29 @@ export function GroupsView() {
 	const groups = all.filter((g) => !g.archived && g.kind !== "direct");
 	const archived = all.filter((g) => g.archived && g.kind !== "direct");
 	const bots = list?.bots ?? [];
-	const openMember = async (botId: string) => {
-		const r = await groupsApi.direct(botId);
+	const openMember = async (botId: string, fresh = false) => {
+		const r = await groupsApi.direct(botId, fresh);
 		if (!r) return toast(t("failedAction"), "error");
 		open(r.group.id);
 	};
+	// The command palette (and a trial started in the market) asks for a bot's chat from outside this page.
+	useEffect(() => {
+		const go = (botId: string, fresh: boolean) => void openMember(botId, fresh);
+		const pending = sessionStorage.getItem(OPEN_BOT_KEY);
+		if (pending && list) {
+			sessionStorage.removeItem(OPEN_BOT_KEY);
+			const [id, flag] = pending.split(":");
+			if (id) go(id, flag === "new");
+		}
+		const onEvent = (e: Event) => {
+			const d = (e as CustomEvent<{ botId?: string; groupId?: string; fresh?: boolean }>).detail;
+			if (d?.groupId) open(d.groupId);
+			else if (d?.botId) go(d.botId, d.fresh === true);
+		};
+		window.addEventListener(OPEN_BOT_EVENT, onEvent);
+		return () => window.removeEventListener(OPEN_BOT_EVENT, onEvent);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [Boolean(list)]);
 	// A remembered group that was deleted elsewhere falls back to the newest one (on wide screens).
 	const current = all.find((g) => g.id === openId) ?? (isMobile ? undefined : groups[0]);
 
@@ -87,7 +109,19 @@ export function GroupsView() {
 				</span>
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-2">
-				{list && groups.length === 0 && archived.length === 0 && (
+					{list && (
+						<BotRail
+							bots={bots}
+							groups={all}
+							activeId={current?.kind === "direct" ? current.members[0] : undefined}
+							onOpen={(id) => void openMember(id)}
+							onNewChat={(id) => void openMember(id, true)}
+							onEdit={(b) => setEditingBot(b)}
+							onAdd={() => setEditingBot("new")}
+						/>
+					)}
+					{list && groups.length > 0 && <div className="px-2.5 pt-1 pb-1 font-mono text-[11px] tracking-wider text-ink-500 uppercase">{t("title")}</div>}
+					{list && groups.length === 0 && archived.length === 0 && (
 					<div className="px-2 py-4 text-center">
 						<p className="text-sm text-ink-300">{t("noGroups")}</p>
 						<p className="mt-1 text-xs text-ink-500">{t("noGroupsHint")}</p>
@@ -111,7 +145,7 @@ export function GroupsView() {
 				)}
 			</div>
 			<div className="shrink-0 border-t hairline p-2">
-				<MemberLibrary bots={bots} busy={(id) => all.some((g) => g.running && g.members.includes(id) && (g.kind === "direct" || g.id === current?.id))} activeId={current?.kind === "direct" ? current.members[0] : undefined} onChat={(id) => void openMember(id)} onEdit={() => setBotsOpen(true)} onMarket={() => setMarketOpen(true)} />
+				<MemberLibrary bots={bots.filter((b) => !b.trial)} busy={(id) => all.some((g) => g.running && g.members.includes(id) && (g.kind === "direct" || g.id === current?.id))} activeId={current?.kind === "direct" ? current.members[0] : undefined} onChat={(id) => void openMember(id)} onEdit={() => setBotsOpen(true)} onMarket={() => setMarketOpen(true)} />
 			</div>
 		</aside>
 	);
@@ -150,7 +184,8 @@ export function GroupsView() {
 					}}
 				/>
 			)}
-			{botsOpen && (
+			{editingBot && <BotEditor bot={editingBot === "new" ? undefined : editingBot} onClose={() => setEditingBot(null)} />}
+				{botsOpen && (
 				<BotsDialog
 					bots={bots}
 					onClose={() => setBotsOpen(false)}
@@ -167,7 +202,8 @@ export function GroupsView() {
 function GroupRow({ g, bots, active, onOpen, onRemoved }: { g: GroupSummary; bots: Bot[]; active: boolean; onOpen: () => void; onRemoved: () => void }) {
 	const t = useT(M);
 	const c = useT(C);
-	const lang = usePrefs((s) => s.lang);
+	const s = useT(S);
+	const lang = usePrefs((st) => st.lang);
 	const who = g.last ? (g.last.from.kind === "user" ? t("you") : g.last.from.kind === "system" ? t("system") : (botById(bots, g.last.from.botId)?.name ?? t("removedBot"))) : "";
 	const menu = (x: number, y: number) =>
 		showContextMenu(x, y, [
@@ -189,16 +225,16 @@ function GroupRow({ g, bots, active, onOpen, onRemoved }: { g: GroupSummary; bot
 				onClick={onOpen}
 				className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors max-md:min-h-14", active ? "bg-[rgb(var(--hair)/0.08)]" : "hover:bg-[rgb(var(--hair)/0.05)]")}
 			>
-				<span className="grid size-8 shrink-0 place-items-center self-start rounded-[10px] text-sm font-semibold text-white" style={{ background: `hsl(${hueOf({ name: g.name })} 52% 52%)` }} aria-hidden>
-					{[...g.name][0] ?? "#"}
-				</span>
+				<span className="self-start">
+						<GroupFace bots={g.members.map((id) => botById(bots, id)).filter((b): b is Bot => Boolean(b))} size={36} />
+					</span>
 				<span className="min-w-0 flex-1">
 					<span className="flex items-center gap-1.5">
 						<span className="truncate text-sm text-ink-100">{g.name}</span>
 						{g.running && <span className="size-1.5 shrink-0 animate-breathe rounded-full bg-ember-400" />}
 						{g.last && <span className="ml-auto shrink-0 text-xs text-ink-500 group-hover/row:invisible max-md:hidden">{relativeTime(new Date(g.last.at).toISOString(), lang)}</span>}
 					</span>
-					<span className="block truncate text-xs text-ink-500">{g.last ? `${who}: ${g.last.text}` : g.topic || t("membersN", { n: g.members.length })}</span>
+					<span className={clsx("block truncate text-xs", g.running ? "text-ember-300" : "text-ink-500")}>{g.running ? `${s("working")}…` : g.last ? `${who}: ${g.last.text}` : g.topic || t("membersN", { n: g.members.length })}</span>
 						{active && g.members.length > 0 && (
 							<span className="mt-1.5 flex gap-[3px]">
 								{g.members.slice(0, 6).map((id) => (

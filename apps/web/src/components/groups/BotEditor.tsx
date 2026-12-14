@@ -7,8 +7,10 @@ import { pluginCall, toast, useStore } from "../../lib/store.ts";
 import { DefaultModelLink, useDefaultModel } from "../DefaultModelNote.tsx";
 import { Button, Dialog, Field, Input, Select, Textarea } from "../ui.tsx";
 import { type Bot, type BotRuntime, groupsApi } from "./api.ts";
+import { BOT_SHAPES, type BotShape, joinParts, type PersonaParts } from "./shapes.ts";
 import { fileToAvatar } from "./avatar-image.ts";
-import { BotTile, HUES } from "./BotTile.tsx";
+import { BotTile, HUES, ShapeFace, shapeOf } from "./BotTile.tsx";
+import { S } from "./copy-solo.ts";
 import { C } from "./copy.ts";
 import { K } from "./market/market-copy.ts";
 import { MarketStatus } from "./market/MarketStatus.tsx";
@@ -22,6 +24,15 @@ interface BotEditorProps {
 	onSaved?: (bot: Bot) => void;
 }
 
+type PartKey = keyof PersonaParts;
+const PART_KEYS: ["rules" | "duty" | "task", "partsRules" | "partsDuty" | "partsTask", "partsRulesHint" | "partsDutyHint" | "partsTaskHint", number][] = [
+	["rules", "partsRules", "partsRulesHint", 2],
+	["duty", "partsDuty", "partsDutyHint", 4],
+	["task", "partsTask", "partsTaskHint", 2],
+];
+/** A bot made before the split keeps its whole persona as the standing job. */
+const partsOf = (d: Partial<Bot>): PersonaParts => d.parts ?? (d.persona ? { duty: d.persona } : {});
+
 /** Create or edit one bot: face, name, intro, persona and model. */
 export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	const t = useT(M);
@@ -31,7 +42,8 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	const [draft, setDraft] = useState<Partial<Bot>>(bot ?? { name: "", intro: "", persona: "" });
 	const [busy, setBusy] = useState(false);
 	const [modes, setModes] = useState<ModeSummary[]>([]);
-	const k = useT(K);
+		const k = useT(K);
+	const so = useT(S);
 	/** The member as last written to disk; its market link tells whether it was shared. */
 	const [saved, setSaved] = useState<Bot | undefined>(bot);
 	const [sharing, setSharing] = useState<Bot | null>(null);
@@ -39,7 +51,13 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	useEffect(() => {
 		void pluginCall<{ modes: ModeSummary[] }>("modes", "list").then((r) => r && setModes(r.modes));
 	}, []);
-	const patch = (p: Partial<Bot>) => setDraft((d) => ({ ...d, ...p }));
+		const patch = (p: Partial<Bot>) => setDraft((d) => ({ ...d, ...p }));
+	/** An edit to one of the three persona parts; `persona` is kept as them joined, so saving and sharing checks keep working. */
+	const patchPart = (key: PartKey, value: string) =>
+		setDraft((d) => {
+			const parts = { ...partsOf(d), [key]: value };
+			return { ...d, parts, persona: joinParts(parts) };
+		});
 	// Levels the chosen model offers (all of them when the model is the default or does not say).
 	const chosen = draft.model ? models.find((m) => m.provider === draft.model?.provider && m.id === draft.model?.id) : undefined;
 	const levels = chosen?.thinkingLevels?.length ? chosen.thinkingLevels : THINKING_LEVELS;
@@ -95,7 +113,7 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 			{saved?.market?.mine && <MarketStatus marketId={saved.market.id} refreshKey={statusKey} />}
 			<Field label={t("avatar")} hint={c("avatarHint")}>
 				<div className="flex items-center gap-4">
-					<BotTile bot={{ name: draft.name || "?", image: draft.image, hue: draft.hue, runtime: draft.runtime }} size="xl" />
+					<BotTile bot={{ name: draft.name || "?", image: draft.image, hue: draft.hue, runtime: draft.runtime, shape: draft.shape }} size="xl" />
 					<div className="min-w-0 space-y-2">
 						<input ref={pickFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
 						<div className="flex gap-2">
@@ -109,8 +127,20 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 							)}
 						</div>
 						{!draft.image && (
-							<div className="flex flex-wrap items-center gap-1.5">
-								<span className="mr-1 text-xs text-ink-500">{c("avatarColor")}</span>
+								<div className="flex flex-wrap items-center gap-1.5">
+									<span className="mr-1 text-xs text-ink-500">{so("shapeLabel")}</span>
+									{BOT_SHAPES.map((sh: BotShape) => (
+										<button key={sh} type="button" onClick={() => patch({ shape: sh })} aria-label={sh} className={"grid size-8 place-items-center rounded-lg border " + (shapeOf({ name: draft.name || "?", shape: draft.shape }) === sh ? "border-ember-400 bg-ember-500/10" : "border-ink-700")} style={{ color: `hsl(${draft.hue ?? 268} 62% 60%)` }}>
+											<span className="block size-5">
+												<ShapeFace shape={sh} />
+											</span>
+										</button>
+									))}
+								</div>
+							)}
+							{!draft.image && (
+								<div className="flex flex-wrap items-center gap-1.5">
+									<span className="mr-1 text-xs text-ink-500">{c("avatarColor")}</span>
 								{HUES.map((h) => (
 									<button key={h} type="button" onClick={() => patch({ hue: h })} aria-label={String(h)} className={"size-5 rounded-full border-2 " + (draft.hue === h ? "border-ink-100" : "border-transparent")} style={{ background: `hsl(${h} 55% 50%)` }} />
 								))}
@@ -126,8 +156,18 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 				<Input value={draft.intro ?? ""} maxLength={120} onChange={(e) => patch({ intro: e.target.value })} />
 			</Field>
 			<Field label={t("persona")} hint={t("personaHint")}>
-				<Textarea rows={6} value={draft.persona ?? ""} onChange={(e) => patch({ persona: e.target.value })} />
-			</Field>
+					<div className="space-y-2">
+						{PART_KEYS.map(([key, label, hint, rows]) => (
+							<div key={key} className="rounded-lg border border-ink-700 bg-ink-900">
+								<div className="flex items-baseline gap-2 border-b hairline px-3 py-1.5 text-xs font-semibold text-ink-300">
+									{so(label)}
+									<span className="ml-auto font-normal text-ink-500">{so(hint)}</span>
+								</div>
+								<Textarea rows={rows} className="border-0 bg-transparent" value={partsOf(draft)[key] ?? ""} onChange={(e) => patchPart(key, e.target.value)} />
+							</div>
+						))}
+					</div>
+				</Field>
 			{(modes.length > 0 || draft.modeId) && (
 				<Field label={t("agentMode")} hint={t("agentModeHint")}>
 					<Select value={draft.modeId ?? ""} onChange={(e) => patch({ modeId: e.target.value || undefined })}>

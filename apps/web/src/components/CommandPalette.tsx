@@ -1,7 +1,9 @@
 import clsx from "clsx";
-import { AlarmClock, BookOpen, Brain, CornerDownLeft, GitBranch, MessageSquare, PenLine, Plus, Search, Settings, Workflow } from "lucide-react";
+import { AlarmClock, Bot as BotIcon, BookOpen, Brain, CornerDownLeft, GitBranch, MessageSquare, PenLine, Plus, Search, Settings, Workflow } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { groupsApi, type Bot } from "./groups/api.ts";
+import { OPEN_BOT_EVENT, OPEN_BOT_KEY } from "./groups/SoloChat.tsx";
 import { openSession, openSettings, pluginActive, type SettingsTab, setView, startNewChat, startPersonalChat, useSpace, useStore } from "../lib/store.ts";
 
 const M = defineMessages({
@@ -9,6 +11,9 @@ const M = defineMessages({
 		placeholder: "搜索会话，或输入命令…",
 		empty: "没有匹配的结果",
 		actions: "命令",
+		bots: "Bot",
+		talkTo: "和 {name} 聊聊",
+		trialTag: "试聊",
 		sessions: "会话",
 		settings: "设置",
 		newChat: "新对话",
@@ -51,6 +56,9 @@ const M = defineMessages({
 		placeholder: "Search chats, or type a command…",
 		empty: "No matches",
 		actions: "Commands",
+		bots: "Bots",
+		talkTo: "Chat with {name}",
+		trialTag: "Trial",
 		sessions: "Chats",
 		settings: "Settings",
 		newChat: "New chat",
@@ -95,7 +103,7 @@ const TABS: SettingsTab[] = ["general", "appearance", "chat", "defaultModels", "
 
 interface Item {
 	id: string;
-	group: "actions" | "sessions" | "settings";
+	group: "actions" | "bots" | "sessions" | "settings";
 	label: string;
 	hint?: string;
 	icon: typeof Search;
@@ -116,6 +124,8 @@ export function CommandPalette() {
 	const space = useSpace();
 	const sessions = useStore((s) => s.sessions);
 	const plugins = useStore((s) => s.plugins);
+	const view = useStore((s) => s.view);
+	const [bots, setBots] = useState<Bot[]>([]);
 	const input = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
@@ -137,6 +147,12 @@ export function CommandPalette() {
 			window.removeEventListener("bambao:palette", onOpen);
 		};
 	}, [space]);
+
+	// The members are read when the palette opens, so a bot made a moment ago is already in the list.
+	useEffect(() => {
+		if (!open || !pluginActive(plugins, "groups")) return;
+		void groupsApi.list().then((r) => r && setBots(r.bots));
+	}, [open, plugins]);
 
 	useEffect(() => {
 		if (open) {
@@ -160,17 +176,25 @@ export function CommandPalette() {
 		if (pluginActive(plugins, "studio")) list.push({ id: "studio", group: "actions", label: t("studio"), icon: PenLine, run: close(() => setView("studio")) });
 		if (pluginActive(plugins, "flows")) list.push({ id: "flows", group: "actions", label: t("flows"), icon: Workflow, run: close(() => setView("flows")) });
 		if (space === "work" && pluginActive(plugins, "git")) list.push({ id: "git", group: "actions", label: t("git"), icon: GitBranch, run: close(() => setView("git")) });
+		for (const b of bots) {
+			const go = () => {
+				if (view === "groups") window.dispatchEvent(new CustomEvent(OPEN_BOT_EVENT, { detail: { botId: b.id } }));
+				else sessionStorage.setItem(OPEN_BOT_KEY, b.id);
+				setView("groups");
+			};
+			list.push({ id: `b-${b.id}`, group: "bots", label: t("talkTo", { name: b.name }), hint: b.trial ? t("trialTag") : undefined, icon: BotIcon, run: close(go) });
+		}
 		for (const tab of TABS) list.push({ id: `set-${tab}`, group: "settings", label: t(tab), hint: t("settings"), icon: Settings, run: close(() => openSettings(tab)) });
 		for (const s of sessions) {
 			const label = s.name || s.firstMessage || s.id;
 			list.push({ id: `s-${s.id}`, group: "sessions", label, icon: MessageSquare, run: close(() => void openSession(s.id)) });
 		}
 		return list;
-	}, [t, space, plugins, sessions]);
+	}, [t, space, plugins, sessions, bots, view]);
 
 	const shown = useMemo(() => {
 		const needle = q.trim().toLowerCase();
-		const hit = needle ? items.filter((i) => i.label.toLowerCase().includes(needle)) : items.filter((i) => i.group === "actions").concat(items.filter((i) => i.group === "sessions").slice(0, 8));
+		const hit = needle ? items.filter((i) => i.label.toLowerCase().includes(needle)) : items.filter((i) => i.group === "actions").concat(items.filter((i) => i.group === "bots").slice(0, 6)).concat(items.filter((i) => i.group === "sessions").slice(0, 8));
 		return hit.slice(0, 40);
 	}, [items, q]);
 

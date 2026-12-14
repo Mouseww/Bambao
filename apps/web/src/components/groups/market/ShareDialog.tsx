@@ -6,6 +6,7 @@ import { useT } from "../../../lib/i18n.ts";
 import { toast } from "../../../lib/store.ts";
 import { Button, Dialog, Field, Input } from "../../ui.tsx";
 import { type Bot, groupsApi } from "../api.ts";
+import { sharedPersona } from "../shapes.ts";
 import { BotTile, RUNTIME_LABEL } from "../BotTile.tsx";
 import { CATEGORIES, failText, findSecrets, type MarketCategory, sharePayload, shareNew, shareUpdate } from "./market-api.ts";
 import { K, type MarketKey } from "./market-copy.ts";
@@ -22,7 +23,9 @@ interface ShareDialogProps {
 }
 
 /** What will be public, what will not, and a category: the last look before a member goes to the market. */
-export function ShareDialog({ bot, onClose, onShared }: ShareDialogProps) {
+export function ShareDialog({ bot: full, onClose, onShared }: ShareDialogProps) {
+	// The current assignment stays private: only rules and the standing job are shared.
+	const bot = useMemo(() => ({ ...full, persona: sharedPersona(full) }), [full]);
 	const t = useT(K);
 	const nick = useCenter((s) => s.status?.user?.nickname);
 	const [category, setCategory] = useState<MarketCategory>("other");

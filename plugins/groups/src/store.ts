@@ -6,7 +6,9 @@ import { createJsonStore } from "@bambao/plugin-sdk";
 import { THINKING_LEVELS, type ModelRef, type ThinkingLevel } from "@bambao/protocol";
 import { PRESETS, presetBot, TEMPLATES } from "./presets.ts";
 import {
+	BOT_SHAPES,
 	type Bot,
+	type BotShape,
 	DEFAULT_MAX_HOPS,
 	type Group,
 	type GroupAccess,
@@ -15,6 +17,7 @@ import {
 	MAX_HOPS_LIMIT,
 	MAX_MESSAGES,
 	MAX_TEXT,
+	type PersonaParts,
 } from "./types.ts";
 
 /** Legacy single-file format (messages/<id>.json), migrated to JSONL on first use. */
@@ -101,6 +104,9 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 	if (b.image !== undefined && b.image !== "" && sent === undefined) throw new InputError("bad image");
 	const image = sent || undefined;
 	const link = marketLink(b.market, existing?.market);
+	const parts = cleanParts(b.parts, existing?.parts);
+	const shape = b.shape === undefined ? existing?.shape : BOT_SHAPES.includes(b.shape as BotShape) ? (b.shape as BotShape) : undefined;
+	const trial = b.trial === undefined ? existing?.trial : b.trial === true;
 	const rawHue = b.hue === undefined ? existing?.hue : b.hue === null ? undefined : Number(b.hue);
 	const hue = rawHue !== undefined && Number.isFinite(rawHue) ? ((Math.round(rawHue) % 360) + 360) % 360 : undefined;
 	return {
@@ -109,7 +115,10 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 		...(image ? { image } : {}),
 		...(hue !== undefined ? { hue } : {}),
 		intro: text(b.intro, 120),
-		persona: text(b.persona, MAX_TEXT),
+		persona: parts ? joinParts(parts).slice(0, MAX_TEXT) : text(b.persona, MAX_TEXT),
+		...(parts ? { parts } : {}),
+		...(shape ? { shape } : {}),
+		...(trial ? { trial: true } : {}),
 		...(text(b.modeId, 100) ? { modeId: text(b.modeId, 100) } : {}),
 		...(m ? { model: m } : {}),
 		...(THINKING_LEVELS.includes(b.thinking as ThinkingLevel) ? { thinking: b.thinking as ThinkingLevel } : {}),
@@ -118,6 +127,30 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 		...(link ? { market: link } : {}),
 		createdAt: existing?.createdAt ?? now,
 	};
+}
+
+/** Persona parts: absent keeps the old ones, null removes them, otherwise each part is trimmed and empty ones dropped. */
+function cleanParts(raw: unknown, existing: PersonaParts | undefined): PersonaParts | undefined {
+	if (raw === undefined) return existing;
+	if (!raw || typeof raw !== "object") return undefined;
+	const o = raw as Record<string, unknown>;
+	const out: PersonaParts = {};
+	for (const k of ["rules", "duty", "task"] as const) {
+		const v = text(o[k], MAX_TEXT);
+		if (v) out[k] = v;
+	}
+	return Object.keys(out).length ? out : undefined;
+}
+
+/** A private chat's title: the first words of its first message. */
+export function titleOf(message: string): string {
+	const line = message.replace(/\s+/g, " ").trim();
+	return line.length > 20 ? `${line.slice(0, 20)}...` : line;
+}
+
+/** What a persona in three parts reads as to the model: the parts in order, blank line between. */
+export function joinParts(p: PersonaParts): string {
+	return [p.rules, p.duty, p.task].filter(Boolean).join("\n\n");
 }
 
 /** The market link: an absent field keeps the old one, null removes it, anything malformed is dropped. */
@@ -146,7 +179,10 @@ export interface GroupsStore {
 	group(id: string): Promise<Group | undefined>;
 	createGroup(input: { name?: unknown; topic?: unknown; members?: unknown; mode?: unknown; template?: unknown; kind?: unknown }): Promise<Group>;
 	/** The private chat with one member: the existing one, or a new two-person group. */
-	directGroup(botId: string): Promise<Group>;
+	/** The newest private chat with a member (made on first use); `fresh` always starts another. */
+	directGroup(botId: string, fresh?: boolean): Promise<Group>;
+	/** Removes trial bots left over from a run that ended without finishing the trial. */
+	purgeTrials(): Promise<void>;
 	updateGroup(id: string, fn: (g: Group) => Group): Promise<Group | undefined>;
 	removeGroup(id: string): Promise<boolean>;
 	/** The recent messages (at most MAX_MESSAGES). */
@@ -246,12 +282,13 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 			await groupStore.update((c) => ({ list: c.list.filter((g) => !direct.includes(g.id)).map((g) => (g.members.includes(id) ? { ...g, members: g.members.filter((m) => m !== id), updatedAt: now() } : g)) }));
 			for (const gid of direct) for (const file of Object.values(files(gid))) await rm(file, { force: true });
 		},
-		async directGroup(botId) {
+		async directGroup(botId, fresh = false) {
 			const all = await bots();
 			const bot = all.find((b) => b.id === botId);
 			if (!bot) throw new InputError("no such bot");
-			const existing = (await groupStore.read()).list.find((g) => g.kind === "direct" && g.members.length === 1 && g.members[0] === botId);
-			if (existing) return existing;
+			const mine = (await groupStore.read()).list.filter((g) => g.kind === "direct" && g.members.length === 1 && g.members[0] === botId);
+			const existing = mine.find((g) => !g.archived) ?? mine[0];
+			if (existing && !fresh) return existing;
 			const g: Group = {
 				id: newId(),
 				kind: "direct",
@@ -260,6 +297,8 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 				members: [botId],
 				mode: "host",
 				access: "readonly",
+				// A bot on trial never reaches the web or MCP tools.
+				...(bot.trial ? { network: false, mcp: false } : {}),
 				maxHops: DEFAULT_MAX_HOPS,
 				sessions: {},
 				cursor: {},
@@ -267,8 +306,11 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 				updatedAt: now(),
 			};
 			mkdirSync(roomDir(g.id), { recursive: true });
-			await groupStore.update((c) => (c.list.some((x) => x.kind === "direct" && x.members[0] === botId) ? c : { list: [g, ...c.list] }));
-			return (await groupStore.read()).list.find((x) => x.kind === "direct" && x.members[0] === botId) as Group;
+			await groupStore.update((c) => (!fresh && c.list.some((x) => x.kind === "direct" && x.members[0] === botId) ? c : { list: [g, ...c.list] }));
+			return (await groupStore.read()).list.find((x) => x.id === g.id) ?? ((await groupStore.read()).list.find((x) => x.kind === "direct" && x.members[0] === botId) as Group);
+		},
+		async purgeTrials() {
+			for (const b of await bots()) if (b.trial) await this.removeBot(b.id);
 		},
 		async groups() {
 			return (await groupStore.read()).list;
@@ -348,7 +390,11 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 				return m;
 			});
 			// The message is already saved; failing to bump the group's timestamp must not lose the reply.
-			await groupStore.update((c) => ({ list: c.list.map((g) => (g.id === id ? { ...g, updatedAt: now() } : g)) })).catch(() => undefined);
+			await groupStore
+				.update((c) => ({
+					list: c.list.map((g) => (g.id === id ? { ...g, updatedAt: now(), ...(g.kind === "direct" && !g.title && added.from.kind === "user" ? { title: titleOf(added.text) } : {}) } : g)),
+				}))
+				.catch(() => undefined);
 			return added;
 		},
 		async removeMessage(id, seq) {

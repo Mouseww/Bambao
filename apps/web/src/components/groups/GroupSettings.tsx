@@ -155,7 +155,7 @@ function MembersSection({ group, bots, onChange, onEdit }: { group: Group; bots:
 	);
 }
 
-function AccessSection({ group, onSave }: { group: Group; onSave: (patch: Patch) => void }) {
+export function AccessSection({ group, onSave }: { group: Group; onSave: (patch: Patch) => void }) {
 	const t = useT(M);
 	const p = useT(P);
 	const workspaces = useStore((s) => s.workspaces);

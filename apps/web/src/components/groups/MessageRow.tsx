@@ -13,6 +13,7 @@ import { BlockedCard } from "./BlockedCard.tsx";
 import { BotFaces, BotTile } from "./BotTile.tsx";
 import { ProposalCard, TaskCard } from "./Cards.tsx";
 import { C } from "./copy.ts";
+import { S } from "./copy-solo.ts";
 import { M } from "./messages.ts";
 import { toolKey, W } from "./words.ts";
 
@@ -83,6 +84,7 @@ export interface MessageRowProps {
 /** One message: the user's bubble, a member's words under its face, or a quiet line from the system. */
 export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thread, openRoot, fresh, onForward, onReply, onResend, onRecall, onOpenThread, access }: MessageRowProps) {
 	const t = useT(M);
+	const so = useT(S);
 	const c = useT(C);
 	const [full, setFull] = useState(false);
 	const [copied, setCopied] = useState(false);
@@ -166,6 +168,8 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 	}
 
 	const speaker = m.from.kind === "bot" ? botById(bots, m.from.botId) : undefined;
+	// When a member asks another member to carry on, say so in one quiet line.
+	const handoffs = m.from.kind === "bot" ? (m.mentions ?? []).filter((id) => m.from.kind === "bot" && id !== m.from.botId).map((id) => botById(bots, id)).filter((b): b is Bot => Boolean(b)) : [];
 	const cont = continues(m, prev);
 	const folded = !full && Boolean(m.summary) && m.text.length > FOLD_AT;
 	return (
@@ -215,6 +219,20 @@ export function MessageRow({ groupId, dir, m, prev, bots, tasks, proposals, thre
 								</button>
 							))}
 						</div>
+					</div>
+				)}
+				{m.from.kind === "bot" && handoffs.length > 0 && (
+					<div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
+						{handoffs.map((b) => (
+							<span key={b.id} className="inline-flex items-center gap-1.5">
+								{speaker && <BotTile bot={speaker} size="xs" badge={false} />}
+								<ChevronRight className="size-3" />
+								<BotTile bot={b} size="xs" badge={false} />
+								<span>
+									{b.name} {"·"} {so("handoff", { to: b.name })}
+								</span>
+							</span>
+						))}
 					</div>
 				)}
 				{chip}
