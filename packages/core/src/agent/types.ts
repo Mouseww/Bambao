@@ -81,6 +81,17 @@ export interface SessionHooks {
 	settled?(): void;
 }
 
+/**
+ * Another machine's resources lent to a session that runs here: the agent keeps this machine's model login, but its files
+ * and commands come from that machine's MCP endpoint. `url` and `token` are absent once the grant is gone (the session
+ * was reopened later); the session then has no file or command tools at all, so it can never fall back to this disk.
+ */
+export interface PeerAccess {
+	name: string;
+	url?: string;
+	token?: string;
+}
+
 /** Everything a runtime needs to start or resume a session. Bambao-owned services are shared, never duplicated. */
 export interface SessionInit {
 	/** Working directory of a new session; a resumed session takes it from its transcript (see `ResumeInit`). */
@@ -96,6 +107,10 @@ export interface SessionInit {
 	hooks?: SessionHooks;
 	/** Messages shown before the session's own (a conversation continued from another runtime). */
 	history?: ChatMessage[];
+	/** Files and commands come from another machine (see `PeerAccess`); the runtime must not offer its own. */
+	peer?: PeerAccess;
+	/** The model the chat starts with, for runtimes that take it at creation (an agent on another machine). */
+	model?: ModelRef;
 	// Not yet modelled: the tool bus endpoint (§4) and the context composer (§5).
 }
 

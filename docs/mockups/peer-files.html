@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>用另一台设备的 Agent，操作本机的文件</title><style>
+:root{--ink-950:#1c1814;--ink-900:#242019;--ink-850:#2b261f;--ink-800:#342e27;--ink-700:#443c34;--ink-600:#574d43;--ink-500:#7a6d62;--ink-400:#a09387;--ink-300:#c0b4a7;--ink-200:#d7ccbf;--ink-100:#e9e0d5;--ember-500:#ff5a1f;--ember-400:#ff7a2f;--ember-300:#ffa055;--ember-200:#ffc061;--pop:#2a251e;--ok:#6fcf97;--bad:#f2766b}
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0f0d0b;color:var(--ink-100);font:13px/1.5 "IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif;padding:28px}
+svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+h1{font-size:18px;margin-bottom:4px}.sub{color:var(--ink-500);font-size:12px;margin-bottom:20px;max-width:900px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,380px));gap:22px;align-items:start}
+.cap{font-size:12px;color:var(--ink-400);margin-bottom:8px}.cap b{color:var(--ember-300);margin-right:6px}
+.win{height:430px;background:var(--ink-950);border:1px solid var(--ink-800);border-radius:12px;position:relative;overflow:hidden}
+.row{display:flex;align-items:center;gap:6px;padding:6px 10px;color:var(--ink-300);font-size:12.5px}.row .n{flex:1}.row svg{color:var(--ink-500)}
+.pop{position:absolute;width:290px;background:var(--pop);border:1px solid var(--ink-700);border-radius:12px;padding:6px 0;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.pop .h{padding:6px 12px;font-size:11.5px;color:var(--ink-500)}.pop .i{padding:6px 12px;display:flex;gap:8px;align-items:center;color:var(--ink-200)}.pop .i:hover,.pop .i.on{background:var(--ink-800)}.pop .i small{margin-left:auto;color:var(--ink-500);font:11px ui-monospace,Consolas,monospace}
+.pop hr{border:0;border-top:1px solid var(--ink-800);margin:5px 0}
+.rad{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ink-500)}.rad.on{border-color:var(--ember-400);background:radial-gradient(var(--ember-400) 45%,transparent 50%)}
+.dlg{position:absolute;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center}.card{width:330px;background:var(--pop);border:1px solid var(--ink-700);border-radius:14px;padding:16px;display:grid;gap:10px}
+.card h3{font-size:14px}.card p{font-size:12px;color:var(--ink-400)}.card ul{padding-left:16px;font-size:12px;color:var(--ink-300);display:grid;gap:3px}
+.path{font:11.5px ui-monospace,Consolas,monospace;background:var(--ink-900);border:1px solid var(--ink-800);border-radius:8px;padding:6px 9px;color:var(--ink-200)}
+.btns{display:flex;gap:8px;justify-content:flex-end}.b{height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--ink-700);display:inline-flex;align-items:center;color:var(--ink-300);font-size:12px}.b.p{background:var(--ember-500);border-color:var(--ember-500);color:#fff}
+.warn{color:var(--ember-200)!important}
+.head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--ink-800);font-size:12.5px}.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:7px;background:rgba(255,122,47,.12);color:var(--ember-300);font-size:11.5px}.chip .d{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.msg{padding:14px 16px;color:var(--ink-300);font-size:12.5px;display:grid;gap:10px}.tool{border:1px solid var(--ink-800);border-radius:9px;padding:7px 10px;font:11.5px ui-monospace,Consolas,monospace;color:var(--ink-400)}
+.notes{margin-top:22px;max-width:1140px;border:1px solid var(--ink-800);border-radius:12px;padding:14px 18px;color:var(--ink-300);font-size:12.5px;line-height:1.8}.notes b{color:var(--ink-100)}
+</style></head><body>
+<h1>用另一台设备的 Agent，操作这台设备的文件</h1>
+<p class="sub">现有的「共享给我的」不变。在对方共享的工作区那一行，选 Claude Code 或 Codex 后，多一个「文件来自」选项；选本机文件夹时先确认，再开始。会话里用一个标签说明文件在哪台设备，并可随时收回。</p>
+<div class="grid">
+
+<div><div class="cap"><b>1</b>工作区行的选择器（选了 Claude Code 后）</div><div class="win">
+<div class="row"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg><span class="n">老李的电脑</span></div>
+<div class="row" style="padding-left:24px"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="n">报表项目</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+<div class="pop" style="left:60px;top:70px">
+<div class="h">Claude Code · 模型</div>
+<div class="i on">默认模型</div><div class="i">claude-sonnet-4<small>登录</small></div><div class="i">claude-opus-4<small>登录</small></div><div class="i">gpt-5<small>网关</small></div>
+<hr><div class="h">文件来自</div>
+<div class="i"><span class="rad on"></span>老李的电脑上的这个工作区</div>
+<div class="i"><span class="rad"></span>这台设备的文件夹…</div>
+</div></div></div>
+
+<div><div class="cap"><b>2</b>选了本机文件夹后，开始前先确认</div><div class="win">
+<div class="dlg"><div class="card">
+<h3>把这个文件夹借给「老李的电脑」？</h3>
+<div class="path">D:\projects\周报</div>
+<p>老李电脑上的 Claude Code 会通过 Bambao 读写这个文件夹，并在里面运行命令。模型仍用老李电脑上的登录。</p>
+<ul><li>只限这个文件夹，只用于这一个会话</li><li>会话结束，或你点「收回」，立刻失效</li><li>同一局域网内直接连接，不经过公网</li><li class="warn">不在同一网络时，需要先开启公网隧道</li></ul>
+<div class="btns"><span class="b">取消</span><span class="b p">借出并开始</span></div>
+</div></div></div></div>
+
+<div><div class="cap"><b>3</b>会话里：标签说明文件在哪，可随时收回</div><div class="win">
+<div class="head"><span style="color:var(--ink-100)">周报整理</span><span class="chip"><span class="d"></span>文件：本机 · D:\projects\周报</span><span class="chip" style="margin-left:auto;background:var(--ink-800);color:var(--ink-300)">收回</span></div>
+<div class="msg"><div>把 3 月的数据汇总进周报.xlsx</div>
+<div class="tool">peer · read  周报\3月数据.csv</div>
+<div class="tool">peer · edit  周报\周报.xlsx</div>
+<div>已汇总，改动都在你这台设备的文件夹里。</div></div>
+</div></div>
+
+</div>
+<div class="notes"><b>说明</b><br>
+· 方案 1 只有 Claude Code、Codex 出现「文件来自」；PI 和网关模型本来就用 Bambao 自己的工具，不需要。<br>
+· 对方在同一局域网：用这台设备的局域网地址直连，不需要公网。对方在别的网络：需要公网隧道。两者都不满足时，提示开启「局域网访问」或隧道，不静默失败。<br>
+· 文案和位置都是草稿，确认后才改应用代码。已经做好的部分是后端和数据流：会话在对方设备上运行，文件和命令来自这台设备，其余界面不变。</div>
+</body></html>

@@ -74,16 +74,17 @@ export function webAccessGuard(cwd: string): BeforeCall {
 }
 
 /** Open the web session on the bus. Replaces a previous one, which revokes its token. */
-export async function openWebAccess(bus: ToolBus, cwd: string, onEvent?: Parameters<ToolBus["open"]>[0]["onEvent"]): Promise<BusSession> {
+export async function openWebAccess(bus: ToolBus, cwd: string, onEvent?: Parameters<ToolBus["open"]>[0]["onEvent"], sessionId: string = WEB_ACCESS_ID, guard?: BeforeCall): Promise<BusSession> {
 	const tools = await webAccessTools(cwd);
 	return bus.open({
-		sessionId: WEB_ACCESS_ID,
+		sessionId,
 		cwd: () => cwd,
 		// Nobody is at the keyboard for a web call, so a tool that asks the user a question gets no answer.
 		ui: {} as never,
 		hasUI: () => false,
 		tools: () => tools,
-		beforeCall: webAccessGuard(cwd),
+		// A lent folder is decided by its chat's own permission gate; still, a write never leaves the folder.
+		beforeCall: guard ? async (call) => { const fence = await webAccessGuard(cwd)(call); return fence.allow ? guard(call) : fence; } : webAccessGuard(cwd),
 		onEvent,
 	});
 }

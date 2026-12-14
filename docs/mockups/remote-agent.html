@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>在 A 的会话里使用 B 的 Agent 和模型</title><style>
+:root{--ink-950:#1c1814;--ink-900:#242019;--ink-850:#2b261f;--ink-800:#342e27;--ink-700:#443c34;--ink-600:#574d43;--ink-500:#7a6d62;--ink-400:#a09387;--ink-300:#c0b4a7;--ink-200:#d7ccbf;--ink-100:#e9e0d5;--ember-500:#ff5a1f;--ember-400:#ff7a2f;--ember-300:#ffa055;--ember-200:#ffc061;--pop:#2a251e;--ok:#6fcf97;--bad:#f2766b}
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0f0d0b;color:var(--ink-100);font:13px/1.5 "IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif;padding:28px}
+svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+h1{font-size:18px;margin-bottom:4px}.sub{color:var(--ink-500);font-size:12px;margin-bottom:20px;max-width:920px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,560px));gap:22px;align-items:start}
+.cap{font-size:12px;color:var(--ink-400);margin-bottom:8px}.cap b{color:var(--ember-300);margin-right:6px}
+.win{height:470px;background:var(--ink-950);border:1px solid var(--ink-800);border-radius:12px;position:relative;overflow:hidden}
+.pop{position:absolute;background:var(--pop);border:1px solid var(--ink-700);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.5);overflow:hidden}
+.pt{padding:12px 14px 8px}.pt b{display:block;font-size:13.5px;font-weight:500}.pt span{font-size:12px;color:var(--ink-500)}
+.it{display:flex;align-items:center;gap:10px;margin:0 6px;padding:7px 8px;border-radius:9px}.it.on{background:rgba(255,90,31,.1)}.it:hover{background:var(--ink-800)}
+.mk{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font:600 11.5px ui-monospace,Consolas,monospace;background:var(--ink-800);color:var(--ink-100)}.mk.cc{background:rgba(245,158,11,.15);color:#fcd34d}.mk.cx{background:rgba(14,165,233,.15);color:#7dd3fc}.mk.pi{background:rgba(255,90,31,.15);color:var(--ember-300)}
+.nm{flex:1;min-width:0}.nm b{font-size:13.5px;font-weight:500;color:var(--ink-100)}.on .nm b{color:var(--ember-200)}.nm small{display:block;font-size:11.5px;color:var(--ink-500)}
+.v{font:11px ui-monospace,Consolas,monospace;color:var(--ink-500)}.ck{color:var(--ember-300)}
+.dev{display:flex;align-items:center;gap:7px;margin:8px 14px 2px;padding-top:8px;border-top:1px solid var(--ink-800);font-size:11.5px;color:var(--ink-400)}.dev .d{width:7px;height:7px;border-radius:50%;background:var(--ok)}.dev .d.off{background:var(--ink-600)}.dev .r{margin-left:auto;color:var(--ink-500)}
+.dim{opacity:.5}
+.foot{position:absolute;left:0;right:0;bottom:0;padding:10px 12px;border-top:1px solid var(--ink-800);display:flex;align-items:center;gap:6px;background:var(--ink-950)}
+.bt{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:8px;font-size:12px;color:var(--ink-300)}.bt.act{background:var(--ink-800);color:var(--ink-100)}
+.bdg{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ember-300);background:rgba(255,122,47,.12);border-radius:6px;padding:1px 7px}
+.inp{position:absolute;left:12px;right:12px;bottom:52px;height:60px;border:1px solid var(--ink-700);border-radius:12px;padding:10px 12px;color:var(--ink-500);font-size:13px}
+.mh{padding:8px 14px 4px;font-size:11.5px;color:var(--ink-500)}.mi{display:flex;align-items:center;margin:0 6px;padding:6px 8px;border-radius:8px;color:var(--ink-200);font-size:13px}.mi:hover,.mi.on{background:var(--ink-800)}.mi small{margin-left:auto;color:var(--ink-500);font-size:11px}
+.msg{padding:14px 16px;display:grid;gap:10px;color:var(--ink-300);font-size:12.5px}.me{justify-self:end;background:var(--ink-800);border-radius:12px;padding:7px 11px;color:var(--ink-100)}
+.card{border:1px solid var(--ink-700);border-radius:12px;background:var(--ink-900);padding:11px 13px;display:grid;gap:8px}.card .t{font-size:12.5px;color:var(--ink-100)}.card code{font:11.5px ui-monospace,Consolas,monospace;background:var(--ink-850);border-radius:6px;padding:5px 8px;color:var(--ink-200);display:block}
+.btns{display:flex;gap:8px}.b{height:26px;padding:0 11px;border-radius:8px;border:1px solid var(--ink-700);display:inline-flex;align-items:center;font-size:12px;color:var(--ink-300)}.b.p{background:var(--ember-500);border-color:var(--ember-500);color:#fff}
+.err{border:1px solid rgba(242,118,107,.4);background:rgba(242,118,107,.08);border-radius:10px;padding:9px 12px;color:#f5a39b;font-size:12.5px}
+.notes{margin-top:22px;max-width:1140px;border:1px solid var(--ink-800);border-radius:12px;padding:14px 18px;color:var(--ink-300);font-size:12.5px;line-height:1.8}.notes b{color:var(--ink-100)}
+</style></head><body>
+<h1>在 A 的会话里使用 B 的 Agent 和模型</h1>
+<p class="sub">不新增页面。A 的新建会话页和会话里，现有的 Agent 选择器和模型选择器多出「其他设备」的分组；选了就在 A 自己的会话里用，文件仍是 A 的项目。下面四个状态。</p>
+<div class="grid">
+
+<div><div class="cap"><b>1</b>Agent 选择器：本机在上，已添加的设备各占一组</div><div class="win">
+<div class="inp">有什么想让 Agent 做的？</div>
+<div class="foot"><span class="bt act"><span class="mk pi" style="width:16px;height:16px;font-size:9px">PI</span>PI</span><span class="bt">模型</span><span class="bt">编辑权限</span></div>
+<div class="pop" style="left:12px;top:40px;width:330px;max-height:380px">
+<div class="pt"><b>Agent</b><span>选择由哪个 Agent 干活，模型在旁边的选择器里选</span></div>
+<div class="it on"><span class="mk pi">PI</span><span class="nm"><b>PI</b><small>内置，使用「网关」里配置的模型</small></span><span class="ck">✓</span></div>
+<div class="it"><span class="mk cc">CC</span><span class="nm"><b>Claude Code</b></span><span class="v">2.1.4</span></div>
+<div class="it"><span class="mk cx">Cx</span><span class="nm"><b>Codex</b></span><span class="v">0.46</span></div>
+<div class="dev"><span class="d"></span>老李的电脑<span class="r">局域网 · 已连接</span></div>
+<div class="it"><span class="mk cc">CC</span><span class="nm"><b>Claude Code</b><small>文件仍在这台设备</small></span><span class="v">2.1.4</span></div>
+<div class="it"><span class="mk cx">Cx</span><span class="nm"><b>Codex</b></span><span class="v">0.46</span></div>
+<div class="dev"><span class="d off"></span>办公室服务器<span class="r">连不上</span></div>
+<div class="it dim"><span class="mk cc">CC</span><span class="nm"><b>Claude Code</b><small>设备离线</small></span></div>
+</div></div></div>
+
+<div><div class="cap"><b>2</b>选了「老李的电脑 · Claude Code」后，模型选择器列出 B 的模型</div><div class="win">
+<div class="inp">有什么想让 Agent 做的？</div>
+<div class="foot"><span class="bt act"><span class="mk cc" style="width:16px;height:16px;font-size:9px">CC</span>Claude Code <span class="bdg">老李的电脑</span></span><span class="bt act">claude-sonnet-4</span><span class="bt">编辑权限</span></div>
+<div class="pop" style="left:150px;top:56px;width:300px">
+<div class="pt"><b>模型</b><span>老李的电脑上 Claude Code 能用的全部</span></div>
+<div class="mh">登录</div>
+<div class="mi on">claude-sonnet-4<small>✓</small></div><div class="mi">claude-opus-4</div><div class="mi">claude-haiku-4</div>
+<div class="mh">网关</div>
+<div class="mi">gpt-5<small>老李的网关</small></div><div class="mi">deepseek-v3<small>老李的网关</small></div>
+<div style="height:8px"></div>
+</div></div></div>
+
+<div><div class="cap"><b>3</b>会话里：B 要改 A 的文件，审批在 A 弹出</div><div class="win">
+<div class="msg"><div class="me">把 utils.py 里的重复函数合并掉</div>
+<div>好的，我先看一下文件。</div>
+<div class="card"><div class="t">老李的电脑上的 Claude Code 想在你的项目里运行命令</div><code>pytest tests/ -q</code><div style="color:var(--ink-500);font-size:11.5px">D:\projects\报表 · 由你的权限模式「每次询问」决定</div><div class="btns"><span class="b p">允许</span><span class="b">总是允许</span><span class="b">拒绝</span></div></div></div>
+<div class="foot"><span class="bt act"><span class="mk cc" style="width:16px;height:16px;font-size:9px">CC</span>Claude Code <span class="bdg">老李的电脑</span></span><span class="bt">claude-sonnet-4</span><span class="bt">每次询问</span></div>
+</div></div>
+
+<div><div class="cap"><b>4</b>连不上时：明确说原因，不静默失败</div><div class="win">
+<div class="msg"><div class="me">跑一下测试</div>
+<div class="err">老李的电脑连不上，消息没有发出。检查对方是否在线，或在设置里重新连接。</div>
+<div class="err" style="margin-top:2px">老李的电脑访问不到这台设备：同一局域网请开启「局域网访问」，不在同一网络请开启公网隧道。</div></div>
+<div class="foot"><span class="bt act"><span class="mk cc" style="width:16px;height:16px;font-size:9px">CC</span>Claude Code <span class="bdg" style="color:#f5a39b;background:rgba(242,118,107,.12)">老李的电脑 · 离线</span></span><span class="bt">claude-sonnet-4</span></div>
+</div></div>
+
+</div>
+<div class="notes"><b>说明</b><br>
+· 选择器沿用现有的样式，只加了设备分组标题（小圆点：绿色已连接，灰色离线）。设备来自「共享给我的」里已添加的设备，没有新的添加流程。<br>
+· 选了其他设备的 Agent 后，输入区的 Agent 按钮旁出现一个设备标签，会话里一直可见，说明背后是哪台设备。<br>
+· 模型列表按「登录」和「网关」分组，数据来自 B 的 runtime.models；B 离线时该分组置灰，不能选。<br>
+· 审批卡片和现在的一样，只是标题写明是哪台设备上的哪个 Agent。<br>
+· 只有 Claude Code 和 Codex 出现在设备分组里（它们才需要借文件）。B 的 PI 本来用 Bambao 自己的工具，如需也能列出，请告诉我。<br>
+· 文案和位置都是草稿，你确认后才改应用代码。</div>
+</body></html>

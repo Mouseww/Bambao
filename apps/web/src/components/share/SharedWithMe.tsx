@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ChevronDown, ChevronRight, FolderOpen, Link2, LoaderCircle, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { SessionSummary, WorkspaceInfo } from "@bambao/protocol";
+import type { ModelInfo, RuntimeInfo, SessionSummary, WorkspaceInfo } from "@bambao/protocol";
 import { confirmDialog, promptDialog } from "../../lib/dialogs.ts";
 import { localizeError } from "../../lib/errors.ts";
 import { defineMessages, relativeTime, useT } from "../../lib/i18n.ts";
@@ -13,6 +13,7 @@ import { addShare, moveShare, reconnectShare, type RemoteShare, removeShare, ren
 import { openSession, toast } from "../../lib/store.ts";
 import { Button, Field, Input, Textarea } from "../ui.tsx";
 import { SharePanel } from "./SharePanel.tsx";
+import { SharedAgentPicker } from "./SharedAgentPicker.tsx";
 import { SnapshotImport } from "./SnapshotImport.tsx";
 import { ShareTexts } from "./texts.ts";
 
@@ -171,10 +172,10 @@ function SharedWorkspace({ remote, w, sessions, activeId }: { remote: RemoteShar
 	const t = useT(M);
 	const [busy, setBusy] = useState(false);
 	const canStart = remote.grant?.level !== "view" && remote.grant?.scope.kind === "workspace";
-	const start = async () => {
+	const start = async (runtime?: RuntimeInfo, model?: ModelInfo) => {
 		setBusy(true);
 		try {
-			const snap = await startSharedChat(remote.id, w.path);
+			const snap = await startSharedChat(remote.id, w.path, runtime ? { runtime, ...(model ? { model: { provider: model.provider, id: model.id } } : {}) } : undefined);
 			await openSession(snap.id);
 		} catch (err) {
 			toast(t("newChatFailed", { e: localizeError(err instanceof Error ? err.message : String(err)) }), "error");
@@ -187,6 +188,9 @@ function SharedWorkspace({ remote, w, sessions, activeId }: { remote: RemoteShar
 			<div className="group flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-ink-850" title={w.path}>
 				<FolderOpen className="size-3.5 shrink-0 text-ink-400" />
 				<span className="min-w-0 flex-1 truncate text-sm text-ink-300">{w.name}</span>
+				{canStart && (
+					<SharedAgentPicker remote={remote} busy={busy} onStart={(a, m) => void start(a, m)} />
+				)}
 				{canStart && (
 					<button type="button" disabled={busy} onClick={() => void start()} className="rounded p-0.5 text-ink-500 hover:bg-ink-700 hover:text-ember-300 disabled:opacity-40" title={t("newChat")} aria-label={t("newChat")}>
 						{busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}

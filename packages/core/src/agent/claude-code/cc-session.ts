@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { withLoopbackNoProxy } from "../loopback-env.ts";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { GatewayChoice } from "../types.ts";
+import type { GatewayChoice, PeerAccess } from "../types.ts";
+import { ccToolSwitches, PEER_MCP_SERVER, peerInstructions } from "../peer.ts";
 import { AppError, gatewayAs, type ChatMessage, type ImageContent, type MessageRef, type CommandInfo, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type ContextDetail, type McpServerState, type SessionStats, type ThinkingLevel, type ToolInfo } from "@bambao/protocol";
 import { findRef } from "../locate-ref.ts";
 import type { PluginTool, PluginToolContext } from "@bambao/plugin-sdk";
@@ -39,6 +40,8 @@ export const CC_CAPABILITIES: RuntimeCapabilities = {
 
 /** Tools Claude Code ships that Bambao does not want (docs §4.4); the rest of the default set is allow-listed explicitly. */
 const NATIVE_TOOLS = ["Bash", "Read", "Edit", "MultiEdit", "Write", "Grep", "Glob", "WebFetch", "WebSearch", "ExitPlanMode", "NotebookEdit"];
+/** What stays when the files and commands are another machine's: nothing that touches this disk. */
+const PEER_NATIVE_TOOLS = ["WebFetch", "WebSearch", "ExitPlanMode"];
 /**
  * Bambao tools that Claude Code covers natively and that are therefore not exported on the bus. Empty on
  * purpose: Claude Code 2.1.310 disables TodoWrite (it moved to task tools), so the todo panel is fed by
@@ -107,6 +110,8 @@ export class ClaudeCodeSession implements RuntimeSession {
 	private readonly extraEnv: Record<string, string>;
 	/** Where model traffic goes; changes when the user picks a model of another gateway. */
 	private gatewayChoice: GatewayChoice | undefined;
+	/** Files and commands of this chat live on another machine. */
+	private peer: PeerAccess | undefined;
 	/** Reasoning effort chosen for this chat; undefined leaves it to the model's default. */
 	private effort: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
 	/** Where the next process picks the transcript up: set by a rewind, used (and cleared) when that process starts. */
@@ -123,6 +128,7 @@ export class ClaudeCodeSession implements RuntimeSession {
 		this.executable = opts.executable;
 		this.extraEnv = opts.env ?? {};
 		this.gatewayChoice = opts.init.gateway;
+		this.peer = opts.init.peer;
 		this.gate = opts.init.permission;
 		this.hooks = opts.init.hooks;
 		this.model = opts.model;
@@ -207,6 +213,7 @@ export class ClaudeCodeSession implements RuntimeSession {
 		});
 
 		const env: Record<string, string | undefined> = { ...process.env, ...this.extraEnv, CLAUDE_AGENT_SDK_CLIENT_APP: "bambao", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+		const switches = ccToolSwitches(this.peer, NATIVE_TOOLS, PEER_NATIVE_TOOLS);
 		const options: Options = {
 			cwd: this.cwd,
 			model: this.model.id,
@@ -214,16 +221,18 @@ export class ClaudeCodeSession implements RuntimeSession {
 			// Newer models return their thinking only as a signature unless asked for a summary, which left the thinking block empty in the chat.
 			...(!/haiku/i.test(this.model.id) ? { thinking: { type: "adaptive", display: "summarized" } as const } : {}),
 			permissionMode: this.gate.mode === "plan" ? "plan" : "default",
-			tools: NATIVE_TOOLS,
-			disallowedTools: ["Task", "Agent"],
+			tools: switches.tools,
+			disallowedTools: switches.disallowed,
 			strictMcpConfig: true,
 			...(this.effort ? { effort: this.effort } : {}),
 			mcpServers: {
 				[BAMBAO_MCP_SERVER]: { type: "http", url: this.busSession.url, headers: { Authorization: `Bearer ${this.busSession.token}` }, alwaysLoad: true } as never,
+					// The other machine whose files and commands this chat works on.
+				...((this.peer?.url ? { [PEER_MCP_SERVER]: { type: "http", url: this.peer.url, headers: { Authorization: `Bearer ${this.peer.token}` }, alwaysLoad: true } } : {}) as Record<string, never>),
 				// The servers from Settings -> MCP, so they work without the PI agent too.
 				...Object.fromEntries((await userMcpServers(this.services.plugins)).map((s) => [s.name, (s.type === "http" ? { type: "http", url: s.url, headers: s.headers } : { type: "stdio", command: s.command, args: s.args, env: s.env }) as never])),
 			},
-			systemPrompt: { type: "preset", preset: "claude_code", append: await this.staticContext(), snapshot: false } as never,
+			systemPrompt: { type: "preset", preset: "claude_code", append: [await this.staticContext(), this.peer ? peerInstructions(this.peer) : ""].filter(Boolean).join("\n\n"), snapshot: false } as never,
 			// After a rewind the process resumes the transcript only up to the entry before the message that is sent again.
 			...(this.resume ? { resume: this.native, ...(this.resumeAt ? { resumeSessionAt: this.resumeAt } : {}) } : { sessionId: this.native }),
 			canUseTool: async (toolName, input, o) => this.canUseTool(toolName, input, o.signal),
@@ -361,6 +370,8 @@ export class ClaudeCodeSession implements RuntimeSession {
 	}
 
 	private async preToolUse(input: any): Promise<Record<string, unknown>> {
+		// The other machine's tools are decided by that machine's permission gate; asking here too would ask twice.
+		if (this.isPeerTool(String(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
 		const call = canonicalTool(String(input.tool_name), input.tool_input);
 		// Our own tools are gated at the bus (one decision, one prompt).
 		if (call.bambao) return {};
@@ -385,7 +396,12 @@ export class ClaudeCodeSession implements RuntimeSession {
 	}
 
 	/** Fallback for anything the hook let through to Claude Code's own permission check: ask the gate again. */
+	private isPeerTool(toolName: string): boolean {
+		return Boolean(this.peer?.url) && toolName.startsWith(`mcp__${PEER_MCP_SERVER}__`);
+	}
+
 	private async canUseTool(toolName: string, input: Record<string, unknown>, signal: AbortSignal) {
+		if (this.isPeerTool(toolName)) return { behavior: "allow" as const, updatedInput: input };
 		const call = canonicalTool(toolName, input);
 		const verdict = await this.gate.evaluate({ toolName: call.name, input: call.args, readOnly: call.readOnly, cwd: this.cwd, signal });
 		if (verdict) return { behavior: "deny" as const, message: verdict.reason };

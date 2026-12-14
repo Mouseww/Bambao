@@ -223,6 +223,15 @@ export interface RuntimeHealth {
 	reason?: string;
 }
 
+/** An MCP endpoint of the machine whose files a chat works on; the token is for this chat only. */
+export interface PeerGrant { name: string; url: string; token: string }
+
+/** Another machine the user added (from "shared with me"): the address and share token of its Bambao. */
+export interface DeviceCredential { id: string; name: string; url: string; token: string }
+
+/** A device as a client may see it (never with the token). */
+export interface DeviceInfo { id: string; name: string; state: "online" | "offline" }
+
 /** Where model traffic goes: the runtime's own login/config, or a Bambao gateway through the local relay. */
 export type GatewayChoice = { mode: "native" } | { mode: "bambao"; gatewayId: string; model: ModelRef };
 
@@ -375,6 +384,8 @@ export interface RuntimeInfo {
 	kind: RuntimeKind;
 	health: RuntimeHealth;
 	capabilities: RuntimeCapabilities;
+	/** Set when the agent runs on another machine (its login and models), while the chat stays here. */
+	device?: DeviceInfo;
 }
 
 /** Who is calling. Absent means the machine's own user. Only a point-to-point share guest carries an identity here. */
@@ -1891,12 +1902,14 @@ export interface RpcMethods {
 	"share.whoami": { params: Record<string, never>; result: ShareGrantView };
 
 	"session.list": { params: { /** Only these workspaces (and chats that are open); absent lists every chat. */ workspaceIds?: string[] }; result: SessionSummary[] };
-	"session.create": { params: { cwd?: string; name?: string; runtime?: RuntimeKind; agent?: string; /** Chosen model; its provider decides where traffic goes. */ model?: ModelRef; gateway?: GatewayChoice; /** Isolate the chat in its own worktree; absent follows the settings. */ worktree?: boolean }; result: SessionSnapshot };
+	"session.create": { params: { cwd?: string; name?: string; runtime?: RuntimeKind; agent?: string; /** Chosen model; its provider decides where traffic goes. */ model?: ModelRef; gateway?: GatewayChoice; /** Isolate the chat in its own worktree; absent follows the settings. */ worktree?: boolean; /** Another machine's files and commands lent to this chat through an MCP endpoint (Claude Code and Codex only). */ peer?: PeerGrant }; result: SessionSnapshot };
 	"runtime.list": { params: Record<string, never>; result: RuntimeInfo[] };
 	/** Continue a conversation in another runtime: a new session in the same folder that receives the transcript as context on its first turn. The original session is kept. */
 	"session.switchRuntime": { params: { sessionId: string; runtime: RuntimeKind; agent?: string; model?: ModelRef; gateway?: GatewayChoice }; result: SessionSnapshot };
 	/** Every model the agent can use: its own login's models plus the models of each compatible gateway (provider = gateway id). */
 	"runtime.models": { params: { runtime: RuntimeKind; agent?: string }; result: ModelInfo[] };
+	/** Replaces the list of other machines whose agents this one may use; only the machine itself may call it. */
+	"device.sync": { params: { devices: DeviceCredential[] }; result: null };
 	"agent.list": { params: Record<string, never>; result: AgentProfile[] };
 	"agent.save": { params: { agent: AgentProfile }; result: AgentProfile };
 	"agent.delete": { params: { id: string }; result: null };

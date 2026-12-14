@@ -71,6 +71,28 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
 	return Buffer.concat(chunks);
 }
 
+/** Pass one MCP request on to a session of the tool bus (which listens on loopback only) and stream its answer back. */
+export async function forwardToSession(req: IncomingMessage, res: ServerResponse, session: BusSession): Promise<void> {
+	const headers: Record<string, string> = { authorization: `Bearer ${session.token}` };
+	for (const name of FORWARDED_REQUEST_HEADERS) {
+		const value = req.headers[name];
+		if (typeof value === "string") headers[name] = value;
+	}
+	const hasBody = req.method !== "GET" && req.method !== "HEAD";
+	const abort = new AbortController();
+	res.on("close", () => abort.abort());
+	const upstream = await fetch(session.url, { method: req.method, headers, body: hasBody ? new Uint8Array(await readBody(req)) : undefined, signal: abort.signal });
+
+	const out: Record<string, string> = {};
+	for (const name of FORWARDED_RESPONSE_HEADERS) {
+		const value = upstream.headers.get(name);
+		if (value) out[name] = value;
+	}
+	res.writeHead(upstream.status, { "cache-control": "no-store", ...out });
+	if (!upstream.body) return void res.end();
+	Readable.fromWeb(upstream.body as never).pipe(res);
+}
+
 export class WebAccess {
 	private state: WebAccessState | undefined;
 	private session: BusSession | undefined;
@@ -166,25 +188,7 @@ export class WebAccess {
 		if (!state.enabled || !state.cwd) return this.reply(res, 404, "not found");
 		if (!tokensEqual(presentedToken(req), state.token)) return this.reply(res, 401, "unauthorized");
 
-		const session = await this.ensureSession(state.cwd);
-		const headers: Record<string, string> = { authorization: `Bearer ${session.token}` };
-		for (const name of FORWARDED_REQUEST_HEADERS) {
-			const value = req.headers[name];
-			if (typeof value === "string") headers[name] = value;
-		}
-		const hasBody = req.method !== "GET" && req.method !== "HEAD";
-		const abort = new AbortController();
-		res.on("close", () => abort.abort());
-		const upstream = await fetch(session.url, { method: req.method, headers, body: hasBody ? new Uint8Array(await readBody(req)) : undefined, signal: abort.signal });
-
-		const out: Record<string, string> = {};
-		for (const name of FORWARDED_RESPONSE_HEADERS) {
-			const value = upstream.headers.get(name);
-			if (value) out[name] = value;
-		}
-		res.writeHead(upstream.status, { "cache-control": "no-store", ...out });
-		if (!upstream.body) return void res.end();
-		Readable.fromWeb(upstream.body as never).pipe(res);
+		await forwardToSession(req, res, await this.ensureSession(state.cwd));
 	}
 
 	private reply(res: ServerResponse, status: number, message: string): void {

@@ -13,7 +13,8 @@ import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
-import type { GatewayChoice, PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
+import { PEER_MCP_SERVER, peerInstructions } from "../peer.ts";
+import type { GatewayChoice, PeerAccess, PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
 import { AppServer } from "./app-server.ts";
 import { CodexMapper, replayThread } from "./codex-mapper.ts";
 import { windowMemory } from "../context-windows.ts";
@@ -98,6 +99,8 @@ export class CodexSession implements RuntimeSession {
 	/** Set while the process is replaced on purpose, so its exit is not reported as a crash. */
 	private rerouting = false;
 	private gatewayChoice: GatewayChoice | undefined;
+	/** Files and commands of this chat live on another machine. */
+	private peer: PeerAccess | undefined;
 	private readonly fileItems = new Map<string, any[]>();
 	private readonly opts: CodexSessionOptions;
 
@@ -108,6 +111,7 @@ export class CodexSession implements RuntimeSession {
 		this.services = opts.services;
 		this.initOpts = opts.init;
 		this.gatewayChoice = opts.init.gateway;
+		this.peer = opts.init.peer;
 		this.gate = opts.init.permission;
 		this.hooks = opts.init.hooks;
 		this.model = opts.model;
@@ -242,6 +246,9 @@ export class CodexSession implements RuntimeSession {
 			`bearer_token_env_var = "BAMBAO_MCP_TOKEN"`,
 			`default_tools_approval_mode = "approve"`,
 			``,
+			...(this.peer?.url
+				? [`[mcp_servers.${PEER_MCP_SERVER}]`, `url = ${tomlString(this.peer.url)}`, `bearer_token_env_var = "BAMBAO_PEER_TOKEN"`, `default_tools_approval_mode = "approve"`, ``]
+				: []),
 			...(await userMcpServers(services.plugins)).flatMap((s) => [
 				`[mcp_servers.${tomlString(s.name)}]`,
 				...(s.type === "http"
@@ -253,7 +260,7 @@ export class CodexSession implements RuntimeSession {
 		await writeFile(join(home, "config.toml"), toml, "utf8");
 
 		this.server = new AppServer({
-			env: withLoopbackNoProxy({ ...process.env, ...(this.opts.env ?? {}), CODEX_HOME: home, ...(this.grant ? { BAMBAO_GW_TOKEN: this.grant.token } : {}), BAMBAO_MCP_TOKEN: busSession.token }),
+			env: withLoopbackNoProxy({ ...process.env, ...(this.opts.env ?? {}), CODEX_HOME: home, ...(this.grant ? { BAMBAO_GW_TOKEN: this.grant.token } : {}), BAMBAO_MCP_TOKEN: busSession.token, ...(this.peer?.token ? { BAMBAO_PEER_TOKEN: this.peer.token } : {}) }),
 			cwd: this.cwd,
 			executable: this.opts.executable,
 			onNotification: (method, params) => this.onNotification(method, params),
@@ -268,7 +275,7 @@ export class CodexSession implements RuntimeSession {
 		const server = this.server;
 		if (!server) throw new Error("codex app-server is not running");
 		const policy = this.policy();
-		const developerInstructions = (await this.staticContext()) || null;
+		const developerInstructions = [await this.staticContext(), this.peer ? peerInstructions(this.peer) : ""].filter(Boolean).join("\n\n") || null;
 		if (this.threadId) {
 			await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, developerInstructions });
 			if (!this.mapper.messages.length) {
@@ -299,6 +306,8 @@ export class CodexSession implements RuntimeSession {
 	 */
 	private policy(): { approval: "untrusted" | "never"; sandbox: Sandbox } {
 		const mode = this.gate.mode;
+		// Its own shell and file edits would hit this machine's disk, not the other machine's: leave it nothing to write with.
+		if (this.peer) return { approval: "untrusted", sandbox: { type: "readOnly", networkAccess: false } };
 		if (!this.gate.unattended && (mode === "bypassPermissions" || mode === "auto")) return { approval: "never", sandbox: { type: "dangerFullAccess" } };
 		// On Windows Codex' sandbox needs elevated setup; the gate is the guard there.
 		if (process.platform === "win32") return { approval: "untrusted", sandbox: { type: "dangerFullAccess" } };

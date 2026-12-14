@@ -82,7 +82,11 @@ import { CenterService } from "./center.ts";
 import { GatewayRelay } from "./agent/relay/gateway-relay.ts";
 import { SessionIndex } from "./agent/session-index.ts";
 import { firstUserText } from "./first-text.ts";
-import type { AgentRuntime, ResumeInit, RuntimeServices, RuntimeSession, SessionHooks, SessionRef } from "./agent/types.ts";
+import { peerFromGrant } from "./agent/peer.ts";
+import { Devices, deviceAgentId, infoOf, parseDeviceAgent } from "./agent/remote/devices.ts";
+import type { PeerLender } from "./agent/remote/lender.ts";
+import { RemoteAgentRuntime } from "./agent/remote/remote-runtime.ts";
+import type { AgentRuntime, PeerAccess, ResumeInit, RuntimeServices, RuntimeSession, SessionHooks, SessionRef } from "./agent/types.ts";
 import { toModelRef } from "./events.ts";
 import { GoalTracker, type GoalView } from "./goal.ts";
 import { AskService, type AskModel } from "./ask/service.ts";
@@ -142,6 +146,8 @@ export interface BambaoHostOptions {
 	cwd?: string;
 	builtinPlugins?: BambaoPlugin[];
 	listener: HostListener;
+	/** Lends a folder of this machine to a chat whose agent runs on another machine; provided by the server. */
+	peers?: PeerLender;
 }
 
 /** How many trailing messages of a conversation are carried over for display when it continues in another runtime. */
@@ -239,6 +245,9 @@ export class BambaoHost {
 	private readonly permissions: PermissionStore;
 	/** Point-to-point sharing: grants, and the checks every guest call goes through. */
 	readonly shares: ShareGuard;
+	/** Other machines whose agents this one may use. */
+	readonly devices: Devices;
+	private readonly peers: PeerLender | undefined;
 	private readonly externalRuntimes = new Map<string, AgentRuntime>();
 	/** Runtimes replaced after a profile edit; what they keep across chats (a shared server) stops with the host. */
 	private readonly retiredRuntimes: AgentRuntime[] = [];
@@ -281,6 +290,8 @@ export class BambaoHost {
 		this.pi = pi;
 		this.cwd = options.cwd ?? process.cwd();
 		this.listener = options.listener;
+		this.peers = options.peers;
+		this.devices = new Devices(join(runtime.dataDir, "devices.json"));
 		this.workspaces = new WorkspaceStore(join(runtime.dataDir, "workspaces.json"));
 		this.center = new CenterService({
 			dataDir: runtime.dataDir,
@@ -355,7 +366,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const host = new BambaoHost(runtime, pi, options);
 		// Four separate files with no ordering between them: read them side by side.
 		progress("sessions");
-		await Promise.all([host.index.load(), host.worktrees.load(), host.permissions.load(), host.shares.store.load()]);
+		await Promise.all([host.index.load(), host.worktrees.load(), host.permissions.load(), host.shares.store.load(), host.devices.load()]);
 		pi?.syncGateways();
 		void pruneUploads().catch(() => {});
 		return host;
@@ -393,6 +404,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		this.center.dispose();
 		this.goals.dispose();
 		this.pi?.disposeSubscriptions();
+		this.devices.dispose();
 		for (const [id] of this.live) await this.closeSession(id);
 		for (const rt of [...this.externalRuntimes.values(), ...this.retiredRuntimes.splice(0)]) await rt.dispose?.().catch(() => undefined);
 		this.externalRuntimes.clear();
@@ -443,11 +455,30 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	/** Runtime for a kind and, for custom agents, the profile whose executable and environment it uses. Profiles are read per use, so edits reach new sessions. */
+	/** The agents of every added device, for the agent menu; a device that cannot be reached still shows, as offline. */
+	private async deviceAgents(): Promise<RuntimeInfo[]> {
+		const all = await Promise.all(
+			this.devices.list().map(async (d): Promise<RuntimeInfo[]> => {
+				const { state, agents } = await this.devices.agentsOf(d.id);
+				const device = infoOf(d, state);
+				if (state === "offline") return [{ id: deviceAgentId(d.id, "claude-code"), name: "Claude Code", kind: "claude-code", health: { available: false, reason: "offline" }, capabilities: CAPABILITIES["claude-code"], device }];
+				return agents.map((a) => ({ ...a, id: deviceAgentId(d.id, a.id), device }));
+			}),
+		);
+		return all.flat();
+	}
+
 	private async runtimeFor(kind: RuntimeKind, agent?: string): Promise<AgentRuntime> {
 		if (kind === "pi") return this.needPi;
 		const key = agent ?? kind;
 		let rt = this.externalRuntimes.get(key);
 		if (rt) return rt;
+		const device = parseDeviceAgent(agent);
+		if (device) {
+			rt = new RemoteAgentRuntime({ devices: this.devices, lender: () => this.peers, deviceId: device.deviceId, agentId: device.agentId, kind });
+			this.externalRuntimes.set(key, rt);
+			return rt;
+		}
 		// Which CLI runs: the executable the profile names, else the first one on PATH (the folder of one-click installs
 		// is last on it, so who installed it does not matter), and for Claude Code the SDK's own when there is none.
 		// Claude Code and Codex are resolved here because their runtimes would otherwise use the SDK's bundled CLI or
@@ -664,13 +695,13 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		}
 	}
 
-	private async createExternal(kind: RuntimeKind, agent: string | undefined, dir: string, gateway: GatewayChoice | undefined, seed?: ChatMessage[]): Promise<LiveSession> {
+	private async createExternal(kind: RuntimeKind, agent: string | undefined, dir: string, gateway: GatewayChoice | undefined, seed?: ChatMessage[], peer?: PeerAccess, model?: ModelRef): Promise<LiveSession> {
 		const rt = await this.runtimeFor(kind, agent);
 		const choice: GatewayChoice = gateway ?? { mode: "native" };
-		const live = await this.attach((init) => rt.create({ ...init, cwd: normalizeDir(dir), ...(seed ? { history: seed } : {}) }), choice);
+		const live = await this.attach((init) => rt.create({ ...init, cwd: normalizeDir(dir), ...(seed ? { history: seed } : {}), ...(model ? { model } : {}) }), choice, peer);
 		const now = new Date().toISOString();
 		const ref = live.session.ref();
-		this.index.upsert({ id: ref.id, runtime: kind, nativeId: ref.nativeId, cwd: normalizeDir(dir), created: now, modified: now, messageCount: 0, firstMessage: "", gateway: choice, ...(agent && agent !== kind ? { agent } : {}), ...(seed ? { seed } : {}) });
+		this.index.upsert({ id: ref.id, runtime: kind, nativeId: ref.nativeId, cwd: normalizeDir(dir), created: now, modified: now, messageCount: 0, firstMessage: "", gateway: choice, ...(agent && agent !== kind ? { agent } : {}), ...(seed ? { seed } : {}), ...(peer ? { peer: { name: peer.name } } : {}) });
 		return live;
 	}
 
@@ -703,7 +734,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	/** Builds the per-session Bambao services, starts the session through `start`, and registers it as live. */
-	private async attach(start: (init: ResumeInit) => Promise<RuntimeSession>, gateway?: GatewayChoice): Promise<LiveSession> {
+	private async attach(start: (init: ResumeInit) => Promise<RuntimeSession>, gateway?: GatewayChoice, peer?: PeerAccess): Promise<LiveSession> {
 		const gate = new PermissionGate();
 		let session: RuntimeSession | undefined;
 		let id = "";
@@ -756,7 +787,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				if (current) void this.reloadOne(id, current);
 			},
 		};
-		const started = await start({ permission: gate, ui: bridge, subagents, hooks, ...(gateway ? { gateway } : {}) });
+		const started = await start({ permission: gate, ui: bridge, subagents, hooks, ...(gateway ? { gateway } : {}), ...(peer ? { peer } : {}) });
 		// PI wires these itself while it builds the session; the other runtimes ask through the same bridge.
 		gate.ask ??= (prompt, signal) => bridge.askPermission(prompt, signal);
 		gate.onModeChange ??= (mode) => {
@@ -823,7 +854,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const entry = this.index.get(sessionId);
 		if (entry && entry.runtime !== "pi") {
 			const rt = await this.runtimeFor(entry.runtime, entry.agent);
-			return this.attach((init) => rt.resume({ runtime: entry.runtime, id: entry.id, nativeId: entry.nativeId, cwd: entry.cwd, name: entry.name }, entry.seed ? { ...init, history: entry.seed } : init), entry.gateway);
+			return this.attach((init) => rt.resume({ runtime: entry.runtime, id: entry.id, nativeId: entry.nativeId, cwd: entry.cwd, name: entry.name }, entry.seed ? { ...init, history: entry.seed } : init), entry.gateway, entry.peer ? { name: entry.peer.name } : undefined);
 		}
 		const path = await this.resolvePath(sessionId);
 		return this.attach((init) => this.needPi.resume({ runtime: "pi", id: sessionId, nativeId: sessionId, path }, init));
@@ -1297,9 +1328,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const source = this.index.get(sourceId);
 		if (!source) throw new AppError("sessionNotFound", { id: sourceId });
 		const rt = await this.runtimeFor(ref.runtime, source.agent);
-		const live = await this.attach((init) => rt.resume({ ...ref, cwd: source.cwd }, source.seed ? { ...init, history: source.seed } : init), source.gateway);
+		const live = await this.attach((init) => rt.resume({ ...ref, cwd: source.cwd }, source.seed ? { ...init, history: source.seed } : init), source.gateway, source.peer ? { name: source.peer.name } : undefined);
 		const now = new Date().toISOString();
-		this.index.upsert({ id: ref.id, runtime: ref.runtime, nativeId: ref.nativeId, cwd: source.cwd, created: now, modified: now, messageCount: 0, firstMessage: "", gateway: source.gateway ?? { mode: "native" }, ...(source.agent ? { agent: source.agent } : {}), ...(source.seed ? { seed: source.seed } : {}) });
+		this.index.upsert({ id: ref.id, runtime: ref.runtime, nativeId: ref.nativeId, cwd: source.cwd, created: now, modified: now, messageCount: 0, firstMessage: "", gateway: source.gateway ?? { mode: "native" }, ...(source.agent ? { agent: source.agent } : {}), ...(source.seed ? { seed: source.seed } : {}), ...(source.peer ? { peer: source.peer } : {}) });
 		return live;
 	}
 
@@ -1437,7 +1468,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		}),
 
 		"session.list": ({ workspaceIds }) => this.listSessions(workspaceIds),
-		"session.create": async ({ cwd, name, runtime: kind, agent, model, gateway, worktree }, caller) => {
+		"session.create": async ({ cwd, name, runtime: kind, agent, model, gateway, worktree, peer: peerGrant }, caller) => {
+			const peer = peerFromGrant(peerGrant, kind);
 			const dir = cwd?.trim() || this.cwd;
 			if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new AppError("workdirNotFound", { dir });
 			await this.workspaces.add(dir);
@@ -1445,7 +1477,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			const workDir = wt?.cwd ?? dir;
 			let live: LiveSession;
 			try {
-				live = kind && kind !== "pi" ? await this.createExternal(kind, agent, workDir, this.gatewayFromModel(model, gateway)) : await this.attach((init) => this.needPi.create({ ...init, cwd: normalizeDir(workDir) }));
+				live = kind && kind !== "pi" ? await this.createExternal(kind, agent, workDir, parseDeviceAgent(agent) ? { mode: "native" } : this.gatewayFromModel(model, gateway), undefined, peer, model) : await this.attach((init) => this.needPi.create({ ...init, cwd: normalizeDir(workDir) }));
 			} catch (err) {
 				if (wt) await this.worktrees.dispose(wt).catch(() => {});
 				throw err;
@@ -1463,7 +1495,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			}
 			// The model Settings picks for new chats; a chat made for another agent keeps that agent's own models.
 			if (!kind || kind === "pi") {
-				const preset = this.defaultModelFor("newChat");
+				// A model named by the caller (a chat started from another device) wins over the setting.
+				const preset = model ?? this.defaultModelFor("newChat");
 				const own = live.session.snapshotState().model;
 				if (preset && (own?.provider !== preset.provider || own.id !== preset.id)) await live.session.setModel(preset).catch(() => undefined);
 			}
@@ -1808,7 +1841,13 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 						};
 					}),
 			);
-			return [...out, ...agents];
+			return [...out, ...agents, ...(await this.deviceAgents())];
+		},
+		"device.sync": async ({ devices }, caller) => {
+			// The list holds other machines' tokens: only the user themselves may replace it, never a share guest.
+			if (isShareIdentity(caller?.identity)) throw new AppError("shareForbidden", { method: "device.sync" });
+			await this.devices.replace(devices);
+			return null;
 		},
 		"runtime.models": async ({ runtime: kind, agent }) => {
 			if (kind === "pi") return this.visibleModels(this.pi ? await this.pi.listModels({ mode: "native" }) : []);

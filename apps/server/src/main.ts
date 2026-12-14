@@ -2,6 +2,7 @@ import "./legacy-env.ts";
 import "./proxy-env.ts";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
+import { hostname } from "node:os";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +32,8 @@ import { isLoopbackAddress, originAllowed, parseCookies, tokensEqual } from "./s
 import { defaultWebRoot, serveStatic } from "./static.ts";
 import { FixedTunnel } from "./fixed-tunnel.ts";
 import { QuickTunnel } from "./tunnel.ts";
+import { pickPeerBase } from "./peer-address.ts";
+import { PeerAccessHub, isPeerMcpPath, PEER_MCP_PATH } from "./peer-access.ts";
 import { isWebMcpPath, WebAccess } from "./web-access.ts";
 
 const HOST = process.env.BAMBAO_HOST ?? "127.0.0.1";
@@ -128,6 +131,17 @@ const host = await BambaoHost.create({
 	dataDir: process.env.BAMBAO_HOME,
 	cwd: process.env.BAMBAO_CWD,
 	builtinPlugins,
+	// Lends a folder of this machine to a chat whose agent runs on another machine; built when the first chat needs it.
+	peers: {
+		open: async ({ id, cwd, reach, guard }) => {
+			const status = networkStatus(false);
+			const base = pickPeerBase({ ...(status.tunnel.url ? { tunnelUrl: status.tunnel.url } : {}), domains: status.allowedHosts, lanAddresses: status.addresses, lanPort: status.port, localPort: status.localPort }, reach);
+			if (!base) throw new AppError("peerNoAddress");
+			const { token } = await peerAccess.open(id, cwd, guard);
+			return { token, url: `${base}${PEER_MCP_PATH}` };
+		},
+		close: (id) => void peerAccess.close(id),
+	},
 	listener: {
 		event: (sessionId, event) => broadcast({ type: "event", sessionId, event }, sessionId),
 		uiRequest: (sessionId, request) =>
@@ -145,6 +159,7 @@ const config = host.runtime.config;
 const quickTunnel = new QuickTunnel(config.dataDir);
 const fixedTunnel = new FixedTunnel(config.dataDir, () => host.tunnelConfig());
 const webAccess = new WebAccess(join(host.runtime.dataDir, "web-access.json"), () => host.toolBus(), (m) => console.info(m));
+const peerAccess = new PeerAccessHub(() => host.toolBus(), (m) => console.info(m), undefined, join(host.runtime.dataDir, "peer-grants.json"));
 
 /** Web access as the settings page sees it: the stored state, recent calls and the tunnel address. */
 async function webAccessView(patch?: WebAccessPatch): Promise<WebAccessView> {
@@ -351,6 +366,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse, kind: Kind)
 
 	// A web chat page (ChatGPT's MCP connector) cannot sign in with the password, so this path carries its own token.
 	if (isWebMcpPath(req.url)) return webAccess.handle(req, res);
+	if (isPeerMcpPath(req.url)) return peerAccess.handle(req, res);
 
 	if (url.pathname === "/api/web-access") {
 		if (!httpAuthorized(req, kind)) return json(res, 401, { error: "unauthorized" });
@@ -717,6 +733,7 @@ async function shutdown(): Promise<void> {
 	main.close();
 	tunnel.stop();
 	webAccess.dispose();
+	peerAccess.dispose();
 	await stopNetwork();
 	await host.dispose().catch(() => {});
 	process.exit(0);

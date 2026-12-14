@@ -1,11 +1,12 @@
 // Workspaces and chats other people shared with us. Each share is its own connection to the owner's machine; the main
 // client routes anything about those chats there (SessionRouter), and their events come back through the main client,
 // so the chat screens work unchanged. The list of shares (address + token) is kept in localStorage on this device.
-import type { ServerFrame, SessionSnapshot, SessionSummary, ShareGrantView, WorkspaceInfo } from "@bambao/protocol";
+import type { ModelInfo, RuntimeInfo, ServerFrame, SessionSnapshot, SessionSummary, ShareGrantView, WorkspaceInfo } from "@bambao/protocol";
 import { create } from "zustand";
 import { type ConnState, BambaoClient } from "./client.ts";
 import { decodeCredential, normalizeAddress } from "./share.ts";
 import { targetFromUrl } from "./backend.ts";
+import { modelsRequest, remoteCreateParams, usableAgents, type RemoteChoice } from "./remoteAgents.ts";
 
 const STORAGE_KEY = "bambao.sharedWithMe";
 /** sessions.changed can come in bursts (every reply updates the list); refresh at most this often. */
@@ -30,6 +31,8 @@ export interface RemoteShare {
 	grant?: ShareGrantView;
 	workspaces: WorkspaceInfo[];
 	sessions: SessionSummary[];
+	/** Agents that device can run (empty for an older version that has none); its models are asked per agent, see loadRemoteModels. */
+	runtimes: RuntimeInfo[];
 }
 
 export const useRemotes = create<{ remotes: RemoteShare[] }>(() => ({ remotes: [] }));
@@ -60,6 +63,20 @@ function loadSaved(): SavedShare[] {
 
 function writeSaved(list: readonly SavedShare[]): void {
 	localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+	syncDevicesSoon();
+}
+
+/**
+ * The server runs agents of the added devices for chats that live on it, so it needs their addresses and tokens too.
+ * Only this machine's own client may send them; a failure (server not up yet) is retried on the next change or start.
+ */
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+function syncDevicesSoon(): void {
+	clearTimeout(syncTimer);
+	syncTimer = setTimeout(() => {
+		const devices = loadSaved().map(({ id, name, url, token }) => ({ id, name, url, token }));
+		void home?.rpc("device.sync", { devices }).catch((err) => console.warn("[bambao] device sync failed", err));
+	}, 300);
 }
 
 /** Adds or replaces the entry for a grant; the newest credential for a grant wins. */
@@ -97,11 +114,17 @@ async function refresh(id: string): Promise<void> {
 	const client = clients.get(id);
 	if (!client || client.state !== "open") return;
 	try {
-		const [grant, workspaces, sessions] = await Promise.all([client.rpc("share.whoami", {}), client.rpc("workspace.list", {}), client.rpc("session.list", {})]);
+		const [grant, workspaces, sessions, runtimes] = await Promise.all([
+			client.rpc("share.whoami", {}),
+			client.rpc("workspace.list", {}),
+			client.rpc("session.list", {}),
+			// An older device has no agent list: it just offers nothing to choose.
+			client.rpc("runtime.list", {}).then(usableAgents, () => [] as RuntimeInfo[]),
+		]);
 		const listed = new Set(sessions.map((s) => s.id));
 		for (const [sid, owner] of owners) if (owner === id && !listed.has(sid) && !started.has(sid)) owners.delete(sid);
 		for (const sid of listed) owners.set(sid, id);
-		patch(id, { grant, workspaces, sessions });
+		patch(id, { grant, workspaces, sessions, runtimes });
 	} catch (err) {
 		console.warn("[prometheus] shared workspace refresh failed", err);
 	}
@@ -148,12 +171,13 @@ function connect(entry: SavedShare): void {
 }
 
 function blank(entry: SavedShare): RemoteShare {
-	return { id: entry.id, name: entry.name, url: entry.url, conn: "connecting", workspaces: [], sessions: [] };
+	return { id: entry.id, name: entry.name, url: entry.url, conn: "connecting", workspaces: [], sessions: [], runtimes: [] };
 }
 
 /** Called once with the main client: routes shared chats through it and connects every saved share. */
 export function initRemotes(main: BambaoClient): void {
 	home = main;
+	syncDevicesSoon();
 	main.router = { clientFor: (sessionId) => clients.get(owners.get(sessionId) ?? "") };
 	if (useRemotes.getState().remotes.length) return;
 	const saved = loadSaved();
@@ -214,13 +238,24 @@ export function reconnectShare(id: string): void {
 	connect(entry);
 }
 
-/** Starts a chat in a shared workspace (needs the chat level); the caller opens it like any chat. */
-export async function startSharedChat(id: string, cwd: string): Promise<SessionSnapshot> {
+/**
+ * Starts a chat in a shared workspace (needs the chat level); the caller opens it like any chat. With `choice` it runs on
+ * that device with the agent and model picked from its own lists, without leaving this device's Bambao.
+ */
+export async function startSharedChat(id: string, cwd: string, choice?: RemoteChoice): Promise<SessionSnapshot> {
 	const client = clients.get(id);
 	if (!client) throw new Error("share not connected");
-	const snap = await client.rpc("session.create", { cwd });
+	const snap = await client.rpc("session.create", remoteCreateParams(cwd, choice) as { cwd: string });
 	owners.set(snap.id, id);
 	started.add(snap.id);
 	refreshSoon(id);
 	return snap;
+}
+
+/** What an agent on that device can use: its own login plus the gateways set up there. */
+export async function loadRemoteModels(id: string, runtime: RuntimeInfo): Promise<ModelInfo[]> {
+	const client = clients.get(id);
+	if (!client) throw new Error("share not connected");
+	const req = modelsRequest(runtime);
+	return req.method === "model.list" ? client.rpc("model.list", {}) : client.rpc("runtime.models", req.params);
 }

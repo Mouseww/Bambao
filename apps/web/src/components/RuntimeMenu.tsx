@@ -20,6 +20,10 @@ const M = defineMessages({
 		unavailable: "不可用",
 		needServer: "Android 本机模式下需连接服务器",
 		manage: "管理 Agent…",
+		deviceOn: "已连接",
+		deviceOff: "连不上",
+		deviceOffHint: "设备离线",
+		deviceFiles: "文件仍在这台设备",
 	},
 	en: {
 		title: "Agent",
@@ -30,6 +34,10 @@ const M = defineMessages({
 		unavailable: "Unavailable",
 		needServer: "Needs a server in Android local mode",
 		manage: "Manage agents…",
+		deviceOn: "Connected",
+		deviceOff: "Unreachable",
+		deviceOffHint: "Device offline",
+		deviceFiles: "Files stay on this device",
 	},
 });
 
@@ -113,6 +121,11 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 			>
 				<Mark id={selected?.id} kind={selected?.kind ?? "pi"} name={selected?.name} small />
 				<span className="hidden min-w-0 truncate sm:inline">{selected?.name ?? "PI"}</span>
+				{selected?.device && (
+					<span className={clsx("hidden shrink-0 truncate rounded-md px-1.5 text-xs sm:inline", selected.device.state === "online" ? "bg-ember-500/10 text-ember-300" : "bg-rose-500/10 text-rose-300")} title={selected.device.name}>
+						{selected.device.name}
+					</span>
+				)}
 				{!footer && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
 			{open && (
@@ -122,10 +135,11 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 						<div className="mt-0.5 text-xs text-ink-500">{busy ? t("busy") : mode === "draft" ? t("hintDraft") : t("hintSession")}</div>
 					</div>
 					<div className="px-1.5 pb-1.5">
-						{agents.map((a) => {
+						{(() => {
+							const renderAgent = (a: RuntimeInfo) => {
 							const ok = a.health.available;
 							const on = a.id === selected?.id;
-							const reason = ok ? "" : [a.kind !== "pi" && isAndroid() ? t("needServer") : null, a.health.reason ?? t("unavailable")].filter(Boolean).join(" · ");
+							const reason = ok ? "" : [a.kind !== "pi" && isAndroid() ? t("needServer") : null, a.device && a.health.reason === "offline" ? t("deviceOffHint") : (a.health.reason ?? t("unavailable"))].filter(Boolean).join(" · ");
 							return (
 								<button
 									key={a.id}
@@ -150,12 +164,32 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 											</span>
 										) : a.kind === "pi" ? (
 											<span className="block text-xs text-ink-500">{t("builtin")}</span>
-										) : null}
+										) : a.device ? (
+												<span className="block text-xs text-ink-500">{t("deviceFiles")}</span>
+											) : null}
 									</span>
 									{on && <Check className="size-4 shrink-0 text-ember-300" />}
 								</button>
 							);
-						})}
+						};
+							const local = agents.filter((a) => !a.device);
+							const devices = [...new Map(agents.flatMap((a) => (a.device ? [[a.device.id, a.device] as const] : []))).values()];
+							return (
+								<>
+									{local.map(renderAgent)}
+									{devices.map((d) => (
+										<div key={d.id}>
+											<div className="mx-2 mt-2 flex items-center gap-2 border-t hairline px-1 pt-2 pb-1 text-xs text-ink-400">
+												<span className={clsx("size-1.5 rounded-full", d.state === "online" ? "bg-emerald-400" : "bg-ink-600")} />
+												<span className="min-w-0 flex-1 truncate">{d.name}</span>
+												<span className="text-ink-500">{d.state === "online" ? t("deviceOn") : t("deviceOff")}</span>
+											</div>
+											{agents.filter((a) => a.device?.id === d.id).map(renderAgent)}
+										</div>
+									))}
+								</>
+							);
+						})()}
 					</div>
 					<button
 						type="button"

@@ -19,6 +19,8 @@ export interface IndexEntry {
 	gateway?: GatewayChoice;
 	/** Custom agent profile that runs it; absent for the built-in agent of `runtime`. */
 	agent?: string;
+	/** The session works on another machine's files (name of that machine); its grant is not kept, see `PeerAccess`. */
+	peer?: { name: string };
 	/** Conversation this session was continued from in another runtime; shown ahead of its own messages. */
 	seed?: ChatMessage[];
 }
