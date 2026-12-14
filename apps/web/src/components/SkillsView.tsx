@@ -7,7 +7,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Textarea } from "./ui.tsx";
 import { SkillMarket } from "./SkillMarket.tsx";
-import { CopyBodyButton, DiscoverExtras, OriginPanel, TokenPanel, TrashPanel } from "./SkillsExtras.tsx";
+import { CopyBodyButton, DiscoverTabs, OriginPanel, TokenPanel, TrashPanel } from "./SkillsExtras.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -367,8 +367,7 @@ export function SkillsView() {
 						<TrashPanel onChanged={load} />
 					) : market ? (
 						<div className="mx-auto max-w-4xl space-y-4 p-4 @3xl:p-6">
-							<DiscoverExtras onInstalled={load} />
-							<SkillMarket onClose={() => setTab("mine")} onInstalled={load} />
+							<DiscoverTabs market={<SkillMarket onClose={() => setTab("mine")} onInstalled={load} />} onInstalled={load} />
 						</div>
 					) : creating ? (
 						<CreateSkill

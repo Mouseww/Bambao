@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>技能发现页分标签</title><style>
+:root{--ink-950:#1c1814;--ink-900:#242019;--ink-800:#342e27;--ink-700:#443c34;--ink-500:#7a6d62;--ink-400:#a09387;--ink-300:#c0b4a7;--ink-100:#e9e0d5;--ember-500:#ff5a1f;--ember-300:#ffa055;--moss:#8fbf7a}
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0f0d0b;color:var(--ink-100);font:13px/1.5 "IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif;padding:20px 24px 40px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.wrap{max-width:1000px;margin:0 auto}h1{font-size:18px;margin-bottom:4px}.sub{color:var(--ink-500);font-size:12px;margin-bottom:18px}
+.opt{border:1px solid var(--ink-800);background:var(--ink-900);border-radius:14px;padding:16px 18px 20px;margin-bottom:16px}
+.opt h3{font-size:14px}.opt h3 b{color:var(--ember-300);margin-right:6px}.opt p{color:var(--ink-500);font-size:12px;margin:2px 0 12px}
+.app{display:flex;height:430px;border:1px solid var(--ink-700);border-radius:12px;overflow:hidden;background:var(--ink-950)}
+.side{width:230px;border-right:1px solid var(--ink-800);padding:12px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--ink-800);padding-bottom:8px;margin-bottom:10px}
+.tabs span{padding:3px 10px;border-radius:6px;color:var(--ink-400);font-size:13px}.tabs .on{background:var(--ink-800);color:var(--ink-100)}
+.side .li{color:var(--ink-500);font-size:12px;padding:5px 8px}
+.main{flex:1;padding:16px 20px;overflow:hidden}
+.sub-tabs{display:flex;gap:2px;border-bottom:1px solid var(--ink-800);margin-bottom:14px}
+.sub-tabs span{padding:7px 14px;color:var(--ink-400);border-bottom:2px solid transparent;margin-bottom:-1px}
+.sub-tabs .on{color:var(--ink-100);border-color:var(--ember-500)}
+.sub-tabs i{font-style:normal;color:var(--ink-500);font-size:11px;margin-left:4px}
+.bar{display:flex;gap:8px;margin-bottom:12px}.bar .in{flex:1;border:1px solid var(--ink-700);border-radius:8px;padding:6px 10px;color:var(--ink-500)}
+.chips{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.chips span{border:1px solid var(--ink-700);border-radius:99px;padding:1px 10px;font-size:12px;color:var(--ink-400)}.chips .on{background:var(--ink-800);color:var(--ink-100)}
+.it{display:flex;align-items:center;gap:12px;padding:8px 4px;border-bottom:1px solid var(--ink-800)}
+.it .n{flex:1;min-width:0}.it .n b{font-family:ui-monospace,Consolas,monospace;font-weight:500;display:block}.it .n small{color:var(--ink-500);font-size:12px}
+.btn{border:1px solid var(--ink-700);border-radius:8px;padding:3px 12px;font-size:12px;color:var(--ink-300)}.ok{color:var(--moss);font-size:12px}
+.note{color:var(--ink-500);font-size:12px;margin-top:10px}
+</style></head><body><div class="wrap">
+<h1>技能「发现」页：把入口拆成独立标签</h1>
+<p class="sub">现在：skills.sh 搜索、订阅仓库、本机其他 Agent 的技能全堆在市场列表上面，要滚很久才看到市场。下面两种拆法，界面文案沿用现有用词。</p>
+
+<div class="opt"><h3><b>A</b>发现页内加一排子标签（推荐）</h3><p>左侧「我的 / 发现 / 回收站」不变。进入「发现」默认停在「市场」，列表直接可见；其余入口各占一个标签。</p>
+<div class="app"><div class="side"><div class="tabs"><span>我的</span><span class="on">发现</span><span>回收站</span></div><div class="li">frontend-design</div><div class="li">novel-writing</div><div class="li">office-docx</div></div>
+<div class="main"><div class="sub-tabs"><span class="on">市场<i>19 个来源</i></span><span>skills.sh 搜索</span><span>订阅仓库</span><span>本机其他 Agent<i>6</i></span></div>
+<div class="bar"><div class="in">搜索技能…</div><span class="btn">刷新</span></div>
+<div class="chips"><span class="on">全部来源</span><span>anthropics/skills</span><span>heygen-com/hyperframes</span><span>remotion-dev/skills</span><span>…</span></div>
+<div class="it"><div class="n"><b>remotion-best-practices</b><small>remotion-dev/skills · Best practices for Remotion video creation</small></div><span class="btn">安装</span></div>
+<div class="it"><div class="n"><b>captions-overlay</b><small>heygen-com/hyperframes · Burn captions onto a video</small></div><span class="btn">安装</span></div>
+<div class="it"><div class="n"><b>frontend-design</b><small>anthropics/skills · Distinctive, production-grade UI</small></div><span class="ok">已安装</span></div>
+<div class="it"><div class="n"><b>agent-browser</b><small>vercel-labs/agent-browser · Browser automation CLI</small></div><span class="btn">安装</span></div></div></div></div>
+
+<div class="opt"><h3><b>B</b>全部并进左侧顶部标签</h3><p>「我的 / 市场 / skills.sh / 订阅 / 本机 Agent / 回收站」六个并排。左栏只有 230 到 320 像素宽，放不下，要折行或缩成图标，所以不推荐。</p>
+<div class="app"><div class="side" style="width:320px"><div class="tabs" style="flex-wrap:wrap"><span>我的</span><span class="on">市场</span><span>skills.sh</span><span>订阅</span><span>本机 Agent</span><span>回收站</span></div><div class="li">折成两行，左栏被标签占掉一大块</div></div><div class="main"><div class="note">右侧内容区与 A 的「市场」相同。</div></div></div></div>
+
+<p class="note">方案 A 里：「本机其他 Agent」标签上的数字是检测到的技能数；订阅仓库的增删放在「订阅仓库」标签里；内置源与订阅源仍统一出现在「市场」的来源筛选里。</p>
+</div></body></html>

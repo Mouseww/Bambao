@@ -63,6 +63,10 @@ const M = defineMessages({
 		externalHint: "只读。可以复制一份到 Bambao 技能库，原文件不会被改动。",
 		externalCopy: "复制到技能库",
 		externalNone: "没有发现其他 Agent 的技能目录",
+		tabMarket: "市场",
+		tabPublic: "skills.sh 搜索",
+		tabRepos: "订阅仓库",
+		tabExternal: "本机其他 Agent",
 	},
 	en: {
 		tokens: "Context cost (approx.)",
@@ -119,6 +123,10 @@ const M = defineMessages({
 		externalHint: "Read only. Copy one into the Bambao library; the original files are not touched.",
 		externalCopy: "Copy to library",
 		externalNone: "No other agent skill folders found",
+		tabMarket: "Market",
+		tabPublic: "skills.sh search",
+		tabRepos: "Subscriptions",
+		tabExternal: "Other agents",
 	},
 });
 
@@ -343,9 +351,12 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 	);
 }
 
-/** skills.sh search, repository subscriptions and other agents' folders: the ways in besides the built-in market list. */
-export function DiscoverExtras({ onInstalled }: { onInstalled: () => Promise<void> }) {
+type DiscoverTab = "market" | "public" | "repos" | "external";
+
+/** The discover page: the market list plus skills.sh search, repository subscriptions and other agents' folders, one tab each. */
+export function DiscoverTabs({ market, onInstalled }: { market: React.ReactNode; onInstalled: () => Promise<void> }) {
 	const t = useT(M);
+	const [sub, setSub] = useState<DiscoverTab>("market");
 	const [q, setQ] = useState("");
 	const [hits, setHits] = useState<SkillPublicHit[] | null>(null);
 	const [searching, setSearching] = useState(false);
@@ -383,7 +394,33 @@ export function DiscoverExtras({ onInstalled }: { onInstalled: () => Promise<voi
 
 	return (
 		<div className="space-y-3">
-			<Section title={t("publicTitle")}>
+			<div role="tablist" className="flex gap-0.5 overflow-x-auto border-b hairline">
+				{(
+					[
+						["market", t("tabMarket"), null],
+						["public", t("tabPublic"), null],
+						["repos", t("tabRepos"), null],
+						["external", t("tabExternal"), external.length || null],
+					] as const
+				).map(([k, label, n]) => (
+					<button
+						key={k}
+						type="button"
+						role="tab"
+						aria-selected={sub === k}
+						onClick={() => setSub(k)}
+						className={clsx("-mb-px shrink-0 border-b-2 px-3.5 py-2 text-sm transition-colors", sub === k ? "border-ember-500 text-ink-100" : "border-transparent text-ink-400 hover:text-ink-200")}
+					>
+						{label}
+						{n !== null && <span className="ml-1 text-xs text-ink-500">{n}</span>}
+					</button>
+				))}
+			</div>
+
+			{/* Kept mounted while another tab is open, so coming back does not reload the market. */}
+			<div className={clsx(sub !== "market" && "hidden")}>{market}</div>
+
+			{sub === "public" && <Section title={t("publicTitle")}>
 				<form onSubmit={search} className="flex gap-2">
 					<div className="relative flex-1">
 						<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-500" />
@@ -423,9 +460,9 @@ export function DiscoverExtras({ onInstalled }: { onInstalled: () => Promise<voi
 						)}
 					</div>
 				))}
-			</Section>
+			</Section>}
 
-			<Section title={t("reposTitle")}>
+			{sub === "repos" && <Section title={t("reposTitle")}>
 				<form
 					className="flex gap-2"
 					onSubmit={async (e) => {
@@ -469,9 +506,9 @@ export function DiscoverExtras({ onInstalled }: { onInstalled: () => Promise<voi
 						</span>
 					))}
 				</div>
-			</Section>
+			</Section>}
 
-			<Section title={t("externalTitle")} hint={t("externalHint")}>
+			{sub === "external" && <Section title={t("externalTitle")} hint={t("externalHint")}>
 				{external.length === 0 && <p className="text-xs text-ink-500">{t("externalNone")}</p>}
 				{external.map((x) => (
 					<div key={x.path} className="flex items-center gap-3 rounded-lg px-1 py-1.5">
@@ -503,7 +540,7 @@ export function DiscoverExtras({ onInstalled }: { onInstalled: () => Promise<voi
 						)}
 					</div>
 				))}
-			</Section>
+			</Section>}
 		</div>
 	);
 }

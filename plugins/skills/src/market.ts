@@ -22,6 +22,11 @@ export const DEFAULT_SOURCES = [
 	"K-Dense-AI/claude-scientific-skills",
 	"jeffallan/claude-skills",
 	"wshobson/agents",
+	// Repositories that lead the skills.sh directory (the directory itself is searchable from the market page).
+	"vercel-labs/skills",
+	"vercel-labs/agent-browser",
+	"heygen-com/hyperframes",
+	"remotion-dev/skills",
 ];
 const REPO = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})(?:@([A-Za-z0-9._\/-]{1,100}))?$/;
 const FETCH_TIMEOUT_MS = 20_000;
