@@ -29,6 +29,7 @@ import { SessionScanner } from "./session-scan.ts";
 import { applyCompactPercent, DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
 import { raiseRetryBudget } from "./retry.ts";
 import { PiRuntimeSession } from "./pi-session.ts";
+import { readQuota } from "./subscription-quota.ts";
 import { SubscriptionLogins } from "./subscriptions.ts";
 import { geminiCliProvider } from "./gemini-cli/provider.ts";
 import { antigravityProvider } from "./antigravity/provider.ts";
@@ -146,6 +147,11 @@ export class PiRuntime implements AgentRuntime {
 			);
 	}
 
+	/** Every model of one provider the account can use, hidden or not. */
+	async listProviderModels(provider: string): Promise<ModelInfo[]> {
+		return (await this.listModels({ mode: "native" })).filter((m) => m.provider === provider);
+	}
+
 	getModel(provider: string, id: string): ReturnType<ModelRuntime["getModel"]> {
 		return this.modelRuntime.getModel(provider, id);
 	}
@@ -213,6 +219,11 @@ export class PiRuntime implements AgentRuntime {
 	subscriptionLogins(onChange: () => void): SubscriptionLogins {
 		this.subscriptions ??= new SubscriptionLogins({ runtime: this.modelRuntime, deviceId: () => this.settings().getOrCreateDeviceId(), onChange });
 		return this.subscriptions;
+	}
+
+	/** Live plan allowance of a signed-in subscription vendor. */
+	subscriptionQuota(provider: string): ReturnType<typeof readQuota> {
+		return readQuota(this.modelRuntime, provider);
 	}
 
 	/** Cancels sign-ins still waiting for the browser. */

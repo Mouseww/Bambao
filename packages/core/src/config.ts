@@ -53,6 +53,8 @@ export interface BambaoConfig {
 	recycleDays: number;
 	/** The user hid the default Bambao gateway; it is then never registered. */
 	centerGatewayHidden: boolean;
+	/** Models the user hid from every picker, as `provider/modelId`. */
+	hiddenModels: string[];
 }
 
 function normalizeNetwork(raw: Partial<NetworkConfig> | undefined): NetworkConfig {
@@ -70,7 +72,7 @@ export function defaultDataDir(): string {
 	return resolveDataDir().dataDir;
 }
 
-const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false };
+const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false, hiddenModels: [] };
 
 /** config.json holds API keys, so it is always written owner-only. */
 export class ConfigStore {
@@ -105,6 +107,7 @@ export class ConfigStore {
 				worktreeAutoPull: raw.worktreeAutoPull === true,
 				recycleDays: typeof raw.recycleDays === "number" && raw.recycleDays >= 1 ? Math.floor(raw.recycleDays) : 0,
 				centerGatewayHidden: raw.centerGatewayHidden === true,
+				hiddenModels: Array.isArray(raw.hiddenModels) ? raw.hiddenModels.filter((k): k is string => typeof k === "string") : [],
 				goalTurns: typeof raw.goalTurns === "number" && raw.goalTurns >= 1 ? Math.floor(raw.goalTurns) : 0,
 				// Out-of-range values are dropped rather than clamped: the caller falls back to the default.
 				compactPercent:
@@ -170,6 +173,13 @@ export class ConfigStore {
 		if (patch.default !== undefined) this.config.worktreeDefault = patch.default;
 		if (patch.strategy !== undefined) this.config.worktreeStrategy = patch.strategy === "squash" ? "" : patch.strategy;
 		if (patch.autoPull !== undefined) this.config.worktreeAutoPull = patch.autoPull;
+		await this.persist();
+	}
+
+	/** Replaces the hidden models of one provider; entries of other providers stay. */
+	async setHiddenModels(provider: string, ids: readonly string[]): Promise<void> {
+		const prefix = `${provider}/`;
+		this.config.hiddenModels = [...this.config.hiddenModels.filter((k) => !k.startsWith(prefix)), ...new Set(ids.map((id) => prefix + id))];
 		await this.persist();
 	}
 

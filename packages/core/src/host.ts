@@ -46,6 +46,7 @@ import {
 	type SessionSnapshot,
 	type SessionSummary,
 	type SessionWorktree,
+	type SubscriptionModel,
 	type WorktreeSetting,
 	type WorktreeStrategy,
 	type UIRequest,
@@ -1347,6 +1348,18 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return { path: dir, parent: parent === dir ? null : parent, dirs, roots, home, ...(configured ? { workspaceRoot: configured } : {}) };
 	}
 
+	/** Drops the models the user hid in the subscription manage page. */
+	private visibleModels<T extends { provider: string; id: string }>(models: T[]): T[] {
+		const hidden = new Set(this.runtime.config.get().hiddenModels);
+		return hidden.size ? models.filter((m) => !hidden.has(`${m.provider}/${m.id}`)) : models;
+	}
+
+	private async subscriptionModels(provider: string): Promise<SubscriptionModel[]> {
+		if (!this.pi) return [];
+		const hidden = new Set(this.runtime.config.get().hiddenModels);
+		return (await this.pi.listProviderModels(provider)).map((m) => ({ id: m.id, name: m.name, hidden: hidden.has(`${provider}/${m.id}`) }));
+	}
+
 	private hostSettings(): HostSettings {
 		return { autoCompaction: this.pi?.autoCompaction() ?? true, workspaceRoot: this.workspaceRoot(), defaultAgent: this.defaultAgent(), defaultPermission: this.defaultPermission(), defaultThinking: this.defaultThinking(), goalTurns: this.runtime.config.get().goalTurns || GOAL_DEFAULT_TURNS, compactPercent: this.compactPercent(), worktreeMode: this.worktreeMode(), worktreeDefault: this.runtime.config.get().worktreeDefault, worktreeStrategy: this.worktreeStrategy(), worktreeAutoPull: this.runtime.config.get().worktreeAutoPull, recycleDays: this.runtime.config.get().recycleDays };
 	}
@@ -1757,7 +1770,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			return null;
 		},
 
-		"model.list": async () => (this.pi ? this.pi.listModels({ mode: "native" }) : []),
+		"model.list": async () => this.visibleModels(this.pi ? await this.pi.listModels({ mode: "native" }) : []),
 		"runtime.list": async (): Promise<RuntimeInfo[]> => {
 			const out: RuntimeInfo[] = [{ id: "pi", name: "PI", kind: "pi", health: this.pi ? await this.pi.probe() : { available: false, missing: true }, capabilities: PI_CAPABILITIES }];
 			// Probes start processes (an ACP handshake takes seconds): run them side by side.
@@ -1779,7 +1792,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			return [...out, ...agents];
 		},
 		"runtime.models": async ({ runtime: kind, agent }) => {
-			if (kind === "pi") return this.pi ? this.pi.listModels({ mode: "native" }) : [];
+			if (kind === "pi") return this.visibleModels(this.pi ? await this.pi.listModels({ mode: "native" }) : []);
 			const rt = await this.runtimeFor(kind, agent);
 			return rt.listAllModels ? rt.listAllModels(this.runtime.config.gateways()) : rt.listModels({ mode: "native" });
 		},
@@ -2057,6 +2070,13 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"subscription.status": ({ id }) => this.subscriptions.status(id),
 		"subscription.answer": ({ id, promptId, value }) => this.subscriptions.answer(id, promptId, value),
 		"subscription.cancel": ({ id }) => this.subscriptions.cancel(id),
+		"subscription.models": ({ provider }) => this.subscriptionModels(provider),
+		"subscription.setHidden": async ({ provider, hidden }) => {
+			await this.runtime.config.setHiddenModels(provider, hidden);
+			this.listener.gatewaysChanged();
+			return this.subscriptionModels(provider);
+		},
+		"subscription.quota": ({ provider }) => (this.pi ? this.pi.subscriptionQuota(provider) : Promise.reject(new AppError("notFound", { what: provider }))),
 		"subscription.logout": async ({ provider }) => {
 			await this.subscriptions.logout(provider);
 			return null;

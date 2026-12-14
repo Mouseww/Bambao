@@ -39,7 +39,7 @@ export class CodexRuntime implements AgentRuntime {
 		const out: ModelInfo[] = [...NATIVE_MODELS];
 		for (const g of gateways) {
 			if (g.enabled === false || !gatewayAs(g, "openai-responses")) continue;
-			for (const m of g.models.filter((x) => modelServes(x, "openai-responses"))) out.push({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000, thinkingLevels: ["low", "medium", "high"] });
+			for (const m of g.models.filter((x) => modelServes(x, "openai-responses"))) out.push({ provider: g.id, id: m.id, name: m.name?.trim() || m.id, reasoning: m.reasoning ?? false, vision: m.vision ?? false, contextWindow: m.contextWindow ?? 200_000, thinkingLevels: m.reasoning && (m.xhigh || m.max) ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"] });
 		}
 		return out;
 	}
@@ -55,7 +55,7 @@ export class CodexRuntime implements AgentRuntime {
 			reasoning: m.reasoning ?? false,
 			vision: m.vision ?? false,
 			contextWindow: m.contextWindow ?? 200_000,
-			thinkingLevels: ["low", "medium", "high"],
+			thinkingLevels: m.reasoning && (m.xhigh || m.max) ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"],
 		}));
 	}
 

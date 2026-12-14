@@ -83,7 +83,7 @@ export class CodexSession implements RuntimeSession {
 	private readonly mapper: CodexMapper;
 	private readonly listeners = new Set<(e: SessionEvent) => void>();
 	private model: ModelRef;
-	private effort: "low" | "medium" | "high" | undefined;
+	private effort: "low" | "medium" | "high" | "xhigh" | undefined;
 	private name: string | undefined;
 	private server: AppServer | undefined;
 	private busSession: BusSession | undefined;
@@ -457,7 +457,8 @@ export class CodexSession implements RuntimeSession {
 		this.emit({ type: "model_changed", model });
 	}
 	async setThinking(level: ThinkingLevel): Promise<void> {
-		this.effort = level === "low" || level === "medium" || level === "high" ? level : level === "off" || level === "minimal" ? "low" : "high";
+		const wantsMore = level === "xhigh" || level === "max";
+		this.effort = level === "low" || level === "medium" || level === "high" ? level : level === "off" || level === "minimal" ? "low" : wantsMore && this.availableLevels().includes("xhigh") ? "xhigh" : "high";
 		this.emit({ type: "thinking_level_changed", level });
 	}
 	async setPermissionMode(mode: PermissionMode): Promise<void> {
@@ -486,6 +487,12 @@ export class CodexSession implements RuntimeSession {
 		}
 	}
 
+	/** Codex takes up to xhigh; a Center model whose thinking cap is xhigh or max opens it, the rest stop at high. */
+	private availableLevels(): ThinkingLevel[] {
+		const m = this.model.provider === "codex" ? undefined : this.services.gateway(this.model.provider)?.models.find((x) => x.id === this.model.id);
+		return m?.reasoning && (m.xhigh || m.max) ? [...CODEX_CAPABILITIES.thinkingLevels, "xhigh"] : CODEX_CAPABILITIES.thinkingLevels;
+	}
+
 	messages(): ChatMessage[] {
 		return [...this.mapper.messages];
 	}
@@ -497,7 +504,7 @@ export class CodexSession implements RuntimeSession {
 			messages: this.messages(),
 			model: this.model,
 			thinkingLevel: this.effort ?? "medium",
-			availableThinkingLevels: CODEX_CAPABILITIES.thinkingLevels,
+			availableThinkingLevels: this.availableLevels(),
 			isStreaming: this.isStreaming,
 			queue: { steering: [], followUp: [] },
 		} as RuntimeSnapshot;

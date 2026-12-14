@@ -10,7 +10,7 @@ export * from "./choice.ts";
 export * from "./subscription.ts";
 import type { GoalState } from "./goal.ts";
 import type { AskState } from "./ask.ts";
-import type { SubscriptionInfo, SubscriptionLoginState } from "./subscription.ts";
+import type { SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "./subscription.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -2063,6 +2063,12 @@ export interface RpcMethods {
 	"subscription.cancel": { params: { id: string }; result: SubscriptionLoginState };
 	/** Forget the vendor's OAuth credentials. */
 	"subscription.logout": { params: { provider: string }; result: null };
+	/** Every model of a vendor, hidden ones included, for the manage page. */
+	"subscription.models": { params: { provider: string }; result: SubscriptionModel[] };
+	/** Replace the vendor's hidden model ids; hidden models leave every model picker. */
+	"subscription.setHidden": { params: { provider: string; hidden: string[] }; result: SubscriptionModel[] };
+	/** Live plan allowance (used share and reset time per window) of a signed-in vendor. */
+	"subscription.quota": { params: { provider: string }; result: SubscriptionQuota };
 
 	/** The syncable settings, gateways and projects of this platform, plus a light list of its sessions (no messages). */
 	"sync.export": { params: { scopes: SyncScope[] }; result: SyncBundle & { sessionList?: SessionSummary[] } };

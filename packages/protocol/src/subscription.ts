@@ -44,3 +44,31 @@ export interface SubscriptionLoginState {
 	prompt?: SubscriptionPrompt & { id: string };
 	error?: string;
 }
+
+/** One model of a subscription vendor, with whether the user hid it from the pickers. */
+export interface SubscriptionModel {
+	id: string;
+	name: string;
+	hidden: boolean;
+}
+
+/** One rolling allowance window of a plan (5 hours, a week, one model...). */
+export interface SubscriptionQuotaWindow {
+	id: string;
+	label: string;
+	/** Share of the window used, 0 to 100. */
+	usedPercent: number;
+	/** When the window resets, ISO time. */
+	resetsAt?: string;
+}
+
+/** Live allowance of a signed-in subscription. */
+export interface SubscriptionQuota {
+	provider: string;
+	/** False when Bambao knows no allowance endpoint for this vendor. */
+	supported: boolean;
+	plan?: string;
+	windows: SubscriptionQuotaWindow[];
+	fetchedAt: string;
+	error?: string;
+}

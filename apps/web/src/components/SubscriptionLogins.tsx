@@ -1,9 +1,9 @@
 // Sign in to AI vendors with their own OAuth page (Claude Pro/Max, ChatGPT, Codex, Copilot, SuperGrok, Kimi Code...).
 // The sign-in runs on the server through PI; this panel polls it and shows whatever it waits on: a page to open,
 // a device code to type, or a code / address to paste back.
-import { Copy, ExternalLink, KeyRound, LoaderCircle, LogOut, X } from "lucide-react";
+import { Copy, ExternalLink, KeyRound, LoaderCircle, LogOut, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SubscriptionInfo, SubscriptionLoginState } from "@bambao/protocol";
+import type { SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "@bambao/protocol";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -12,6 +12,8 @@ import { call, refreshModels, toast } from "../lib/store.ts";
 import { Badge, Button, Input } from "./ui.tsx";
 
 const POLL_MS = 1000;
+/** How often a signed-in plan's allowance is read again while the panel is open. */
+const QUOTA_MS = 60_000;
 
 const M = defineMessages({
 	zh: {
@@ -40,6 +42,17 @@ const M = defineMessages({
 		deviceHint: "在验证页输入下面的代码：",
 		pasteHint: "如果浏览器没有自动跳回，把登录页最后显示的代码或地址粘贴到这里：",
 		submit: "提交",
+		manageModels: "管理模型",
+		manageHint: "取消勾选的模型会从所有模型选择器中隐藏。",
+		search: "搜索模型",
+		showAll: "全部显示",
+		hideAll: "全部隐藏",
+		visibleCount: "显示 {n} / {total}",
+		quota: "订阅额度",
+		quotaUsed: "已用 {n}%",
+		quotaReset: "{when} 后重置",
+		quotaRefresh: "刷新额度",
+		quotaFailed: "额度读取失败：{error}",
 		claudeNote: "Anthropic 可能将第三方客户端使用 Claude 订阅视为违规，请自行评估账号风险。",
 		antigravityRisk: "Google 发现 Antigravity 账号在其他 Agent 中使用时，可能会封停该账号。请使用一个丢了也不心疼的 Google 账号。继续登录？",
 	},
@@ -69,6 +82,17 @@ const M = defineMessages({
 		deviceHint: "Enter this code on the verification page:",
 		pasteHint: "If the browser does not come back by itself, paste the code or address the sign-in page ends on:",
 		submit: "Submit",
+		manageModels: "Manage models",
+		manageHint: "Unchecked models are hidden from every model picker.",
+		search: "Search models",
+		showAll: "Show all",
+		hideAll: "Hide all",
+		visibleCount: "{n} of {total} shown",
+		quota: "Plan allowance",
+		quotaUsed: "{n}% used",
+		quotaReset: "resets in {when}",
+		quotaRefresh: "Refresh allowance",
+		quotaFailed: "Could not read the allowance: {error}",
 		claudeNote: "Anthropic may treat a Claude subscription used from another client as a terms violation; weigh the risk to your account.",
 		antigravityRisk: "Google may suspend an Antigravity account it sees used from another agent. Use a Google account you can afford to lose. Continue?",
 	},
@@ -82,6 +106,7 @@ export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
 	const t = useT(M);
 	const [list, setList] = useState<SubscriptionInfo[] | null>(null);
 	const [flow, setFlow] = useState<SubscriptionLoginState | null>(null);
+	const [managing, setManaging] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
 		const r = await call((c) => c.rpc("subscription.list", {}));
@@ -152,11 +177,18 @@ export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
 										<LogOut className="size-4" /> {t("signOut")}
 									</Button>
 								)}
+								{s.signedIn && (
+									<Button variant="outline" onClick={() => setManaging(managing === s.id ? null : s.id)}>
+										<SlidersHorizontal className="size-4" /> {t("manageModels")}
+									</Button>
+								)}
 								<Button variant="outline" disabled={flow?.provider === s.id} onClick={() => void start(s.id)}>
 									{flow?.provider === s.id ? <LoaderCircle className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
 									{s.signedIn ? t("signInAgain") : (s.loginLabel ?? t("signIn"))}
 								</Button>
 							</div>
+							{s.signedIn && <QuotaBars provider={s.id} />}
+							{s.signedIn && managing === s.id && <ModelManager provider={s.id} />}
 							{s.id === "anthropic" && flow?.provider === s.id && <p className="mt-2 text-xs text-ink-500">{t("claudeNote")}</p>}
 							{flow?.provider === s.id && <LoginFlow key={flow.id} initial={flow} onFinished={(end) => void finished(end)} />}
 						</div>
@@ -307,6 +339,121 @@ function LoginFlow({ initial, onFinished }: LoginFlowProps) {
 					<X className="size-4" /> {t("cancel")}
 				</Button>
 			</div>
+		</div>
+	);
+}
+
+function untilText(iso: string): string {
+	const ms = Date.parse(iso) - Date.now();
+	if (!(ms > 0)) return "0m";
+	const min = Math.ceil(ms / 60_000);
+	if (min < 60) return `${min}m`;
+	const h = Math.floor(min / 60);
+	return h < 48 ? `${h}h ${min % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+interface QuotaBarsProps {
+	provider: string;
+}
+
+/** Live allowance of one signed-in plan: a bar per window, read again every minute and on demand. */
+function QuotaBars({ provider }: QuotaBarsProps) {
+	const t = useT(M);
+	const [quota, setQuota] = useState<SubscriptionQuota | null>(null);
+	const [busy, setBusy] = useState(false);
+
+	const load = useCallback(async () => {
+		setBusy(true);
+		const q = await call((c) => c.rpc("subscription.quota", { provider }));
+		setBusy(false);
+		if (q) setQuota(q);
+	}, [provider]);
+	useEffect(() => {
+		void load();
+		const timer = setInterval(() => void load(), QUOTA_MS);
+		return () => clearInterval(timer);
+	}, [load]);
+
+	if (quota && !quota.supported) return null;
+	return (
+		<div className="mt-3 space-y-2 rounded-lg border hairline bg-ink-950/40 p-3 text-xs">
+			<div className="flex items-center justify-between text-ink-400">
+				<span>
+					{t("quota")}
+					{quota?.plan ? ` · ${quota.plan}` : ""}
+				</span>
+				<button type="button" className="rounded p-1 hover:bg-ink-800" title={t("quotaRefresh")} aria-label={t("quotaRefresh")} onClick={() => void load()}>
+					<RefreshCw className={busy ? "size-3.5 animate-spin" : "size-3.5"} />
+				</button>
+			</div>
+			{!quota && <LoaderCircle className="size-4 animate-spin text-ink-500" />}
+			{quota?.error && <p className="text-ink-400">{t("quotaFailed", { error: quota.error })}</p>}
+			{quota?.windows.map((w) => (
+				<div key={w.id} className="space-y-1">
+					<div className="flex items-baseline justify-between gap-2">
+						<span className="truncate font-mono text-ink-300">{w.label}</span>
+						<span className="shrink-0 text-ink-500">
+							{t("quotaUsed", { n: Math.round(w.usedPercent) })}
+							{w.resetsAt ? ` · ${t("quotaReset", { when: untilText(w.resetsAt) })}` : ""}
+						</span>
+					</div>
+					<div className="h-1.5 overflow-hidden rounded-full bg-ink-800">
+						<div className={w.usedPercent >= 90 ? "h-full bg-red-500" : w.usedPercent >= 70 ? "h-full bg-amber-400" : "h-full bg-moss-400"} style={{ width: `${w.usedPercent}%` }} />
+					</div>
+				</div>
+			))}
+		</div>
+	);
+}
+
+interface ModelManagerProps {
+	provider: string;
+}
+
+/** Every model of one signed-in vendor with a checkbox; unchecked ones are hidden from the model pickers. */
+function ModelManager({ provider }: ModelManagerProps) {
+	const t = useT(M);
+	const [models, setModels] = useState<SubscriptionModel[] | null>(null);
+	const [query, setQuery] = useState("");
+
+	useEffect(() => {
+		void call((c) => c.rpc("subscription.models", { provider })).then((r) => setModels(r ?? []));
+	}, [provider]);
+
+	const save = async (hidden: string[]) => {
+		const next = await call((c) => c.rpc("subscription.setHidden", { provider, hidden }));
+		if (!next) return;
+		setModels(next);
+		await refreshModels();
+	};
+	const hiddenIds = (models ?? []).filter((m) => m.hidden).map((m) => m.id);
+	const toggle = (id: string) => void save(hiddenIds.includes(id) ? hiddenIds.filter((x) => x !== id) : [...hiddenIds, id]);
+
+	const q = query.trim().toLowerCase();
+	const shown = (models ?? []).filter((m) => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+	return (
+		<div className="mt-3 space-y-2 rounded-lg border hairline bg-ink-950/40 p-3 text-sm">
+			<p className="text-xs text-ink-500">{t("manageHint")}</p>
+			{models === null && <LoaderCircle className="size-4 animate-spin text-ink-500" />}
+			{models && (
+				<>
+					<div className="flex flex-wrap items-center gap-2">
+						<Input className="min-w-0 flex-1" value={query} placeholder={t("search")} onChange={(e) => setQuery(e.target.value)} />
+						<span className="text-xs text-ink-500">{t("visibleCount", { n: models.length - hiddenIds.length, total: models.length })}</span>
+						<Button onClick={() => void save([])}>{t("showAll")}</Button>
+						<Button onClick={() => void save(models.map((m) => m.id))}>{t("hideAll")}</Button>
+					</div>
+					<div className="max-h-64 space-y-0.5 overflow-y-auto">
+						{shown.map((m) => (
+							<label key={m.id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-ink-800">
+								<input type="checkbox" checked={!m.hidden} onChange={() => toggle(m.id)} />
+								<span className="truncate">{m.name}</span>
+								{m.name !== m.id && <span className="truncate font-mono text-xs text-ink-500">{m.id}</span>}
+							</label>
+						))}
+					</div>
+				</>
+			)}
 		</div>
 	);
 }
