@@ -258,3 +258,25 @@ describe("toProviderConfig per-model protocol", () => {
 		expect(by["gpt-r"]).toMatchObject({ api: "openai-responses", baseUrl: "https://c.test/ai/api" });
 	});
 });
+
+describe("redactGateway for the managed gateway", () => {
+	it("leaks no key, address, header or auth detail, but keeps models and protocol names", () => {
+		const managed: GatewayConfig = {
+			id: "bambao",
+			name: "Bambao",
+			format: "anthropic-messages",
+			baseUrl: "http://127.0.0.1:5555/ai/api",
+			auth: { type: "header", header: "X-Secret", prefix: "P" },
+			apiKey: "bb-secret-key-value",
+			headers: { "X-Extra": "token" },
+			alternates: { "openai-responses": "http://127.0.0.1:5555/ai/api" },
+			models: [{ id: "m" }],
+			readOnly: true,
+		};
+		const out = redactGateway(managed);
+		expect(JSON.stringify(out)).not.toMatch(/secret|5555|token|X-Extra/i);
+		expect(out.apiKey).toBe("");
+		expect(out.models).toHaveLength(1);
+		expect(Object.keys(out.alternates ?? {})).toEqual(["openai-responses"]);
+	});
+});

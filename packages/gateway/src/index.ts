@@ -187,6 +187,13 @@ export function maskSecret(secret: string | undefined): string {
 
 /** Gateway as returned to clients: secret masked. */
 export function redactGateway(g: GatewayConfig): GatewayConfig {
+	if (g.readOnly) {
+		// The account-managed gateway: nothing that could point another tool at it leaves the host, not even a masked key.
+		// Alternates keep their protocol names (the UI lists them) with a placeholder instead of the address.
+		const { headers: _headers, ...rest } = g;
+		const alternates = g.alternates ? Object.fromEntries(Object.keys(g.alternates).map((f) => [f, "-"])) : undefined;
+		return { ...rest, apiKey: "", baseUrl: "", auth: { type: "native" }, ...(alternates ? { alternates } : {}) };
+	}
 	const masked = maskSecret(g.apiKey);
 	return { ...g, apiKey: masked };
 }

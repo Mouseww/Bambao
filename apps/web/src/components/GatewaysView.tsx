@@ -1,13 +1,13 @@
 import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { CloudDownload, Coins, DatabaseZap, Download, ExternalLink, KeyRound, LoaderCircle, Network, Plus, Search, SlidersHorizontal, Trash2, X, Zap } from "lucide-react";
+import { CloudDownload, Coins, DatabaseZap, Download, ExternalLink, KeyRound, LoaderCircle, Network, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
-import { GATEWAY_PRESETS, gatewayFormats } from "@bambao/protocol";
+import { GATEWAY_PRESETS, gatewayFormats, modelFormat } from "@bambao/protocol";
 import type { GatewayAuth, GatewayConfig, GatewayFormat, GatewayModel, GatewayPreset, ModelPricing, PiGatewayInfo } from "@bambao/protocol";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
-import { loadCenter } from "../lib/center.ts";
+import { loadCenter, useCenter } from "../lib/center.ts";
 import { call, openSettings, pluginActive, refreshGateways, refreshModels, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
 import { MediaGateways } from "./MediaGateways.tsx";
@@ -31,6 +31,16 @@ const M = defineMessages({
 		emptyBody: "添加一个网关后，它的模型会立即出现在对话的模型选择器中。PI 自带的 /login 账号同样可用。",
 		subscriptions: "订阅登录",
 		managed: "账号托管",
+		refresh: "刷新",
+		refreshed: "已更新，共 {n} 个模型",
+		lastSync: "本次打开后同步于 {time}",
+		neverSynced: "还没有刷新过",
+		signedIn: "已登录",
+		signedOut: "未登录，登录后才能调用",
+		managedHint: "这个网关由账号托管，地址和密钥由 Bambao 管理，这里不显示也不能编辑。",
+		hideGateway: "隐藏此网关",
+		openAccount: "打开账户设置",
+		protocol: "协议",
 		modelCount: "{n} 模型",
 		saved: "已保存网关 {name}",
 		confirmDelete: "删除网关「{name}」？",
@@ -118,6 +128,16 @@ const M = defineMessages({
 		emptyBody: "Once added, a gateway's models appear right away in the chat model picker. Accounts from PI's /login work too.",
 		subscriptions: "Subscription sign-in",
 		managed: "Managed",
+		refresh: "Refresh",
+		refreshed: "Updated, {n} models",
+		lastSync: "Synced at {time} since this page opened",
+		neverSynced: "Not refreshed yet",
+		signedIn: "Signed in",
+		signedOut: "Signed out. Sign in to use it",
+		managedHint: "This gateway is managed by your account. Bambao keeps its address and key, so they are neither shown nor editable here.",
+		hideGateway: "Hide this gateway",
+		openAccount: "Open account settings",
+		protocol: "Protocol",
 		modelCount: "{n} models",
 		saved: "Saved gateway {name}",
 		confirmDelete: "Delete gateway \"{name}\"?",
@@ -242,9 +262,11 @@ export function GatewaysView() {
 	const [picking, setPicking] = useState(false);
 	const [piOpen, setPiOpen] = useState(false);
 	const [subsOpen, setSubsOpen] = useState(false);
+	const [managedOpen, setManagedOpen] = useState(false);
 	const plugins = useStore((s) => s.plugins);
 	/** Shows one side panel (or none); they replace each other. */
-	const show = (panel: "pi" | "subs" | "pick" | null) => {
+	const show = (panel: "pi" | "subs" | "pick" | "managed" | null) => {
+		setManagedOpen(panel === "managed");
 		setEditing(null);
 		setPiOpen(panel === "pi");
 		setSubsOpen(panel === "subs");
@@ -252,6 +274,22 @@ export function GatewaysView() {
 	};
 
 	const load = refreshGateways;
+	const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+	const [syncing, setSyncing] = useState(false);
+	/** Asks the Center again for the model list and protocols, then reloads what the pickers show. */
+	const refreshManaged = async () => {
+		if (syncing) return;
+		setSyncing(true);
+		try {
+			await loadCenter({ refresh: true });
+			await refreshGateways();
+			await refreshModels();
+			setSyncedAt(new Date());
+			toast(t("refreshed", { n: useStore.getState().gateways.find((g) => g.readOnly)?.models.length ?? 0 }));
+		} finally {
+			setSyncing(false);
+		}
+	};
 	// Again once the client (re)connects, so a page opened while the connection was down fills in by itself.
 	useEffect(() => {
 		if (client) void refreshGateways();
@@ -280,21 +318,21 @@ export function GatewaysView() {
 				}
 			/>
 			<div className="flex min-h-0 flex-1">
-				<div className={clsx("min-h-0 overflow-y-auto p-4 @3xl:p-6", editing || picking || piOpen || subsOpen ? "hidden w-96 shrink-0 border-r hairline @4xl:block" : "flex-1")}>
+				<div className={clsx("min-h-0 overflow-y-auto p-4 @3xl:p-6", editing || picking || piOpen || subsOpen || managedOpen ? "hidden w-96 shrink-0 border-r hairline @4xl:block" : "flex-1")}>
 					<CenterGuideCard className="mb-4" />
 					{list.length === 0 ? (
 						<Empty icon={<Network className="size-5" />} title={t("emptyTitle")}>
 							{t("emptyBody")}
 						</Empty>
 					) : (
-						<div className={clsx("grid gap-3", !editing && !picking && !piOpen && !subsOpen && "@3xl:grid-cols-2 @5xl:grid-cols-3")}>
+						<div className={clsx("grid gap-3", !editing && !picking && !piOpen && !subsOpen && !managedOpen && "@3xl:grid-cols-2 @5xl:grid-cols-3")}>
 							{list.map((g) => (
+								<div key={g.id} className="relative">
 								<button
-									key={g.id}
 									type="button"
 									onClick={() => {
 										// The default Bambao gateway is managed by the account, not edited here.
-										if (g.readOnly) return openSettings("account");
+										if (g.readOnly) return show("managed");
 										show(null);
 										setEditing({ gateway: structuredClone(g), isNew: false });
 									}}
@@ -308,20 +346,27 @@ export function GatewaysView() {
 										<span className="font-display font-semibold">{g.name}</span>
 										<span className="ml-auto font-mono text-xs text-ink-500">{g.id}</span>
 									</div>
-									<div className="mt-1 truncate font-mono text-xs text-ink-500">{g.baseUrl}</div>
-									<div className="mt-3 flex flex-wrap gap-1.5">
+									{!g.readOnly && <div className="mt-1 truncate font-mono text-xs text-ink-500">{g.baseUrl}</div>}
+									<div className={clsx("flex flex-wrap gap-1.5", g.readOnly ? "mt-2 pr-8" : "mt-3")}>
 										<Badge tone="ember">{gatewayFormats(g).join(" + ")}</Badge>
-										<Badge>{t(AUTH_LABEL[g.auth.type])}</Badge>
+										{!g.readOnly && <Badge>{t(AUTH_LABEL[g.auth.type])}</Badge>}
 										<Badge tone="sky">{t("modelCount", { n: g.models.length })}</Badge>
 										{g.readOnly && <Badge tone="moss">{t("managed")}</Badge>}
 									</div>
 								</button>
+								{g.readOnly && (
+									<button type="button" title={t("refresh")} aria-label={t("refresh")} onClick={() => void refreshManaged()} className="absolute bottom-3 right-3 grid size-7 place-items-center rounded-md text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100">
+										<RefreshCw className="size-3.5" />
+									</button>
+								)}
+								</div>
 							))}
 						</div>
 					)}
 					{pluginActive(plugins, "media") && <MediaGateways />}
 				</div>
 				{subsOpen && <SubscriptionLogins onClose={() => setSubsOpen(false)} />}
+				{managedOpen && <ManagedGateway gateway={list.find((g) => g.readOnly)} syncedAt={syncedAt} syncing={syncing} onRefresh={() => void refreshManaged()} onClose={() => setManagedOpen(false)} />}
 				{piOpen && (
 					<PiImport
 						onClose={() => setPiOpen(false)}
@@ -354,6 +399,69 @@ export function GatewaysView() {
 						}}
 					/>
 				)}
+			</div>
+		</div>
+	);
+}
+
+const PROTOCOL_LABEL: Record<GatewayFormat, string> = { "openai-completions": "Chat Completions", "openai-responses": "Responses", "anthropic-messages": "Messages", "google-generative-ai": "Gemini" };
+
+/** Read-only view of the account-managed gateway. The host redacts its address and key, and nothing here asks for them. */
+function ManagedGateway({ gateway, syncedAt, syncing, onRefresh, onClose }: { gateway: GatewayConfig | undefined; syncedAt: Date | null; syncing: boolean; onRefresh: () => void; onClose: () => void }) {
+	const t = useT(M);
+	const loggedIn = useCenter((s) => s.status?.loggedIn);
+	const hide = async () => {
+		if (!(await confirmDialog(t("hideGateway") + "？", { confirmLabel: t("hideGateway") }))) return;
+		const ok = await call((c) => c.rpc("center.setGatewayHidden", { hidden: true }));
+		if (ok !== undefined) {
+			await refreshGateways();
+			await refreshModels();
+			onClose();
+		}
+	};
+	return (
+		<div className="min-h-0 flex-1 overflow-y-auto">
+			<div className="mx-auto flex max-w-2xl flex-col gap-4 p-4 @3xl:p-6">
+				<div className="flex items-center gap-2">
+					<h2 className="font-display text-lg font-semibold">{gateway?.name ?? "Bambao"}</h2>
+					<Badge tone="moss">{t("managed")}</Badge>
+					<Badge tone={loggedIn ? "sky" : "muted"}>{loggedIn ? t("signedIn") : t("signedOut")}</Badge>
+					<Button variant="outline" className="ml-auto" onClick={onRefresh} disabled={syncing}>
+						{syncing ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {t("refresh")}
+					</Button>
+					<Button variant="ghost" onClick={onClose} aria-label={t("close")}>
+						<X className="size-4" />
+					</Button>
+				</div>
+				<p className="text-sm text-ink-400">{t("managedHint")}</p>
+				<p className="text-xs text-ink-500">{syncedAt ? t("lastSync", { time: syncedAt.toLocaleTimeString() }) : t("neverSynced")}</p>
+				<div className="rounded-xl border hairline">
+					<div className="grid grid-cols-[1fr_auto] gap-x-4 border-b hairline px-4 py-2 text-xs text-ink-500">
+						<span>{t("models")}</span>
+						<span>{t("protocol")}</span>
+					</div>
+					{(gateway?.models ?? []).map((m) => (
+						<div key={m.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 border-b hairline px-4 py-2 last:border-b-0">
+							<div className="min-w-0">
+								<div className="truncate font-mono text-sm">{m.id}</div>
+								<div className="mt-1 flex flex-wrap gap-1.5">
+									{m.contextWindow ? <Badge>{Math.round(m.contextWindow / 1000)}K</Badge> : null}
+									{m.reasoning && <Badge>{t("reasoning")}</Badge>}
+									{m.vision && <Badge>{t("vision")}</Badge>}
+								</div>
+							</div>
+							<Badge tone="ember">{gateway ? PROTOCOL_LABEL[modelFormat(gateway, m)] : ""}</Badge>
+						</div>
+					))}
+				</div>
+				<div className="flex gap-2">
+					<Button variant="outline" onClick={() => openSettings("account")}>
+						{t("openAccount")}
+					</Button>
+					<Button variant="ghost" onClick={() => void hide()}>
+						{t("hideGateway")}
+					</Button>
+				</div>
 			</div>
 		</div>
 	);
