@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { useT } from "../../lib/i18n.ts";
 import { pluginCall, toast, useStore } from "../../lib/store.ts";
+import { DefaultModelLink, useDefaultModel } from "../DefaultModelNote.tsx";
 import { Button, Dialog, Field, Input, Select, Textarea } from "../ui.tsx";
 import { type Bot, type BotRuntime, groupsApi } from "./api.ts";
 import { fileToAvatar } from "./avatar-image.ts";
@@ -33,6 +34,7 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 	// Levels the chosen model offers (all of them when the model is the default or does not say).
 	const chosen = draft.model ? models.find((m) => m.provider === draft.model?.provider && m.id === draft.model?.id) : undefined;
 	const levels = chosen?.thinkingLevels?.length ? chosen.thinkingLevels : THINKING_LEVELS;
+	const defaultModel = useDefaultModel("groups");
 	const modelKey = draft.model ? `${draft.model.provider}\u0000${draft.model.id}` : "";
 
 	const upload = async (file: File | undefined) => {
@@ -124,13 +126,14 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 						patch({ model: provider && id ? { provider, id } : undefined });
 					}}
 				>
-					<option value="">{t("defaultModel")}</option>
+					<option value="">{defaultModel ? `${t("defaultModel")} · ${defaultModel.id}` : t("defaultModel")}</option>
 					{models.map((m) => (
 						<option key={`${m.provider}/${m.id}`} value={`${m.provider}\u0000${m.id}`}>
 							{m.name} · {m.provider}
 						</option>
 					))}
 				</Select>
+				{!draft.model && (draft.runtime ?? "pi") === "pi" && <DefaultModelLink surface="groups" />}
 			</Field>
 			{(draft.runtime ?? "pi") === "pi" && (
 				<Field label={t("thinking")} hint={t("thinkingHint")}>

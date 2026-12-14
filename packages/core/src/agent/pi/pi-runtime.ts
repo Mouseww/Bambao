@@ -16,7 +16,7 @@ import {
 	VERSION as PI_VERSION,
 } from "@earendil-works/pi-coding-agent";
 import { parsePiModels, toProviderConfig } from "@bambao/gateway";
-import { AppError, encodeError, type ModelInfo, type UsageStats } from "@bambao/protocol";
+import { AppError, encodeError, type ModelInfo, type ThinkingLevel, type UsageStats } from "@bambao/protocol";
 import { createPiRunner, type SubagentRuntime } from "@bambao/subagents";
 import { oversizedImageGuard, skipPiImageAutoResize } from "../../images.ts";
 import type { PermissionGate } from "../../permission-gate.ts";
@@ -29,6 +29,7 @@ import { SessionScanner } from "./session-scan.ts";
 import { applyCompactPercent, DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
 import { raiseRetryBudget } from "./retry.ts";
 import { PiRuntimeSession } from "./pi-session.ts";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { readQuota } from "./subscription-quota.ts";
 import { SubscriptionLogins } from "./subscriptions.ts";
 import { geminiCliProvider } from "./gemini-cli/provider.ts";
@@ -143,6 +144,7 @@ export class PiRuntime implements AgentRuntime {
 					reasoning: Boolean(m.reasoning),
 					vision: Array.isArray(m.input) && m.input.includes("image"),
 					contextWindow: m.contextWindow,
+					thinkingLevels: getSupportedThinkingLevels(m) as ThinkingLevel[],
 				}),
 			);
 	}
@@ -340,6 +342,10 @@ export class PiRuntime implements AgentRuntime {
 		return createPiRunner({
 			modelRuntime: this.modelRuntime,
 			agentDir: this.agentDir,
+			defaultModel: () => {
+				const m = this.runtime.plugins.defaultModelFor("subagents");
+				return m ? `${m.provider}/${m.id}` : undefined;
+			},
 			parentModel: () => {
 				const s = parent();
 				return s instanceof PiRuntimeSession ? s.inherited().model : undefined;

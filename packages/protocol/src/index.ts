@@ -592,6 +592,10 @@ export interface MessageRef {
 /** What PI did with a submitted prompt: ran it, queued it behind the current run, or consumed it (e.g. an extension command). */
 export type PromptDisposition = "started" | "queued" | "handled";
 
+/** Places that pick a model on their own; each can follow the global default or name its own. */
+export const DEFAULT_MODEL_SURFACES = ["global", "newChat", "groups", "subagents", "automations", "ask", "observe", "studio"] as const;
+export type DefaultModelSurface = (typeof DEFAULT_MODEL_SURFACES)[number];
+
 export interface HostSettings {
 	/** PI auto-compaction (shared with the TUI through PI's settings.json). */
 	autoCompaction: boolean;
@@ -617,6 +621,8 @@ export interface HostSettings {
 	worktreeAutoPull?: boolean;
 	/** Chats idle for more than this many days are recycled out of the session list; 0 or unset keeps all. */
 	recycleDays?: number;
+	/** Models chosen in Settings, by place. `global` is the fallback for every other place. Older servers omit it. */
+	defaultModels?: Partial<Record<DefaultModelSurface, ModelRef>>;
 }
 
 // ---------- Subagents ----------
@@ -1980,7 +1986,8 @@ export interface RpcMethods {
 	"fs.clone": { params: { url: string; parent: string; name?: string }; result: { path: string } };
 
 	"settings.get": { params: Record<string, never>; result: HostSettings };
-	"settings.set": { params: Partial<HostSettings>; result: HostSettings };
+	/** `defaultModels` is a patch: a place set to null goes back to following the global default. */
+	"settings.set": { params: Partial<Omit<HostSettings, "defaultModels">> & { defaultModels?: Partial<Record<DefaultModelSurface, ModelRef | null>> }; result: HostSettings };
 
 	"chat.prompt": { params: { sessionId: string; text: string; images?: ImageContent[]; /** Documents and other files; the server stores them in a temporary folder and tells the model their paths. */ files?: AttachedFile[]; delivery?: "steer" | "followUp" }; result: { disposition: PromptDisposition } };
 	"chat.abort": { params: { sessionId: string }; result: null };

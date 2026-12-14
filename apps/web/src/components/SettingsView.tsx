@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
+import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Star, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAndroid, isDesktopShell, isTauri, loadMode } from "../lib/backend.ts";
@@ -34,6 +34,7 @@ import { LogsView } from "./LogsView.tsx";
 import { VeilView } from "./VeilView.tsx";
 import { SkillsView } from "./SkillsView.tsx";
 import { DEFAULT_COMPACT_PERCENT, GOAL_DEFAULT_TURNS, GOAL_MAX_TURNS, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT, PERMISSION_MODES, type PermissionMode, THINKING_LEVELS, type ThinkingLevel, type WorktreeOverride, type WorktreeStrategy } from "@bambao/protocol";
+import { DefaultModelsSettings } from "./DefaultModelsSettings.tsx";
 import { Button, PageHeader, Select } from "./ui.tsx";
 import { UsageView } from "./UsageView.tsx";
 import { ChannelsSettings } from "./ChannelsSettings.tsx";
@@ -177,6 +178,7 @@ const M = defineMessages({
 		updateHintAndroid: "安卓版从 GitHub Release 下载新安装包，由系统安装。",
 		updateFailed: "检查失败：{e}",
 		chat: "对话",
+		defaultModels: "默认模型",
 		about: "关于",
 		appVersion: "客户端版本",
 		serverVersion: "服务端版本",
@@ -321,6 +323,7 @@ const M = defineMessages({
 		updateHintAndroid: "The Android app downloads the new package from the GitHub release and the system installs it.",
 		updateFailed: "Check failed: {e}",
 		chat: "Chat",
+		defaultModels: "Default models",
 		about: "About",
 		appVersion: "Client version",
 		serverVersion: "Server version",
@@ -688,7 +691,7 @@ function CompactPercentRow() {
  * The thinking level new chats start at. Levels are per model, so the list is the union of what the available models
  * offer; a chat whose model lacks the configured level keeps that model's own default (decided on the server).
  */
-function DefaultThinkingRow() {
+export function DefaultThinkingRow() {
 	const t = useT(M);
 	const host = useStore((s) => s.hostSettings);
 	const models = useStore((s) => s.models);
@@ -988,6 +991,7 @@ const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; loca
 		{ id: "general", icon: SlidersHorizontal },
 		{ id: "appearance", icon: Palette },
 		{ id: "chat", icon: MessagesSquare },
+		{ id: "defaultModels", icon: Star },
 		{ id: "agents", icon: Bot },
 		{ id: "account", icon: UserRound },
 		{ id: "gateways", icon: Network },
@@ -1079,6 +1083,7 @@ export function SettingsView() {
 				{tab === "general" && <GeneralSettings />}
 				{tab === "appearance" && <AppearanceSettings />}
 				{tab === "chat" && <ChatSettings />}
+				{tab === "defaultModels" && <DefaultModelsSettings />}
 				{tab === "agents" && <AgentsSettings />}
 				{tab === "account" && <AccountView />}
 				{tab === "gateways" && <GatewaysView />}

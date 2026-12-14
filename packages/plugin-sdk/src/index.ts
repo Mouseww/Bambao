@@ -390,6 +390,8 @@ export interface PluginContext {
 	callPlugin(plugin: string, method: string, params?: Record<string, unknown>): Promise<unknown>;
 	/** Whether a saved or open session with this id exists. */
 	sessionExists(sessionId: string): Promise<boolean>;
+	/** The model Settings picks for this plugin's place (else the global default); undefined when the user set none. */
+	defaultModel(): ModelRef | undefined;
 	/** Observe chats (signals, settled runs, transcripts), read-only. */
 	sessions: PluginSessions;
 	/**

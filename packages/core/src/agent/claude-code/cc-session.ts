@@ -589,6 +589,13 @@ export class ClaudeCodeSession implements RuntimeSession {
 		this.q = undefined;
 		this.resume = this.persisted;
 	}
+	/** Claude Code's own models take every level; a gateway model only the ones the Center's thinking cap opens. */
+	private availableLevels(): ThinkingLevel[] {
+		if (this.model.provider === "claude-code") return CC_CAPABILITIES.thinkingLevels;
+		const m = this.services.gateway(this.model.provider)?.models.find((x) => x.id === this.model.id);
+		return CC_CAPABILITIES.thinkingLevels.filter((l) => (l === "max" ? m?.max : l === "xhigh" ? m?.xhigh || m?.max : true));
+	}
+
 	async setThinking(level: ThinkingLevel): Promise<void> {
 		// Claude Code has no "off": the lowest effort is the closest thing.
 		this.effort = level === "off" || level === "minimal" ? "low" : level;
@@ -629,7 +636,7 @@ export class ClaudeCodeSession implements RuntimeSession {
 			messages: this.messages(),
 			model: this.model,
 			thinkingLevel: this.effort ?? "medium",
-			availableThinkingLevels: CC_CAPABILITIES.thinkingLevels,
+			availableThinkingLevels: this.availableLevels(),
 			isStreaming: this.isStreaming,
 			queue: { steering: [], followUp: this.followUps.map((u) => u.text) },
 		} as RuntimeSnapshot;

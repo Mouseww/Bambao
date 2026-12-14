@@ -1,4 +1,4 @@
-import { MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT } from "@bambao/protocol";
+import { DEFAULT_MODEL_SURFACES, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT } from "@bambao/protocol";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolveDataDir } from "./legacy-migration.ts";
 import { join } from "node:path";
@@ -55,6 +55,18 @@ export interface BambaoConfig {
 	centerGatewayHidden: boolean;
 	/** Models the user hid from every picker, as `provider/modelId`. */
 	hiddenModels: string[];
+	/** Models chosen in Settings, by place (see DEFAULT_MODEL_SURFACES). */
+	defaultModels: Record<string, { provider: string; id: string }>;
+}
+
+function normalizeDefaultModels(raw: unknown): BambaoConfig["defaultModels"] {
+	const out: BambaoConfig["defaultModels"] = {};
+	if (!raw || typeof raw !== "object") return out;
+	for (const [surface, v] of Object.entries(raw as Record<string, unknown>)) {
+		const m = v as { provider?: unknown; id?: unknown } | null;
+		if ((DEFAULT_MODEL_SURFACES as readonly string[]).includes(surface) && typeof m?.provider === "string" && typeof m.id === "string" && m.provider && m.id) out[surface] = { provider: m.provider, id: m.id };
+	}
+	return out;
 }
 
 function normalizeNetwork(raw: Partial<NetworkConfig> | undefined): NetworkConfig {
@@ -72,7 +84,7 @@ export function defaultDataDir(): string {
 	return resolveDataDir().dataDir;
 }
 
-const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false, hiddenModels: [] };
+const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false, hiddenModels: [], defaultModels: {} };
 
 /** config.json holds API keys, so it is always written owner-only. */
 export class ConfigStore {
@@ -107,6 +119,7 @@ export class ConfigStore {
 				worktreeAutoPull: raw.worktreeAutoPull === true,
 				recycleDays: typeof raw.recycleDays === "number" && raw.recycleDays >= 1 ? Math.floor(raw.recycleDays) : 0,
 				centerGatewayHidden: raw.centerGatewayHidden === true,
+				defaultModels: normalizeDefaultModels(raw.defaultModels),
 				hiddenModels: Array.isArray(raw.hiddenModels) ? raw.hiddenModels.filter((k): k is string => typeof k === "string") : [],
 				goalTurns: typeof raw.goalTurns === "number" && raw.goalTurns >= 1 ? Math.floor(raw.goalTurns) : 0,
 				// Out-of-range values are dropped rather than clamped: the caller falls back to the default.
@@ -173,6 +186,16 @@ export class ConfigStore {
 		if (patch.default !== undefined) this.config.worktreeDefault = patch.default;
 		if (patch.strategy !== undefined) this.config.worktreeStrategy = patch.strategy === "squash" ? "" : patch.strategy;
 		if (patch.autoPull !== undefined) this.config.worktreeAutoPull = patch.autoPull;
+		await this.persist();
+	}
+
+	/** Sets (or, with null, clears) the model of one place. Unknown places are ignored. */
+	async setDefaultModel(surface: string, model: { provider: string; id: string } | null): Promise<void> {
+		if (!(DEFAULT_MODEL_SURFACES as readonly string[]).includes(surface)) return;
+		const next = { ...this.config.defaultModels };
+		if (model) next[surface] = { provider: model.provider, id: model.id };
+		else delete next[surface];
+		this.config.defaultModels = next;
 		await this.persist();
 	}
 

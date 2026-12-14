@@ -38,7 +38,7 @@ const M = defineMessages({
 		timeout: "回答超时",
 		failed: "回答失败：{error}",
 		model: "回答用的模型（只影响这里）",
-		defaultModel: "默认",
+		defaultModel: "跟随默认模型",
 	},
 	en: {
 		scope: "Answers from this conversation · never added to it, never changes files",
@@ -67,7 +67,7 @@ const M = defineMessages({
 		timeout: "Timed out",
 		failed: "Failed: {error}",
 		model: "Model for answers here (only affects this panel)",
-		defaultModel: "Default",
+		defaultModel: "Follow the default model",
 	},
 });
 

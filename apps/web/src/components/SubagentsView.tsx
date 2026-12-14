@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { confirmDialog, promptDialog } from "../lib/dialogs.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { onPluginChange, pluginCall, toast, useStore } from "../lib/store.ts";
+import { DefaultModelLink, useDefaultModel } from "./DefaultModelNote.tsx";
 import { Badge, Button, Empty, Field, Input, PageHeader, Select, Textarea } from "./ui.tsx";
 
 const M = defineMessages({
@@ -41,6 +42,7 @@ const M = defineMessages({
 		modeAppend: "append · 在 PI 默认提示词之后追加",
 		model: "模型",
 		modelInherit: "继承主代理当前模型",
+		modelDefault: "跟随默认模型",
 		thinking: "思考强度",
 		thinkingDefault: "代理默认",
 		toolsLabel: "可用工具",
@@ -121,6 +123,7 @@ const M = defineMessages({
 		modeAppend: "append · added after PI's default prompt",
 		model: "Model",
 		modelInherit: "Inherit the main agent's model",
+		modelDefault: "Follow the default model",
 		thinking: "Thinking level",
 		thinkingDefault: "Agent default",
 		toolsLabel: "Tools",
@@ -368,6 +371,7 @@ function LimitsCard() {
 function AgentEditor({ name, clis, onChanged, onDuplicate, onRemoved }: { name: string; clis: Record<string, boolean>; onChanged: () => Promise<void>; onDuplicate: (a: Full) => void; onRemoved: () => void }) {
 	const t = useT(M);
 	const models = useStore((s) => s.models);
+	const defaultModel = useDefaultModel("subagents");
 	const [full, setFull] = useState<Full | null>(null);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [saved, setSaved] = useState<Draft | null>(null);
@@ -491,7 +495,7 @@ function AgentEditor({ name, clis, onChanged, onDuplicate, onRemoved }: { name: 
 						<Input value={draft.model} onChange={(e) => set("model", e.target.value)} placeholder="sonnet" className="font-mono" />
 					) : (
 					<Select value={draft.model} onChange={(e) => set("model", e.target.value)}>
-						<option value="">{t("modelInherit")}</option>
+						<option value="">{defaultModel ? `${t("modelDefault")} · ${defaultModel.id}` : t("modelInherit")}</option>
 						{modelOptions.map((m) => (
 							<option key={m} value={m}>
 								{m}
@@ -499,6 +503,7 @@ function AgentEditor({ name, clis, onChanged, onDuplicate, onRemoved }: { name: 
 						))}
 					</Select>
 					)}
+					{!cli && !draft.model && defaultModel && <DefaultModelLink surface="subagents" />}
 				</Field>
 				<Field label={t("thinking")}>
 					<Select value={draft.thinking} onChange={(e) => set("thinking", e.target.value)}>

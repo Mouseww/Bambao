@@ -22,6 +22,7 @@ const M = defineMessages({
 		hint: "↑↓ 选择 · 回车打开 · Esc 关闭",
 		general: "通用",
 		appearance: "外观",
+		defaultModels: "默认模型",
 		chat: "对话",
 		agents: "Agent",
 		account: "Bambao 账号",
@@ -63,6 +64,7 @@ const M = defineMessages({
 		hint: "↑↓ select · Enter open · Esc close",
 		general: "General",
 		appearance: "Appearance",
+		defaultModels: "Default models",
 		chat: "Chat",
 		agents: "Agents",
 		account: "Bambao account",
@@ -89,7 +91,7 @@ const M = defineMessages({
 	},
 });
 
-const TABS: SettingsTab[] = ["general", "appearance", "chat", "agents", "gateways", "voice", "pet", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
+const TABS: SettingsTab[] = ["general", "appearance", "chat", "defaultModels", "agents", "gateways", "voice", "pet", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
 
 interface Item {
 	id: string;

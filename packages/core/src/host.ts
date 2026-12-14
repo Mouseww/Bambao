@@ -46,6 +46,7 @@ import {
 	type SessionSnapshot,
 	type SessionSummary,
 	type SessionWorktree,
+	type DefaultModelSurface,
 	type SubscriptionModel,
 	type WorktreeSetting,
 	type WorktreeStrategy,
@@ -254,7 +255,7 @@ export class BambaoHost {
 	private readonly ask = new AskService({
 		store: new AskStore(() => join(this.runtime.dataDir, "sessions", "ask")),
 		messages: (id) => this.require(id).session.messages(),
-		model: (id, preferred) => this.askModel(id, preferred),
+		model: (id, preferred) => this.askModel(id, preferred ?? this.defaultModelFor("ask")),
 		emit: (id, event) => this.listener.event(id, event),
 	});
 
@@ -311,6 +312,7 @@ export class BambaoHost {
 			return { static: { sections: { extra_folders: `Additional project folders (the working folder is the primary one; these are also part of the project, read and edit files there by absolute path):
 ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		});
+		runtime.plugins.defaultModelFor = (surface) => this.defaultModelFor(surface);
 		runtime.plugins.runAgent = (opts) => this.runAgent(opts);
 		runtime.plugins.openSession = (opts) => this.openSession(opts);
 		runtime.plugins.sessionAccess = (id) => this.sessionAccess(id);
@@ -1348,6 +1350,16 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return { path: dir, parent: parent === dir ? null : parent, dirs, roots, home, ...(configured ? { workspaceRoot: configured } : {}) };
 	}
 
+	/**
+	 * The model Settings picks for a place: its own, else the global default; undefined when neither is set or the
+	 * model is gone, so the place keeps behaving as it did before defaults existed.
+	 */
+	defaultModelFor(surface: DefaultModelSurface): ModelRef | undefined {
+		const all = this.runtime.config.get().defaultModels;
+		const ref = all[surface] ?? all.global;
+		return ref && this.pi?.getModel(ref.provider, ref.id) ? { provider: ref.provider, id: ref.id } : undefined;
+	}
+
 	/** Drops the models the user hid in the subscription manage page. */
 	private visibleModels<T extends { provider: string; id: string }>(models: T[]): T[] {
 		const hidden = new Set(this.runtime.config.get().hiddenModels);
@@ -1361,7 +1373,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	private hostSettings(): HostSettings {
-		return { autoCompaction: this.pi?.autoCompaction() ?? true, workspaceRoot: this.workspaceRoot(), defaultAgent: this.defaultAgent(), defaultPermission: this.defaultPermission(), defaultThinking: this.defaultThinking(), goalTurns: this.runtime.config.get().goalTurns || GOAL_DEFAULT_TURNS, compactPercent: this.compactPercent(), worktreeMode: this.worktreeMode(), worktreeDefault: this.runtime.config.get().worktreeDefault, worktreeStrategy: this.worktreeStrategy(), worktreeAutoPull: this.runtime.config.get().worktreeAutoPull, recycleDays: this.runtime.config.get().recycleDays };
+		return { autoCompaction: this.pi?.autoCompaction() ?? true, workspaceRoot: this.workspaceRoot(), defaultAgent: this.defaultAgent(), defaultPermission: this.defaultPermission(), defaultThinking: this.defaultThinking(), goalTurns: this.runtime.config.get().goalTurns || GOAL_DEFAULT_TURNS, compactPercent: this.compactPercent(), worktreeMode: this.worktreeMode(), worktreeDefault: this.runtime.config.get().worktreeDefault, worktreeStrategy: this.worktreeStrategy(), worktreeAutoPull: this.runtime.config.get().worktreeAutoPull, recycleDays: this.runtime.config.get().recycleDays, defaultModels: this.runtime.config.get().defaultModels };
 	}
 
 	/** The permission mode new chats start in; unknown values (a hand-edited config) fall back to asking first. */
@@ -1448,6 +1460,12 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				// A guest's chat belongs to the machine's user, and starts no higher than the guest may drive it.
 				const grant = this.shares.grantOf(caller.identity.share.grantId);
 				if (grant && !modeWithin(live.gate.mode, grant.maxMode)) live.gate.setMode(grant.maxMode);
+			}
+			// The model Settings picks for new chats; a chat made for another agent keeps that agent's own models.
+			if (!kind || kind === "pi") {
+				const preset = this.defaultModelFor("newChat");
+				const own = live.session.snapshotState().model;
+				if (preset && (own?.provider !== preset.provider || own.id !== preset.id)) await live.session.setModel(preset).catch(() => undefined);
 			}
 			// The configured starting level, if this model offers it; otherwise keep the model's own default.
 			const wanted = this.defaultThinking();
@@ -1657,7 +1675,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		},
 
 		"settings.get": () => this.hostSettings(),
-		"settings.set": async ({ autoCompaction, workspaceRoot, defaultAgent, defaultPermission, defaultThinking, goalTurns, compactPercent, worktreeMode, worktreeDefault, worktreeStrategy, worktreeAutoPull, recycleDays }) => {
+		"settings.set": async ({ defaultModels, autoCompaction, workspaceRoot, defaultAgent, defaultPermission, defaultThinking, goalTurns, compactPercent, worktreeMode, worktreeDefault, worktreeStrategy, worktreeAutoPull, recycleDays }) => {
 			if (typeof autoCompaction === "boolean") {
 				await this.pi?.setAutoCompaction(autoCompaction);
 				// Live sessions cache their own SettingsManager.
@@ -1682,6 +1700,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				if (worktreeStrategy !== undefined && !["squash", "merge", "apply"].includes(worktreeStrategy)) throw new AppError("generic");
 				await this.runtime.config.setWorktree({ mode: worktreeMode, default: typeof worktreeDefault === "boolean" ? worktreeDefault : undefined, strategy: worktreeStrategy, autoPull: typeof worktreeAutoPull === "boolean" ? worktreeAutoPull : undefined });
 			}
+			for (const [surface, model] of Object.entries(defaultModels ?? {})) await this.runtime.config.setDefaultModel(surface, model);
 			if (typeof recycleDays === "number") await this.runtime.config.setRecycleDays(recycleDays);
 			if (typeof compactPercent === "number") await this.runtime.config.setCompactPercent(compactPercent);
 			if (typeof defaultThinking === "string") {

@@ -41,6 +41,8 @@ export interface PiRunnerDeps {
 	agentDir: string;
 	/** The chat's current model, for agents that do not name one. */
 	parentModel: () => string | undefined;
+	/** The model Settings picks for subagents (`provider/id`); wins over the chat's model when the agent names none. */
+	defaultModel?: () => string | undefined;
 	parentThinking: () => Level | undefined;
 }
 
@@ -70,7 +72,7 @@ export function createPiRunner(deps: PiRunnerDeps) {
 	return async function runPi(job: RunJob, hooks: RunHooks, signal: AbortSignal): Promise<string> {
 		// Imported here, not at the top: this module is loaded even when the PI packages are not installed.
 		const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } = await import("@earendil-works/pi-coding-agent");
-		const requested = job.model?.trim() || deps.parentModel() || "";
+		const requested = job.model?.trim() || deps.defaultModel?.() || deps.parentModel() || "";
 		const { model: modelSpec, level } = splitModel(requested);
 		const model = modelSpec ? find(modelSpec) : undefined;
 		if (modelSpec && !model) throw new Error(`找不到模型 ${modelSpec}。请到子代理设置里重新选择，或留空以继承当前对话的模型`);

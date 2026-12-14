@@ -28,7 +28,7 @@ import type {
 	StreamPublishOptions,
 	WorkspaceRef,
 } from "@bambao/plugin-sdk";
-import { AppError, type ChatMessage, encodeError, type GatewayConfig, type PanelInfo, type PluginFile, type PluginInfo, type PluginInstallResult, type RunAccess } from "@bambao/protocol";
+import { AppError, type ChatMessage, type DefaultModelSurface, encodeError, type ModelRef, type GatewayConfig, type PanelInfo, type PluginFile, type PluginInfo, type PluginInstallResult, type RunAccess } from "@bambao/protocol";
 import { type Captured, type CapturedCommand, captureExtension, type Handler, HOOK_NAMES, type HookName } from "./agent/facade/pi-facade.ts";
 
 export interface PluginRoute {
@@ -201,6 +201,9 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
  * Loads, unloads and re-loads plugins while the app runs. Nothing a plugin registers outlives its
  * `Registration`; live chats pick changes up through `reloadSessions()` and `dynamicExtension()`.
  */
+/** Which Settings place a plugin's model calls belong to. */
+const PLUGIN_SURFACES: Record<string, DefaultModelSurface> = { groups: "groups", automations: "automations", flows: "automations", subagents: "subagents", pet: "observe", studio: "studio" };
+
 export class PluginHost {
 	readonly stores = new Map<string, KnowledgeStoreFactory>();
 	/** Keyed by `<plugin>/<method>`. */
@@ -210,6 +213,8 @@ export class PluginHost {
 	workspaces: () => Promise<WorkspaceRef[]> = async () => [];
 	/** Context the host itself adds for every session (e.g. a project's additional folders). */
 	readonly hostProviders: ContextProvider[] = [];
+	/** Wired by the session host: the model Settings picks for a place (undefined when none is set). */
+	defaultModelFor: (surface: DefaultModelSurface) => ModelRef | undefined = () => undefined;
 	runAgent: (options: AgentRunOptions) => Promise<AgentRunResult> = async () => {
 		throw new AppError("pluginBackgroundUnsupported");
 	};
@@ -761,7 +766,11 @@ export class PluginHost {
 
 	private context(name: string, entry: Entry, reg: Registration): PluginContext {
 		const prefix = (msg: string) => `[plugin:${name}] ${msg}`;
+		// The place a plugin's own model calls belong to in Settings; the rest follow the global default.
+		const surface: DefaultModelSurface = PLUGIN_SURFACES[name] ?? "global";
+		const defaultModel = () => this.defaultModelFor(surface);
 		return {
+			defaultModel,
 			host: this.options.host,
 			dataDir: join(this.options.dataDir, "plugin-data", name),
 			agentDir: this.options.agentDir,
@@ -774,11 +783,12 @@ export class PluginHost {
 			settings: this.options.settings(name),
 			gateways: () => this.options.gateways(),
 			workspaces: () => this.workspaces(),
-			runAgent: (options) => this.runAgent(options),
+			// A run that names no model, on PI, uses the Settings default; another agent runtime has its own models.
+			runAgent: (options) => this.runAgent(!options.model && (!options.runtime || options.runtime === "pi") && !options.sessionId ? { ...options, ...(defaultModel() ? { model: defaultModel() } : {}) } : options),
 			openSession: (options) => this.openSession(options),
 			sessionAccess: (id) => this.sessionAccess(id),
 			sessionExists: (id) => this.sessionExists(id),
-			complete: (options) => this.complete(options),
+			complete: (options) => this.complete(!options.model && defaultModel() ? { ...options, model: defaultModel() } : options),
 			sessions: {
 				onActivity: (fn) => {
 					reg.activity.push(fn);

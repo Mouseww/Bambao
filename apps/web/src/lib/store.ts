@@ -11,6 +11,7 @@ import type {
 	ToolResultMessage,
 	CommandInfo,
 	HostSettings,
+	DefaultModelSurface,
 	HostInfo,
 	SessionWorktree,
 	WorktreeOverride,
@@ -192,7 +193,7 @@ function savedSort(): SubagentSort {
 	return v === "started" || v === "ended" ? v : "status";
 }
 
-export type SettingsTab = "general" | "appearance" | "chat" | "agents" | "account" | "gateways" | "mcp" | "connectors" | "skills" | "modes" | "subagents" | "market" | "veil" | "logs" | "plugins" | "voice" | "pet" | "channels" | "network" | "shares" | "runtimes" | "platforms" | "ssh" | "usage" | "about";
+export type SettingsTab = "general" | "appearance" | "chat" | "defaultModels" | "agents" | "account" | "gateways" | "mcp" | "connectors" | "skills" | "modes" | "subagents" | "market" | "veil" | "logs" | "plugins" | "voice" | "pet" | "channels" | "network" | "shares" | "runtimes" | "platforms" | "ssh" | "usage" | "about";
 /** A question a delegated run asked and is waiting on (plugins/assistant/src/ask.ts). */
 export interface PendingQuestion {
 	id: string;
@@ -909,7 +910,7 @@ export async function refreshHostInfo(): Promise<void> {
 	if (hostInfo) set({ hostInfo });
 }
 
-export async function updateHostSettings(patch: Partial<HostSettings>): Promise<void> {
+export async function updateHostSettings(patch: Partial<Omit<HostSettings, "defaultModels">> & { defaultModels?: Partial<Record<DefaultModelSurface, ModelRef | null>> }): Promise<void> {
 	const hostSettings = await call((c) => c.rpc("settings.set", patch));
 	if (hostSettings) applyHostSettings(hostSettings);
 	// A switch flipped earlier on the new-chat page would keep overriding the setting just changed: start from the setting again.
@@ -1376,13 +1377,13 @@ export async function materializeWorkspace(): Promise<boolean> {
 async function createIn(path: string, prev: State["session"], made?: SessionSnapshot): Promise<void> {
 	const model = prev?.model ?? get().draftModel;
 	const draftWasPi = get().draftRuntime === "pi";
-	const thinking = draftWasPi ? prev?.thinkingLevel : undefined;
+	const thinking = (draftWasPi ? prev?.thinkingLevel : undefined) ?? get().draftThinking ?? undefined;
 	const permission = prev?.permissionMode ?? get().draftPermission;
 	const mode = get().draftMode;
 	await createSession(path, made);
 	const created = get().session;
 	if (!created || created.id === prev?.id) return;
-	set({ draftModel: null, draftPermission: defaultPermission(), draftMode: null });
+	set({ draftModel: null, draftPermission: defaultPermission(), draftMode: null, draftThinking: null });
 	if (mode) await pluginCall("modes", "override", { session: created.id, id: mode });
 	if (permission !== created.permissionMode) await setPermissionMode(permission);
 	if (draftWasPi && model && (created.model?.provider !== model.provider || created.model.id !== model.id)) await setModel(model);
@@ -1781,7 +1782,12 @@ export async function setModel(model: ModelRef): Promise<void> {
 
 export async function setThinking(level: ThinkingLevel): Promise<void> {
 	const session = get().session;
-	if (session) await call((c) => c.rpc("thinking.set", { sessionId: session.id, level }));
+	// A new chat that has no session yet keeps the choice and applies it when the chat is made.
+	if (!session) {
+		set({ draftThinking: level });
+		return;
+	}
+	await call((c) => c.rpc("thinking.set", { sessionId: session.id, level }));
 }
 
 export async function setPermissionMode(mode: PermissionMode): Promise<void> {

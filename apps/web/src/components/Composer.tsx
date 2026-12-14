@@ -15,6 +15,7 @@ import { loadDraft, NEW_CHAT_DRAFT, newChatDraft, saveDraft, switchDraft } from 
 import { aliasKey, type SendMode, setPrefs, usePrefs } from "../lib/prefs.ts";
 import { useChoiceFor } from "../lib/choice.ts";
 import { abortRun, openAskTab, openSettings, pluginCall, sendPrompt, setGoalCompose, setGoalObjective, setModel, setPermissionMode, setThinking, toast, useSessionPick, useSpace, useStore, materializeWorkspace } from "../lib/store.ts";
+import { DefaultModelTag } from "./DefaultModelNote.tsx";
 import { sendAsk } from "../lib/ask.ts";
 import { BACK_LAYER, useBackLayer } from "../lib/back.ts";
 import { useIsMobile, useVisualViewport } from "../lib/viewport.ts";
@@ -275,8 +276,7 @@ function ModelPicker({ end = false, compact = false }: { end?: boolean; compact?
 	const label = current ? ((current && aliases[aliasKey(current.provider, current.id)]) || info?.name || current.id) : t("pickModel");
 	const channel = current ? groupName(current.provider) : "";
 	// Thinking effort lives in this popover; the bars on the button show the current level.
-	const effortLevels = useStore((s) => s.session?.availableThinkingLevels ?? NO_LEVELS);
-	const effortLevel = useStore((s) => s.session?.thinkingLevel ?? "off");
+	const { levels: effortLevels, level: effortLevel } = useEffort();
 	const effortList = effortLevels.filter((l) => l !== "off");
 	const effortSteps = effortLevels.length > 1 ? effortList.length : 0;
 	const effortLit = (effortList as ThinkingLevel[]).indexOf(effortLevel) + 1;
@@ -295,6 +295,7 @@ function ModelPicker({ end = false, compact = false }: { end?: boolean; compact?
 ${current.provider}/${current.id}` : undefined}
 			>
 				<span className="min-w-0 truncate">{label}</span>
+				<DefaultModelTag model={current} />
 				{effortSteps > 0 && <EffortBars value={effortLit} total={effortSteps} />}
 				{!end && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
@@ -521,11 +522,40 @@ function EffortBars({ value, total }: { value: number; total: number }) {
 // Selectors must return a stable reference: a fresh [] per call makes zustand re-render forever.
 const NO_LEVELS: ThinkingLevel[] = [];
 
+/**
+ * The thinking level on offer and the one chosen. An open chat answers for itself; a new chat that has no session yet
+ * offers what its model (else its agent) supports and keeps the pick until the chat is made.
+ */
+function useEffort(): { levels: ThinkingLevel[]; level: ThinkingLevel } {
+	const sessionLevels = useStore((s) => s.session?.availableThinkingLevels);
+	const sessionLevel = useStore((s) => s.session?.thinkingLevel);
+	const hasSession = useStore((s) => !!s.session);
+	const draftModel = useStore((s) => s.draftModel);
+	const draftThinking = useStore((s) => s.draftThinking);
+	const models = useStore((s) => s.models);
+	const runtimes = useStore((s) => s.runtimes);
+	const agent = useStore((s) => s.draftAgentId);
+	const preferred = useStore((s) => s.hostSettings?.defaultThinking);
+	const gateways = useStore((s) => s.gateways);
+	return useMemo(() => {
+		if (hasSession) return { levels: sessionLevels ?? NO_LEVELS, level: sessionLevel ?? "off" };
+		const info = draftModel ? models.find((m) => m.provider === draftModel.provider && m.id === draftModel.id) : undefined;
+		const base = runtimes.find((r) => r.id === agent)?.capabilities.thinkingLevels ?? NO_LEVELS;
+		// xhigh and max are opt-in per gateway model (the Center's thinking cap). A runtime that lists fixed levels
+		// must not offer them for a model that did not opt in, nor before any model is picked.
+		const gateway = draftModel ? gateways.find((g) => g.id === draftModel.provider) : undefined;
+		const opted = gateway?.models.find((m) => m.id === draftModel?.id);
+		const capped = !draftModel || gateway ? base.filter((l) => (l === "max" ? opted?.max : l === "xhigh" ? opted?.xhigh || opted?.max : true)) : base;
+		const levels = info?.thinkingLevels ?? capped;
+		const wanted = draftThinking ?? (preferred || "medium");
+		return { levels, level: levels.includes(wanted) ? wanted : (levels.includes("medium") ? "medium" : (levels[0] ?? "off")) };
+	}, [hasSession, sessionLevels, sessionLevel, draftModel, draftThinking, models, runtimes, agent, preferred, gateways]);
+}
+
 /** The thinking-effort slider; shown inside the model popover and in the expanded editor's effort popover. */
 function EffortSlider() {
 	const t = useT(M);
-	const levels = useStore((s) => s.session?.availableThinkingLevels ?? NO_LEVELS);
-	const level = useStore((s) => s.session?.thinkingLevel ?? "off");
+	const { levels, level } = useEffort();
 	if (levels.length <= 1) return null;
 	const index = Math.max(levels.indexOf(level), 0);
 	const pos = (i: number) => (levels.length > 1 ? (i / (levels.length - 1)) * 100 : 0);
@@ -573,8 +603,7 @@ function EffortSlider() {
 
 function EffortPicker() {
 	const t = useT(M);
-	const levels = useStore((s) => s.session?.availableThinkingLevels ?? NO_LEVELS);
-	const level = useStore((s) => s.session?.thinkingLevel ?? "off");
+	const { levels, level } = useEffort();
 	const locked = settingsLocked(useSharedGrant(useStore((s) => s.session?.id)));
 	const { open, setOpen, ref } = usePopover();
 	if (levels.length <= 1) return null;
