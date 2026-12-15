@@ -62,6 +62,15 @@ describe("agent CLI installs", () => {
 		expect(env.PATH).toBeUndefined();
 	});
 
+	it("shares one in-flight npm probe across agents and retries on the next refresh", async () => {
+		const first = npmAvailable();
+		expect(npmAvailable()).toBe(first);
+		await first;
+		const next = npmAvailable();
+		expect(next).not.toBe(first);
+		await next;
+	});
+
 	it("tells the settings page that a missing runtime is installable when npm works", async () => {
 		const data = dataDir();
 		const npm = await npmAvailable();

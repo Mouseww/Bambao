@@ -33,7 +33,7 @@ import { bindClient, openSession, pluginActive, setSpace, setView, toggleWorkben
 import { CONNECT_EVENT } from "./lib/platforms.ts";
 import { usePrefs } from "./lib/prefs.ts";
 import { useAutoSync } from "./components/PlatformSync.tsx";
-import { checkForUpdate, startIdleUpdater } from "./lib/updater.ts";
+import { checkForUpdate, startIdleUpdater, useUpdater } from "./lib/updater.ts";
 import { dismissSplash } from "./lib/splash.ts";
 import { useIsMobile } from "./lib/viewport.ts";
 import { decideAxis, EDGE_START_MAX, EDGE_START_MIN, hasHorizontalScroller, shouldCloseAfterDrag, shouldOpenAfterDrag } from "./lib/drawerGesture.ts";
@@ -413,9 +413,11 @@ export function App() {
 	// one-time. After a few seconds without an answer, ask the shell whether its process still runs and start a fresh one only if
 	// not. (Not an HTTP check from the page: that is a cross-origin read the server never allows, so it always said "dead" and a
 	// short drop killed a healthy server.)
+	// The installer deliberately stops the backend to release locked files.
+	const installingUpdate = useUpdater((s) => s.phase === "installing" && s.downloaded);
 	const [recovery, setRecovery] = useState<Recovery>({ state: "idle" });
 	useEffect(() => {
-		if (!target || target.label !== "local" || conn !== "closed") {
+		if (installingUpdate || !target || target.label !== "local" || conn !== "closed") {
 			if (conn === "open") setRecovery({ state: "idle" });
 			return;
 		}
@@ -437,7 +439,7 @@ export function App() {
 			dead = true;
 			window.clearTimeout(timer);
 		};
-	}, [target, conn, recovery.state === "failed"]);
+	}, [target, conn, installingUpdate, recovery.state === "failed"]);
 
 	// No agent runtime works yet (the installer carries none): offer to install one, PI preselected. Any usable one ends it.
 	const [agentSkipped, setAgentSkipped] = useState(false);

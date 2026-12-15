@@ -92,7 +92,7 @@ export function UpdateDialog({ remote = false }: { remote?: boolean }) {
 							{t("later")}
 						</Button>
 					)}
-					<Button variant="primary" autoFocus disabled={installing} onClick={() => void installUpdate()}>
+					<Button variant="primary" disabled={installing} onClick={() => void installUpdate()}>
 						{installing ? t("installing") : t(isAndroid() ? "downloadApk" : "install")}
 					</Button>
 				</div>

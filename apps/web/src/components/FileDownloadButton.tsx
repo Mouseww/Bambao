@@ -15,6 +15,7 @@ const M = defineMessages({
  */
 export type FileScopeValue = { cwd: string; exists: (path: string) => Promise<boolean> };
 export const FileScope = createContext<FileScopeValue | null>(null);
+const InsideFileLink = createContext(false);
 
 /** Whether `path` is a file the current scope can reach (null while asking), and the folder it is relative to. */
 function useFileCheck(path: string): { exists: boolean | null; cwd: string } {
@@ -70,6 +71,11 @@ export function DownloadButton({ path, name, className = "" }: { path: string; n
 
 /** Inline code that names a file the open conversation really has: the code, then a download button. Any other inline code is left plain. */
 export function PathCode({ path, children }: { path: string; children: React.ReactNode }) {
+	if (useContext(InsideFileLink)) return <code>{children}</code>;
+	return <InlineFile path={path}>{children}</InlineFile>;
+}
+
+function InlineFile({ path, children }: { path: string; children: React.ReactNode }) {
 	const viewer = useStore((s) => pluginActive(s.plugins, "workbench"));
 	const { exists, cwd } = useFileCheck(path);
 	return (
@@ -82,6 +88,9 @@ export function PathCode({ path, children }: { path: string; children: React.Rea
 					role="link"
 					tabIndex={0}
 					onClick={() => (viewer ? openFile(path, cwd) : void downloadFile(path))}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") e.currentTarget.click();
+					}}
 				>
 					{children}
 				</code>
@@ -93,31 +102,28 @@ export function PathCode({ path, children }: { path: string; children: React.Rea
 	);
 }
 
-/**
- * A Markdown link whose target is a file on the server, e.g. `[下载 PPT](/data/out.pptx)`. Opened as a web address it would
- * be a 404 on our own site, so a click downloads it the way the workspace does. A file the conversation cannot reach
- * stays plain text instead of a link that leads nowhere.
- */
+/** File names open in the same viewer as inline paths. Keep the download action outside the link. */
 export function FileLink({ path, children }: { path: string; children: React.ReactNode }) {
-	const { exists } = useFileCheck(path);
-	const [busy, setBusy] = useState(false);
-	if (exists === false) return <span title={path}>{children}</span>;
+	const viewer = useStore((s) => pluginActive(s.plugins, "workbench"));
+	const { exists, cwd } = useFileCheck(path);
+	const label = <InsideFileLink.Provider value={true}>{children}</InsideFileLink.Provider>;
+	if (!exists) return <span title={path}>{label}</span>;
 	return (
-		<a
-			href={path}
-			data-file-link=""
-			title={path}
-			aria-busy={busy || undefined}
-			onClick={(e) => {
-				e.preventDefault();
-				if (busy || !exists) return;
-				setBusy(true);
-				void downloadFile(path).finally(() => setBusy(false));
-			}}
-			className={busy ? "cursor-progress" : undefined}
-		>
-			{children}
-			{busy ? <LoaderCircle className="ml-0.5 inline size-3.5 animate-spin align-middle" /> : <Download className="ml-0.5 inline size-3.5 align-middle" />}
-		</a>
+		<>
+			<a
+				href={path}
+				data-file-link=""
+				title={path}
+				onClick={(e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					if (viewer) openFile(path, cwd);
+					else void downloadFile(path);
+				}}
+			>
+				{label}
+			</a>
+			<DownloadButton path={path} className="ml-0.5 align-middle" />
+		</>
 	);
 }

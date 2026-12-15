@@ -60,7 +60,7 @@ function LocalImage({ path, alt }: { path: string; alt: string }) {
 /** Inline code naming a file gets a download button once the server confirms the file is there; blocks and other code stay as they are. */
 const components = {
 	pre: CodeBlock,
-	// A link to a file on the server downloads it; web links stay links (opened outside the app by links.ts).
+	// A link to a file on the server opens its preview; web links stay links (opened outside the app by links.ts).
 	a({ href, children, node: _node, ...rest }: React.ComponentPropsWithoutRef<"a"> & { node?: unknown }) {
 		const path = fileLinkPath(href);
 		if (path) return <FileLink path={path}>{children}</FileLink>;
@@ -86,7 +86,7 @@ const components = {
 	},
 };
 
-/** The default filter drops `C:\...` and `file:` targets as unsafe schemes; file paths are kept so FileLink can download them. */
+/** The default filter drops `C:\...` and `file:` targets as unsafe schemes; keep file paths for FileLink. */
 const urlTransform = (url: string): string => (fileLinkPath(url) ? url : defaultUrlTransform(url));
 
 const remarkPlugins = [remarkGfm];

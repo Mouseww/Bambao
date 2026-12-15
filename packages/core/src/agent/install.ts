@@ -81,7 +81,19 @@ export function withAgentBin(dataDir: string, env: Record<string, string | undef
 	return { ...env, [key]: [...parts, ...dirs.filter((d) => !parts.includes(d))].filter(Boolean).join(sep) };
 }
 
-const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
+// npm.cmd needs a shell. Run npm's JS entry directly so paths and package specs stay separate arguments.
+function npmCommand() {
+	if (process.platform !== "win32") return { command: "npm", prefix: [] };
+	for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+		const cli = join(dir, "node_modules/npm/bin/npm-cli.js");
+		if (existsSync(cli)) return { command: process.execPath, prefix: [cli] };
+	}
+	const found = resolveExecutable("npm");
+	if (found) return found;
+	const bundled = join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js");
+	if (existsSync(bundled)) return { command: process.execPath, prefix: [bundled] };
+	throw new Error("npm not found");
+}
 
 /** Registries tried in order when the user has not configured one: the official one, then a mirror reachable from mainland China. */
 export const NPM_REGISTRIES = ["https://registry.npmjs.org/", "https://registry.npmmirror.com/"];
@@ -116,7 +128,8 @@ export async function runNpmWithFallback(args: string[], timeoutMs: number): Pro
 
 export function runNpm(args: string[], timeoutMs: number): Promise<string> {
 	return new Promise((resolve, reject) => {
-		execFile(NPM, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, shell: process.platform === "win32" }, (err, stdout, stderr) => {
+		const { command, prefix } = npmCommand();
+		execFile(command, [...prefix, ...args], { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
 			if (err) {
 				const tail = `${stderr || stdout || ""}`.trim().split(/\r?\n/).slice(-6).join("\n");
 				reject(new Error(tail || (err instanceof Error ? err.message : String(err))));
@@ -128,7 +141,21 @@ export function runNpm(args: string[], timeoutMs: number): Promise<string> {
 }
 
 /** Node and npm must exist for any of this; the desktop and the server both ship or require Node. */
-export async function npmAvailable(): Promise<{ ok: true; version: string } | { ok: false; reason: string }> {
+type NpmStatus = { ok: true; version: string } | { ok: false; reason: string };
+let npmProbe: { path: string | undefined; result: Promise<NpmStatus> } | undefined;
+
+// runtime.list checks all enabled agents concurrently. Only share the in-flight probe.
+export function npmAvailable(): Promise<NpmStatus> {
+	const path = process.env.PATH;
+	if (npmProbe && npmProbe.path === path) return npmProbe.result;
+	const result = probeNpm().finally(() => {
+		if (npmProbe?.result === result) npmProbe = undefined;
+	});
+	npmProbe = { path, result };
+	return result;
+}
+
+async function probeNpm(): Promise<NpmStatus> {
 	try {
 		const version = (await runNpm(["--version"], 20_000)).trim();
 		return { ok: true, version };

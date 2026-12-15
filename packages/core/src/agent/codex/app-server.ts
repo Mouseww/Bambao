@@ -1,8 +1,7 @@
 // Client for `codex app-server`: JSON lines over stdio, JSON-RPC shaped but without the `jsonrpc` field
 // (docs/agent-runtime.md §12.2).
-import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { resolveExecutable } from "@bambao/subagents";
 
 export interface AppServerOptions {
 	env: Record<string, string | undefined>;
@@ -30,16 +29,8 @@ export function resolveCodexCommand(executable?: string): { command: string; arg
 		return { command: executable, args: ["app-server"], shell: false };
 	}
 	if (process.platform === "win32") {
-		try {
-			const found = execFileSync("where", ["codex"], { encoding: "utf8", windowsHide: true }).split(/\r?\n/).find((l) => l.trim());
-			if (found) {
-				const entry = join(dirname(found.trim()), "node_modules", "@openai", "codex", "bin", "codex.js");
-				if (existsSync(entry)) return { command: process.execPath, args: [entry, "app-server"], shell: false };
-			}
-		} catch {
-			/* not installed or not on PATH */
-		}
-		return { command: "codex", args: ["app-server"], shell: true };
+		const found = resolveExecutable("codex");
+		if (found) return { command: found.command, args: [...found.prefix, "app-server"], shell: false };
 	}
 	return { command: "codex", args: ["app-server"], shell: false };
 }

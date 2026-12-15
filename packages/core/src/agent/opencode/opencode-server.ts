@@ -103,7 +103,7 @@ export function resolveOpenCodeCommand(executable?: string, opts: { platform?: N
 			if (existsSync(shim)) return { command: shim, args: [], shell: true };
 		}
 	}
-	return { command: "opencode", args: [], shell: true };
+	return { command: "opencode", args: [], shell: false };
 }
 /** Kills a process and, on Windows, everything it started (shells, MCP servers). */
 function killTree(child: ChildProcess): void {

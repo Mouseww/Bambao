@@ -1,6 +1,6 @@
 import type { Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
-import { isAndroid, isDesktopShell, isTauri, localSupported } from "./backend.ts";
+import { isAndroid, isDesktopShell, isTauri, loadMode, localSupported, restartLocalBackend } from "./backend.ts";
 import { usePrefs } from "./prefs.ts";
 import { useStore } from "./store.ts";
 import { isNewer, isPrerelease } from "./version.ts";
@@ -157,7 +157,7 @@ async function installAndroid(): Promise<void> {
 /** No agent is working: no chat is streaming and no session in the list is running (automations and goals show up there too). */
 export function agentsIdle(): boolean {
 	const s = useStore.getState();
-	return !s.session?.isStreaming && !s.sessions.some((x) => x.running);
+	return s.booted && s.conn === "open" && !s.pendingWorkspace && !s.session?.isStreaming && !s.sessions.some((x) => x.running);
 }
 
 const IDLE_TICK_MS = 30_000;
@@ -171,12 +171,23 @@ const RECHECK_MS = 6 * 60 * 60_000;
  * install (which restarts the backend) waits until it is quiet again. Returns the stop function.
  */
 export function startIdleUpdater(): () => void {
+	if (!isDesktopShell() || isAndroid()) return () => {};
 	let idleSince: number | null = null;
+	// A short run can start and finish between two timer ticks, including during a download.
+	const unsubscribe = useStore.subscribe(() => {
+		if (idleSince !== null && !agentsIdle()) idleSince = null;
+	});
+	let active = true;
+	const idleLongEnough = () => {
+		if (!agentsIdle()) idleSince = null;
+		else idleSince ??= Date.now();
+		return idleSince !== null && Date.now() - idleSince >= IDLE_NEEDED_MS;
+	};
 	let lastCheck = Date.now();
 	let busy = false;
 	const tick = async () => {
-		if (busy || !usePrefs.getState().idleUpdate || isAndroid() || !(await updaterSupported())) return;
-		if (!agentsIdle()) {
+		if (busy) return;
+		if (!usePrefs.getState().idleUpdate || !agentsIdle() || useUpdater.getState().dismissed) {
 			idleSince = null;
 			return;
 		}
@@ -187,25 +198,32 @@ export function startIdleUpdater(): () => void {
 			lastCheck = Date.now();
 			await checkForUpdate(true);
 		}
-		if (useUpdater.getState().phase !== "available" || Date.now() - idleSince < IDLE_NEEDED_MS) return;
+		const current = useUpdater.getState();
+		if (!active || current.phase !== "available" || current.dismissed || !idleLongEnough()) return;
 		busy = true;
 		try {
 			// The dialog is for updates the user decides on; this one happens quietly.
 			useUpdater.setState({ dismissed: true });
-			await installUpdate(true);
+			await installUpdate({ idleLongEnough, active: () => active && usePrefs.getState().idleUpdate });
 		} finally {
+			idleSince = null;
 			busy = false;
 		}
 	};
 	const timer = setInterval(() => void tick(), IDLE_TICK_MS);
-	return () => clearInterval(timer);
+	return () => {
+		active = false;
+		unsubscribe();
+		clearInterval(timer);
+	};
 }
 
-/** Downloads first, then stops the local server (its files are locked on Windows) and installs. `whenIdle`: wait for a quiet moment before the restart. */
-export async function installUpdate(whenIdle = false): Promise<void> {
+/** A background download can finish during a run. Keep the verified package until the next quiet period. */
+export async function installUpdate(background?: { idleLongEnough: () => boolean; active: () => boolean }): Promise<void> {
 	if (isAndroid()) return installAndroid();
 	const update = pending;
-	if (!update) return;
+	if (!update || useUpdater.getState().phase === "installing") return;
+	let stopped = false;
 	useUpdater.setState({ phase: "installing", error: null, received: 0, total: null, downloaded: false });
 	const cancelled = new Promise<"cancelled">((resolve) => {
 		cancelDownload = () => resolve("cancelled");
@@ -213,11 +231,16 @@ export async function installUpdate(whenIdle = false): Promise<void> {
 	try {
 		const { invoke } = await import("@tauri-apps/api/core");
 		let received = 0;
+		let lastPaint = 0;
 		const done = update.download((ev) => {
 			if (ev.event === "Started") useUpdater.setState({ total: ev.data.contentLength ?? null });
 			else if (ev.event === "Progress") {
 				received += ev.data.chunkLength;
-				useUpdater.setState({ received });
+				const now = Date.now();
+				if (now - lastPaint >= 150 && cancelDownload) {
+					lastPaint = now;
+					useUpdater.setState({ received });
+				}
 			}
 		});
 		const outcome = await Promise.race([done.then(() => "done" as const), cancelled]);
@@ -226,22 +249,33 @@ export async function installUpdate(whenIdle = false): Promise<void> {
 			useUpdater.setState({ phase: "available", dismissed: false });
 			return;
 		}
-		useUpdater.setState({ downloaded: true });
-		cancelDownload = null;
-		if (whenIdle) {
-			// Restarting the backend would cut a running agent short: hold on until nothing runs (or the user turned this off).
-			while (!agentsIdle()) {
-				if (!usePrefs.getState().idleUpdate) {
-					useUpdater.setState({ phase: "available", dismissed: false });
-					return;
-				}
-				await new Promise((r) => setTimeout(r, 10_000));
+		while (background) {
+			if (!background.active()) {
+				useUpdater.setState({ phase: "available", dismissed: false, downloaded: false });
+				return;
 			}
+			if (background.idleLongEnough()) break;
+			await new Promise((resolve) => setTimeout(resolve, 10_000));
 		}
-		await invoke("stop_local_backend");
+		useUpdater.setState({ downloaded: true, received });
+		cancelDownload = null;
+		if (loadMode() === "local") {
+			await invoke("stop_local_backend");
+			stopped = true;
+		}
 		await update.install();
 		await invoke("relaunch_app");
 	} catch (e) {
-		useUpdater.setState({ phase: "error", error: errText(e), dismissed: false });
+		let error = errText(e);
+		if (stopped && loadMode() === "local") {
+			try {
+				await restartLocalBackend();
+			} catch (recovery) {
+				error += `\n${errText(recovery)}`;
+			}
+		}
+		useUpdater.setState({ phase: "error", error, dismissed: false });
+	} finally {
+		cancelDownload = null;
 	}
 }
