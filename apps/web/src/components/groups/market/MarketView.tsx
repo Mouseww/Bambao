@@ -182,7 +182,7 @@ function Card({ m, active, have, onOpen }: { m: MarketSummary; active: boolean; 
 			</span>
 			<span className="line-clamp-2 min-h-[38px] px-1.5 text-[12.5px] text-ink-400">{m.intro}</span>
 				<span className="flex items-center gap-2 px-1.5 pb-1 text-[11.5px] text-ink-500">
-				<span className="min-w-0 flex-1 truncate">{m.author ? m.author.nickname : t("collectedBy", { name: m.source?.name.split(/[\s(/（]/)[0] ?? "" })}</span>
+				<span className="min-w-0 flex-1 truncate">{m.anonymous ? t("anonymousBy") : m.author ? m.author.nickname : t("collectedBy", { name: m.source?.name.split(/[\s(/（]/)[0] ?? "" })}</span>
 				{m.runtime !== "pi" && <span className="rounded border border-ink-700 px-1.5 font-mono text-[10.5px] text-ink-300">{RUNTIME_LABEL[m.runtime]}</span>}
 				{m.lang !== "zh" && <span className="rounded border border-ink-700 px-1.5 font-mono text-[10.5px] text-ink-400">{t("english")}</span>}
 				<span className="inline-flex items-center gap-1">

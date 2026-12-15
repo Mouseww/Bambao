@@ -16,6 +16,8 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 
 function mapStrings(value: Json, key: string | undefined, f: (key: string | undefined, text: string) => string): Json {
 	if (typeof value === "string") return f(key, value);
+	// PI passes Gemini's live config.abortSignal alongside the JSON request.
+	if (value instanceof AbortSignal) return value;
 	if (Array.isArray(value)) return value.map((item) => mapStrings(item, undefined, f));
 	if (value && typeof value === "object") {
 		const sourceIsBinary =

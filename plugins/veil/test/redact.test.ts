@@ -92,6 +92,20 @@ describe("store", () => {
 });
 
 describe("walk round trip", () => {
+	it("preserves Gemini cancellation while masking request text", () => {
+		const controller = new AbortController();
+		const payload = { config: { abortSignal: controller.signal }, contents: [{ parts: [{ text: "call 13800138000" }] }] };
+		const masked = desensitizeJson(payload as unknown as Json, rules(), store) as unknown as typeof payload;
+		expect(JSON.stringify(masked.contents)).not.toContain("13800138000");
+		const callerSignal = masked.config.abortSignal;
+		let cancelled = false;
+		callerSignal.addEventListener("abort", () => {
+			cancelled = true;
+		}, { once: true });
+		controller.abort();
+		expect(cancelled).toBe(true);
+	});
+
 	it("masks a text request and restores it", () => {
 		const original = "查一下 mysql://root:Pass123@10.1.2.3:3306/app，电话打 13800138000";
 		const masked = desensitizeString(original, rules(), store);

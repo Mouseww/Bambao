@@ -123,7 +123,7 @@ export function MarketDetail({ summary, bots, onClose }: MarketDetailProps) {
 				<div className="min-w-0 flex-1">
 					<h3 className="font-display text-lg font-semibold text-ink-100">{d.name}</h3>
 					<div className="mt-0.5 text-xs text-ink-500">
-						{summary.author ? t("sharedBy", { name: summary.author.nickname }) : t("collectedBy", { name: summary.source?.name ?? "" })} · {t("adds", { n: summary.adds })}
+						{summary.anonymous ? t("anonymousBy") : summary.author ? t("sharedBy", { name: summary.author.nickname }) : t("collectedBy", { name: summary.source?.name ?? "" })} · {t("adds", { n: summary.adds })}
 					</div>
 					<p className="mt-1.5 text-xs text-ink-300">{d.intro}</p>
 				</div>

@@ -8,7 +8,7 @@ import { Button, Dialog, Field, Input } from "../../ui.tsx";
 import { type Bot, groupsApi } from "../api.ts";
 import { sharedPersona } from "../shapes.ts";
 import { BotTile, RUNTIME_LABEL } from "../BotTile.tsx";
-import { CATEGORIES, failText, findSecrets, type MarketCategory, sharePayload, shareNew, shareUpdate } from "./market-api.ts";
+import { CATEGORIES, failText, findSecrets, type MarketCategory, listMine, sharePayload, shareNew, shareUpdate } from "./market-api.ts";
 import { K, type MarketKey } from "./market-copy.ts";
 
 const CAT_KEY: Record<MarketCategory, MarketKey> = { write: "catWrite", research: "catResearch", dev: "catDev", create: "catCreate", work: "catWork", other: "catOther" };
@@ -32,6 +32,20 @@ export function ShareDialog({ bot: full, onClose, onShared }: ShareDialogProps) 
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
 	const updating = bot.market?.mine === true;
+	const marketId = updating ? bot.market?.id : undefined;
+	const [anonymous, setAnonymous] = useState<boolean | null>(updating ? null : false);
+	const [loadFailed, setLoadFailed] = useState(false);
+	useEffect(() => {
+		if (!marketId) return;
+		let active = true;
+		void listMine().then((result) => {
+			if (!active) return;
+			const item = result.ok && result.data.items.find((item) => item.id === marketId);
+			if (item) setAnonymous(item.anonymous ?? false);
+			else setLoadFailed(true);
+		});
+		return () => { active = false; };
+	}, [marketId]);
 	useEffect(() => {
 		if (!useCenter.getState().status) void loadCenter();
 	}, []);
@@ -42,10 +56,10 @@ export function ShareDialog({ bot: full, onClose, onShared }: ShareDialogProps) 
 	const blocked = hits.length > 0 || imageTooBig || !bot.persona.trim();
 
 	const submit = async () => {
-		if (busy || blocked) return;
+		if (busy || blocked || anonymous === null) return;
 		setBusy(true);
 		const payload = sharePayload(bot, category, note);
-		const r = updating && bot.market ? await shareUpdate(bot.market.id, payload) : await shareNew(payload);
+		const r = updating && bot.market ? await shareUpdate(bot.market.id, payload, anonymous) : await shareNew(payload, anonymous);
 		if (!r.ok) {
 			setBusy(false);
 			return toast(failText(t, r), "error");
@@ -118,14 +132,18 @@ export function ShareDialog({ bot: full, onClose, onShared }: ShareDialogProps) 
 			<Field label={t("note")}>
 				<Input value={note} maxLength={200} placeholder={t("notePh")} onChange={(e) => setNote(e.target.value)} />
 			</Field>
+			<label className="flex cursor-pointer items-center gap-2 text-sm text-ink-200">
+				<input type="checkbox" className="size-4 accent-ember-400" checked={anonymous === true} disabled={busy || anonymous === null} onChange={(event) => setAnonymous(event.target.checked)} />
+				{t("anonymous")}
+			</label>
 			<p className="text-xs leading-relaxed text-ink-500">
-				{nick ? t("afterReview", { nick }) : t("afterReviewAnon")}
+				{loadFailed ? t("visibilityError") : anonymous === null ? "…" : anonymous ? t("anonymousHint") : nick ? t("afterReview", { nick }) : t("afterReviewAnon")}
 				<br />
 				<span className="text-ink-300">{t("costNote")}</span>
 			</p>
 			<div className="flex items-center justify-end gap-2">
 				<Button onClick={onClose}>{t("cancel")}</Button>
-				<Button variant="primary" disabled={busy || blocked} onClick={() => void submit()}>
+				<Button variant="primary" disabled={busy || blocked || anonymous === null} onClick={() => void submit()}>
 					{t("share")}
 				</Button>
 			</div>

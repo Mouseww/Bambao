@@ -49,8 +49,6 @@ interface Pkg {
 	depends: string[];
 	filename: string;
 	sha256: string;
-	/** The build in the current Termux index, used when the pinned one has been dropped. */
-	current?: Pkg;
 }
 
 type Lock = Record<string, { filename: string; sha256: string }>;
@@ -68,10 +66,11 @@ function parseIndex(text: string): Map<string, Pkg> {
 		const name = field("Package");
 		const filename = field("Filename");
 		if (!name || !filename) continue;
-		// "a | b" keeps the first alternative; version constraints are dropped.
+		// npm accepts either Node build. Use the selected LTS package for bin/node.
 		const depends = (field("Depends") ?? "")
 			.split(",")
-			.map((d) => d.split("|")[0]?.replace(/\(.*\)/, "").trim() ?? "")
+			.map((d) => d.split("|").map((part) => part.replace(/\(.*\)/, "").trim()))
+			.map((choices) => choices.find((name) => PACKAGES.includes(name)) ?? choices[0] ?? "")
 			.filter(Boolean);
 		pkgs.set(name, { name, depends, filename, sha256: field("SHA256") ?? "" });
 	}
@@ -105,7 +104,7 @@ function isElf(file: string): boolean {
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 /** Downloads one pinned package, verifying its checksum; tries the cache, Termux, then the mirror. */
-async function fetchDeb(pkg: Pkg): Promise<Buffer> {
+async function fetchDeb(pkg: { name: string; filename: string; sha256: string }): Promise<Buffer> {
 	const cached = debCache ? join(debCache, `${pkg.name}-${pkg.sha256.slice(0, 12)}.deb`) : undefined;
 	if (cached && existsSync(cached)) {
 		const data = readFileSync(cached);
@@ -125,11 +124,6 @@ async function fetchDeb(pkg: Pkg): Promise<Buffer> {
 		} catch (e) {
 			lastError = (e as Error).message;
 		}
-	}
-	// The pinned build is gone (Termux drops old ones): take the current build from the index, still checked against the index checksum.
-	if (pkg.current && pkg.current.filename !== pkg.filename) {
-		console.warn(`warning: ${pkg.name}: pinned build unavailable (${lastError}); using ${pkg.current.filename}. Run \`android-runtime.ts --update-lock\` and commit.`);
-		return fetchDeb(pkg.current);
 	}
 	throw new Error(`${pkg.name}: ${lastError}. Refresh with \`android-runtime.ts --update-lock\` (or set TERMUX_MIRROR).`);
 }
@@ -164,24 +158,26 @@ try {
 		console.log(`pinned ${Object.keys(next).length} packages -> ${lockPath}`);
 		process.exit(0);
 	}
-	// Use the pinned build of each package when there is one; new packages fall back to the current index (and are reported).
-	const pin = (p: Pkg): Pkg => {
-		const l = lock[p.name];
-		if (!l) {
-			console.warn(`warning: ${p.name} is not in android-termux.lock.json; using the current Termux build`);
-			return p;
+	// Never mix snapshots: a newer Node can require a different OpenSSL SONAME.
+	// Download the complete set before extracting anything into the shared prefix.
+	async function download(snapshot: Lock) {
+		for (const [name, pkg] of Object.entries(snapshot)) {
+			writeFileSync(join(work, `${name}.deb`), await fetchDeb({ name, ...pkg }));
 		}
-		return { ...p, filename: l.filename, sha256: l.sha256, current: p };
-	};
-	const packages = [...fresh.map(pin), pin(certPackage)];
-	console.log(`termux packages: ${packages.map((p) => p.name).join(", ")}`);
-
+	}
+	let packages = lock;
+	try {
+		if (![...PACKAGES, certPackage.name].every((name) => lock[name])) throw new Error("incomplete Termux lock");
+		await download(lock);
+	} catch (error) {
+		console.warn(`Using the entire current Termux snapshot: ${error}`);
+		packages = Object.fromEntries([...fresh, certPackage].map((pkg) => [pkg.name, pkg]));
+		await download(packages);
+	}
 	const staged = join(work, "root");
 	mkdirSync(staged, { recursive: true });
-	for (const pkg of packages) {
-		const deb = join(work, `${pkg.name}.deb`);
-		writeFileSync(deb, await fetchDeb(pkg));
-		extractDeb(deb, staged, work, pkg.name);
+	for (const name of Object.keys(packages)) {
+		extractDeb(join(work, `${name}.deb`), staged, work, name);
 	}
 
 	// Termux installs under its own prefix: data/data/com.termux/files/usr.
@@ -308,6 +304,10 @@ try {
 		}
 	}
 
+	const dynamic = execFileSync("readelf", ["-d", node], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+	for (const [, name] of dynamic.matchAll(/\(NEEDED\).*?\[(lib(?:crypto|ssl)\.so[^\]]*)\]/g)) {
+		if (!existsSync(join(libOut, name))) throw new Error(`Node requires ${name}, missing from Android server/lib`);
+	}
 	const tarball = join(jniDir, "libserver_bundle.so");
 	execFileSync("tar", ["-czf", tarball, "-C", bundle, "."], { stdio: "inherit" });
 	console.log(`node, tools and server packed into ${jniDir}`);

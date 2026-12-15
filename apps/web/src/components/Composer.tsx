@@ -1222,8 +1222,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					<div className="flex min-w-0 shrink items-center gap-x-0.5">
 						<ModelPicker end compact={compact} />
 						<PermissionPicker end iconOnly={compact} />
-						{/* No room in a narrow row: its numbers are at the foot of the model panel. */}
-						{!compact && <ContextMeter />}
+						<ContextMeter />
 					</div>
 				</div>
 

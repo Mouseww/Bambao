@@ -20,6 +20,7 @@ export interface MarketSummary {
 	featured: boolean;
 	adds: number;
 	version: number;
+	anonymous?: boolean;
 	author: { nickname: string } | null;
 	source: { name: string; license: string | null } | null;
 }
@@ -35,6 +36,7 @@ export interface MarketDetail extends MarketSummary {
 export type MineState = "pending" | "listed" | "rejected" | "hidden";
 
 export interface MineItem {
+	anonymous?: boolean;
 	id: string;
 	name: string;
 	image: string | null;
@@ -113,8 +115,10 @@ export function sharePayload(bot: Pick<Bot, "name" | "intro" | "persona" | "runt
 	return { name: bot.name, intro: bot.intro, persona: bot.persona, runtime, ...(runtime === "pi" && bot.thinking ? { thinking: bot.thinking } : {}), ...(bot.hue !== undefined ? { hue: bot.hue } : {}), ...(bot.image ? { image: bot.image } : {}), category, note };
 }
 
-export const shareNew = (p: SharePayload) => marketCall<{ id: string; version: number; status: "pending" }>("POST", "/api/v1/market/bots", { body: p });
-export const shareUpdate = (id: string, p: SharePayload) => marketCall<{ id: string; version: number; status: "pending" }>("POST", `/api/v1/market/bots/${id}/versions`, { body: p });
+// Older Center versions reject the envelope instead of silently publishing a nickname.
+export const shareBody = (bot: SharePayload, anonymous: boolean) => anonymous ? { anonymous: true, bot } : { ...bot, anonymous: false };
+export const shareNew = (p: SharePayload, anonymous: boolean) => marketCall<{ id: string; version: number; status: "pending" }>("POST", "/api/v1/market/bots", { body: shareBody(p, anonymous) });
+export const shareUpdate = (id: string, p: SharePayload, anonymous: boolean) => marketCall<{ id: string; version: number; status: "pending" }>("POST", `/api/v1/market/bots/${id}/versions`, { body: shareBody(p, anonymous) });
 
 const SECRET_PATTERNS: [string, RegExp][] = [
 	["API key", /\bsk-[A-Za-z0-9_-]{16,}/],
