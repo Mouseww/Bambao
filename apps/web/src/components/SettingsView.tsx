@@ -35,6 +35,7 @@ import { VeilView } from "./VeilView.tsx";
 import { SkillsView } from "./SkillsView.tsx";
 import { DEFAULT_COMPACT_PERCENT, GOAL_DEFAULT_TURNS, GOAL_MAX_TURNS, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT, PERMISSION_MODES, type PermissionMode, THINKING_LEVELS, type ThinkingLevel, type WorktreeOverride, type WorktreeStrategy } from "@bambao/protocol";
 import { DefaultModelsSettings } from "./DefaultModelsSettings.tsx";
+import { SidebarSettings } from "./SidebarSettings.tsx";
 import { Button, PageHeader, Select } from "./ui.tsx";
 import { UsageView } from "./UsageView.tsx";
 import { ChannelsSettings } from "./ChannelsSettings.tsx";
@@ -895,6 +896,7 @@ function AppearanceSettings() {
 							</div>
 						</Row>
 					</Section>
+					<SidebarSettings />
 					<Section title={`${t("previewTitle")} · ${t("previewTag")}`}>
 						<div className="space-y-3 p-4">
 							<div className="ml-auto w-fit max-w-[80%] rounded-[18px] rounded-br-md bg-ink-800 px-3.5 py-2 text-sm text-ink-100">{t("previewMe")}</div>

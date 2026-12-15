@@ -131,12 +131,12 @@ export function ModelChoice({ value, onChange, unsetLabel, unsetRow, unsetHint, 
 				<ChevronDown className="size-3.5 shrink-0 text-ink-400" />
 			</button>
 			{open && (
-				<div className="absolute right-0 z-40 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen">
+				<div className="absolute right-0 z-40 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen max-md:fixed max-md:inset-x-3 max-md:top-auto max-md:right-auto max-md:bottom-3 max-md:mt-0 max-md:w-auto max-md:max-w-none">
 					<div className="flex items-center gap-2 border-b hairline px-3 py-2.5 text-ink-500">
 						<Search className="size-4 shrink-0" />
 						<input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("search")} className="min-w-0 flex-1 bg-transparent text-sm text-ink-100 outline-none placeholder:text-ink-500" />
 					</div>
-					<div className="max-h-72 overflow-y-auto py-1">
+					<div className="max-h-72 overflow-y-auto py-1 max-md:max-h-[55vh]">
 						<button type="button" onClick={() => pick(undefined)} className="flex w-full items-center gap-2 border-b hairline px-3.5 py-2.5 text-left text-sm hover:bg-ink-800">
 							<span className="w-3.5">{!value && <Check className="size-3.5 text-ember-300" />}</span>
 							<span>{unsetRow ?? unsetLabel}</span>

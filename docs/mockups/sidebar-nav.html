@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>侧边栏入口设置 mockup</title>
+<style>
+body{font:14px system-ui,"Microsoft YaHei";background:#f6f6f4;color:#1c1c1c;margin:0;padding:32px;display:flex;gap:40px}
+h3{margin:0 0 4px;font-size:15px}p.s{margin:0 0 16px;color:#777;font-size:12px}
+.card{background:#fff;border:1px solid #e4e4e0;border-radius:12px;padding:20px;width:520px}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #efefeb}.row:first-of-type{border-top:0}
+.row .n{flex:1}.seg{display:inline-flex;border:1px solid #ddd;border-radius:8px;overflow:hidden}
+.seg span{padding:4px 12px;font-size:12px;color:#666;border-left:1px solid #ddd}.seg span:first-child{border:0}
+.seg .on{background:#12a566;color:#fff}.fixed{color:#aaa;font-size:12px}
+.side{width:220px;background:#fff;border:1px solid #e4e4e0;border-radius:12px;padding:10px}
+.side div{padding:7px 10px;border-radius:8px;color:#444}.side .m{color:#999;display:flex;justify-content:space-between}
+.h{color:#bbb;cursor:grab;letter-spacing:-3px;font-size:14px}.row.drag{background:#f1faf6;box-shadow:0 4px 14px #0001;border-radius:8px}</style>
+<div class="card"><h3>侧边栏</h3><p class="s">拖动左侧手柄调整顺序；右侧设置入口是直接显示、放进「更多」还是隐藏。只影响这台设备。</p>
+<div class="row"><span class="h" style="visibility:hidden">⋮⋮</span><span class="n">新对话</span><span class="fixed">固定显示</span></div>
+<div class="row"><span class="h" style="visibility:hidden">⋮⋮</span><span class="n">搜索</span><span class="fixed">固定显示</span></div>
+<div class="row"><span class="h">⋮⋮</span><span class="n">群组</span><span class="seg"><span class="on">显示</span><span>更多</span><span>隐藏</span></span></div>
+<div class="row drag"><span class="h">⋮⋮</span><span class="n">创作</span><span class="seg"><span class="on">显示</span><span>更多</span><span>隐藏</span></span></div>
+<div class="row"><span class="h">⋮⋮</span><span class="n">知识库</span><span class="seg"><span class="on">显示</span><span>更多</span><span>隐藏</span></span></div>
+<div class="row"><span class="h">⋮⋮</span><span class="n">记忆</span><span class="seg"><span>显示</span><span class="on">更多</span><span>隐藏</span></span></div>
+<div class="row"><span class="h">⋮⋮</span><span class="n">连接器</span><span class="seg"><span>显示</span><span class="on">更多</span><span>隐藏</span></span></div>
+<div class="row"><span class="h">⋮⋮</span><span class="n">自动化</span><span class="seg"><span>显示</span><span class="on">更多</span><span>隐藏</span></span></div>
+<p class="s" style="margin:12px 0 0">隐藏的入口仍可从搜索（Ctrl K）打开。设置位置：设置 › 外观。</p></div>
+<div class="side"><div>新对话</div><div>搜索</div><div>群组</div><div>创作</div><div>知识库</div><div class="m">更多 <span>⌄</span></div></div>

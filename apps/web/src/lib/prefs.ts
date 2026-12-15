@@ -7,6 +7,8 @@ export type Skin = "bamboo" | "ember" | "slate" | "ocean" | "forest" | "violet" 
 export type Lang = "zh" | "en";
 /** What the send button does while the agent is replying: wait for the turn to end, or cut in after the current tool call. */
 export type SendMode = "followUp" | "steer";
+/** A sidebar entry sits in the main list, folded under "More", or is hidden. */
+export type NavPlace = "main" | "more" | "hidden";
 
 export const SKINS: { id: Skin; swatch: string }[] = [
 	{ id: "bamboo", swatch: "#12a566" },
@@ -63,6 +65,10 @@ interface Prefs {
 	seenHints: Record<string, boolean>;
 	/** Platform sync. Nothing syncs by itself until `auto` is switched on. */
 	sync: SyncPrefs;
+	/** Where each sidebar entry shows, by entry key. Missing keys use the entry's own default. */
+	sidebarNav: Record<string, NavPlace>;
+	/** Order of the sidebar entries by key, top to bottom; entries not listed follow in their default order. */
+	sidebarOrder: string[];
 }
 
 export interface SyncPrefs {
@@ -117,6 +123,8 @@ function load(): Prefs {
 		modelAliases: {},
 		seenHints: localStorage.getItem(KEY) !== null ? { settings: true, tabGateways: true, tabVoice: true } : {},
 		sync: DEFAULT_SYNC,
+		sidebarNav: {},
+		sidebarOrder: [],
 	};
 	try {
 		return mergeSaved(fallback, JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>);

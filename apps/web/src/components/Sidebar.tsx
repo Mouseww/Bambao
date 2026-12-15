@@ -39,7 +39,7 @@ import type { PanelInfo, SessionSummary, WorkspaceInfo } from "@bambao/protocol"
 import type { BackendTarget } from "../lib/client.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, relativeTime, useT } from "../lib/i18n.ts";
-import { usePrefs } from "../lib/prefs.ts";
+import { type NavPlace, usePrefs } from "../lib/prefs.ts";
 import { delegationTitle, groupByAge, type AgeGroup, spaceOf } from "../lib/spaces.ts";
 import { SidebarAccount } from "./SidebarAccount.tsx";
 import {
@@ -465,6 +465,14 @@ function displayName(w: WorkspaceInfo): string {
 /** How many projects the list shows before "more projects": the newest ones, plus the open one and any with work in flight. */
 const PROJECTS_SHOWN = 5;
 const SIDEBAR_FIELDS = ["id", "workspaceId"] as const;
+interface NavEntry {
+	key: string;
+	label: string;
+	icon: typeof Users;
+	on: boolean;
+	run: () => void;
+	place: NavPlace;
+}
 
 /** How many chats a workspace shows before the "show more" step, so one big folder cannot bury the rest. */
 const PAGE = 8;
@@ -723,18 +731,26 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 	const pinned = (w: WorkspaceInfo) => w.id === active?.workspaceId || (grouped.get(w.id) ?? []).some((x) => x.running);
 	const visible = allProjects ? ranked : ranked.filter((w, i) => i < PROJECTS_SHOWN || pinned(w));
 	const hiddenCount = ranked.length - visible.length;
-	const nav = [{ view: "knowledge" as const, label: t("knowledge"), icon: BookOpen }];
-	// Everything else folds into "More": built-in tools and plugin panels alike, so a new plugin entry never makes the sidebar taller.
-	const extras = [
-		{ key: "memory", label: t("memory"), icon: Brain, on: view === "memory", run: () => setView("memory") },
-		{ key: "connectors", label: t("connectors"), icon: Plug, on: false, run: () => openSettings("connectors") },
-		...tools.filter((x) => x.view !== "groups" && x.view !== "studio").map((x) => ({ key: x.view, label: x.label, icon: x.icon, on: view === x.view, run: () => setView(x.view) })),
-		...panels.map((p) => ({ key: `${p.plugin}:${p.id}`, label: p.title, icon: PuzzleIcon, on: typeof view === "object" && view.panel === p.url, run: () => setView({ panel: p.url }) })),
+	// Every entry below the two fixed rows. Each one sits in the main list, under "More", or hidden, as the user chose (Settings).
+	const place = usePrefs((p) => p.sidebarNav);
+	const order = usePrefs((p) => p.sidebarOrder);
+	const rank = (key: string) => (order.indexOf(key) + 1 || order.length + 1);
+	const entry = (key: string, label: string, icon: NavEntry["icon"], on: boolean, run: () => void, home: NavPlace): NavEntry => ({ key, label, icon, on, run, place: place[key] ?? home });
+	const entries: NavEntry[] = [
+		...(pluginActive(plugins, "groups") ? [entry("groups", t("groups"), Users, view === "groups", () => setView("groups"), "main")] : []),
+		...(pluginActive(plugins, "studio") ? [entry("studio", t("studio"), PenLine, view === "studio", () => setView("studio"), "main")] : []),
+		entry("knowledge", t("knowledge"), BookOpen, view === "knowledge", () => setView("knowledge"), "main"),
+		entry("memory", t("memory"), Brain, view === "memory", () => setView("memory"), "more"),
+		entry("connectors", t("connectors"), Plug, false, () => openSettings("connectors"), "more"),
+		...tools.filter((x) => x.view !== "groups" && x.view !== "studio").map((x) => entry(x.view, x.label, x.icon, view === x.view, () => setView(x.view), "more")),
+		...panels.map((p) => entry(`${p.plugin}:${p.id}`, p.title, PuzzleIcon, typeof view === "object" && view.panel === p.url, () => setView({ panel: p.url }), "more")),
 	];
+	const sorted = [...entries].sort((a, b) => rank(a.key) - rank(b.key));
+	const nav = sorted.filter((x) => x.place === "main");
+	// Plugin panels and built-in tools alike fold into "More", so a new plugin entry never makes the sidebar taller.
+	const extras = sorted.filter((x) => x.place === "more");
 	const extraActive = extras.some((x) => x.on);
 	const more = usePopover();
-	const groupsEntry = tools.find((x) => x.view === "groups");
-	const studioEntry = tools.find((x) => x.view === "studio");
 
 	return (
 		<aside className="glass flex w-full min-w-0 shrink-0 flex-col border-r hairline max-md:w-full">
@@ -750,21 +766,9 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 					<span className="flex-1 text-left">{t("search")}</span>
 					<kbd className="font-mono text-xs text-ink-500 max-md:hidden">{mod} K</kbd>
 				</button>
-				{groupsEntry && (
-					<button type="button" onClick={() => setView("groups")} className={navClass(view === "groups")}>
-						<groupsEntry.icon className={clsx("size-4", view === "groups" ? "text-ink-100" : "text-ink-400")} />
-						{groupsEntry.label}
-					</button>
-				)}
-				{studioEntry && (
-					<button type="button" onClick={() => setView("studio")} className={navClass(view === "studio")}>
-						<studioEntry.icon className={clsx("size-4", view === "studio" ? "text-ink-100" : "text-ink-400")} />
-						{studioEntry.label}
-					</button>
-				)}
 				{nav.map((n) => (
-					<button key={n.view} type="button" onClick={() => setView(n.view)} className={navClass(view === n.view)}>
-						<n.icon className={clsx("size-4", view === n.view ? "text-ink-100" : "text-ink-400")} />
+					<button key={n.key} type="button" onClick={n.run} className={navClass(n.on)}>
+						<n.icon className={clsx("size-4", n.on ? "text-ink-100" : "text-ink-400")} />
 						{n.label}
 					</button>
 				))}

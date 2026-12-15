@@ -186,14 +186,23 @@ export class CenterService {
 
 	private async refresh(): Promise<void> {
 		const s = await this.load();
-		try {
-			const r = asObj(await this.http("POST", "/api/v1/auth/token", { body: { grantType: "refresh_token", refreshToken: s.refreshToken } }));
-			this.applyTokens(s, r);
-			await this.save();
-		} catch (err) {
-			// Only a definite rejection signs the user out; a network failure keeps the login for later.
-			if (err instanceof CenterHttpError && (err.status === 401 || err.code === "invalid_grant" || err.code === "expired_token")) await this.clearLogin();
-			throw toAppError(err);
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const r = asObj(await this.http("POST", "/api/v1/auth/token", { body: { grantType: "refresh_token", refreshToken: s.refreshToken } }));
+				this.applyTokens(s, r);
+				await this.save();
+				return;
+			} catch (err) {
+				// The answer may have been lost after the Center rotated the token; the Center accepts the old one again for a
+				// minute and hands out a new one, so a single retry saves the login.
+				if (attempt === 0 && err instanceof AppError && err.code === "centerUnreachable") {
+					await new Promise((r) => setTimeout(r, 1500));
+					continue;
+				}
+				// Only a definite rejection of the refresh token signs the user out; a network failure or a stray 401 from a proxy keeps the login for later.
+				if (err instanceof CenterHttpError && (err.code === "invalid_grant" || err.code === "expired_token")) await this.clearLogin();
+				throw toAppError(err);
+			}
 		}
 	}
 
@@ -486,6 +495,11 @@ export class CenterService {
 		const s = await this.load();
 		if (!s.refreshToken) return undefined;
 		if (!force && this.ticketCache && Date.now() < this.ticketCache.renewAt) return this.ticketCache;
+		if (force) {
+			// The gateway refused what we hold (ticket forgotten after a Center restart, stale key...): renew the local credentials, not just the ticket.
+			this.handshakeFailedAt = 0;
+			s.accessExp = 0;
+		}
 		if (Date.now() - this.handshakeFailedAt < HANDSHAKE_BACKOFF_MS) return this.ticketCache;
 		this.handshaking ??= this.handshake().finally(() => {
 			this.handshaking = undefined;

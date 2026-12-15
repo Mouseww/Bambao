@@ -102,12 +102,13 @@ export class SigningProxy {
 		const body = await this.body(req);
 		let ticket = await this.opts.ticket(false);
 		let up = await this.send(req, body, ticket);
-		if (up.status === 401) {
-			// Only a definite ticket_expired is worth a fresh handshake; the error body is tiny, so peek at it.
+		if (up.status === 401 || up.status === 403) {
+			// Only a definite ticket_expired (401) or client_required (403: the Center no longer knows our ticket, e.g. after
+			// a restart) is worth a fresh handshake and one retry; the error body is tiny, so peek at it.
 			const chunks: Buffer[] = [];
 			for await (const c of up.stream) chunks.push(c as Buffer);
 			const text = Buffer.concat(chunks);
-			if (text.includes("ticket_expired")) {
+			if (text.includes(up.status === 401 ? "ticket_expired" : "client_required")) {
 				ticket = await this.opts.ticket(true);
 				up = await this.send(req, body, ticket);
 			} else {
