@@ -10,6 +10,7 @@ export * from "./choice.ts";
 export * from "./subscription.ts";
 export * from "./parity.ts";
 export * from "./freehand.ts";
+export * from "./plugin-analysis.ts";
 import { type GoalState, parseGoalDirective } from "./goal.ts";
 import type { ContextMode, LaunchPolicyKey } from "./parity.ts";
 import type { FreehandReport, FreehandTidy } from "./freehand.ts";
