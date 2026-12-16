@@ -1,13 +1,13 @@
-import { mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { UsageStats, UsageTotals } from "@bambao/protocol";
+import type { RuntimeKind, UsageStats, UsageTotals } from "@bambao/protocol";
 
 const empty = (): UsageTotals => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, requests: 0 });
 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** One provider-reported usage entry, reduced to what the statistics need: [time ms, provider, model, input, output, reasoning, cacheRead, cacheWrite, cost]. */
-type Record9 = [number, string, string, number, number, number, number, number, number];
+export type Record9 = [number, string, string, number, number, number, number, number, number];
 
 const R_AT = 0, R_PROVIDER = 1, R_MODEL = 2, R_INPUT = 3, R_OUTPUT = 4, R_REASONING = 5, R_CACHE_READ = 6, R_CACHE_WRITE = 7, R_COST = 8;
 
@@ -214,7 +214,7 @@ export class UsageIndex {
 	}
 
 	/** Sums usage over `files`; entries older than `days` (0 = all) are skipped. */
-	async collect(files: string[], days: number, now = new Date()): Promise<UsageStats> {
+	async collect(files: string[], days: number, now = new Date(), extra: Record9[][] = []): Promise<UsageStats> {
 		await this.load();
 		const since = days > 0 ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime() : 0;
 		let changed = false;
@@ -238,11 +238,13 @@ export class UsageIndex {
 		const dayOf = new Map<number, string>();
 		let sessions = 0;
 		let visited = 0;
-		for (const path of files) {
+		// Session files first, then record groups from elsewhere (the other runtimes' ledger): one group is one session.
+		const groups = [...files.map((path) => this.files.get(path)?.records ?? []), ...extra];
+		for (const records of groups) {
 			// Summing a few hundred thousand entries is quick, but not free: give other requests a turn now and then.
 			if (++visited % 40 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
 			let touched = false;
-			for (const r of this.files.get(path)?.records ?? []) {
+			for (const r of records) {
 				if (r[R_AT] < since) continue;
 				const key = `${r[R_PROVIDER]}/${r[R_MODEL]}`;
 				// Entries of a session cluster in time: the date string is built once per distinct quarter hour (every UTC offset is a multiple of one).
@@ -276,6 +278,85 @@ export class UsageIndex {
 }
 
 /** One-off sum over session JSONL files, without a cache. */
-export function collectUsage(files: string[], days: number, now = new Date()): Promise<UsageStats> {
-	return new UsageIndex().collect(files, days, now);
+export function collectUsage(files: string[], days: number, now = new Date(), extra: Record9[][] = []): Promise<UsageStats> {
+	return new UsageIndex().collect(files, days, now, extra);
+}
+
+/** What one settled turn of a non-PI runtime used: the growth of the session's running totals since the turn before. */
+export interface LedgerEntry {
+	at: number;
+	/** Bambao session id: entries of one chat count as one session. */
+	session: string;
+	runtime: Exclude<RuntimeKind, "pi">;
+	provider: string;
+	model: string;
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	cost: number;
+}
+
+/**
+ * Usage of the runtimes that keep no transcript Bambao can read (Claude Code, Codex, OpenCode, ACP agents): the host appends
+ * one line per settled turn, so their consumption is counted next to PI's without reading those tools' own files.
+ */
+export class UsageLedger {
+	private groups: Map<string, Record9[]> | undefined;
+	private writing: Promise<void> = Promise.resolve();
+
+	private readonly file: string;
+
+	constructor(file: string) {
+		this.file = file;
+	}
+
+	private async load(): Promise<Map<string, Record9[]>> {
+		if (this.groups) return this.groups;
+		const groups = new Map<string, Record9[]>();
+		try {
+			for (const line of (await readFile(this.file, "utf8")).split("\n")) {
+				if (!line) continue;
+				try {
+					const e = JSON.parse(line) as LedgerEntry;
+					const list = groups.get(e.session) ?? [];
+					list.push(toLedgerRecord(e));
+					groups.set(e.session, list);
+				} catch {
+					// A half-written line is skipped.
+				}
+			}
+		} catch {
+			// No ledger yet.
+		}
+		// Entries recorded while loading are already in `this.groups` only if load finished first: merge instead of replacing.
+		this.groups ??= groups;
+		return this.groups;
+	}
+
+	async record(entry: LedgerEntry): Promise<void> {
+		if (entry.input + entry.output + entry.cacheRead + entry.cacheWrite + entry.cost <= 0) return;
+		const groups = await this.load();
+		const list = groups.get(entry.session) ?? [];
+		list.push(toLedgerRecord(entry));
+		groups.set(entry.session, list);
+		this.writing = this.writing.then(async () => {
+			try {
+				await mkdir(dirname(this.file), { recursive: true });
+				await appendFile(this.file, `${JSON.stringify(entry)}
+`);
+			} catch {
+				// Losing a line costs one turn in the statistics, never the chat.
+			}
+		});
+		return this.writing;
+	}
+
+	async groupsList(): Promise<Record9[][]> {
+		return [...(await this.load()).values()];
+	}
+}
+
+function toLedgerRecord(e: LedgerEntry): Record9 {
+	return [e.at, e.provider, e.model, e.input, e.output, 0, e.cacheRead, e.cacheWrite, e.cost];
 }

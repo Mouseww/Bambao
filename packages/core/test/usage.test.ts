@@ -86,3 +86,21 @@ describe("collectUsage", () => {
 		expect(stats.totals.output).toBe(22);
 	});
 });
+
+describe("UsageLedger", () => {
+	it("persists turns of other runtimes and counts them next to PI's files", async () => {
+		const { UsageLedger } = await import("../src/usage.ts");
+		const dir = await mkdtemp(join(tmpdir(), "ledger-"));
+		const file = join(dir, "ledger.jsonl");
+		const ledger = new UsageLedger(file);
+		const base = { runtime: "claude-code" as const, provider: "anthropic", model: "m", cacheRead: 0, cacheWrite: 0, cost: 0.1 };
+		await ledger.record({ ...base, at: Date.now(), session: "a", input: 10, output: 5 });
+		await ledger.record({ ...base, at: Date.now(), session: "a", input: 20, output: 5 });
+		await ledger.record({ ...base, at: Date.now(), session: "b", input: 0, output: 0, cost: 0 });
+		const stats = await new UsageIndex().collect([], 0, new Date(), await new UsageLedger(file).groupsList());
+		expect(stats.sessions).toBe(1);
+		expect(stats.totals.input).toBe(30);
+		expect(stats.totals.requests).toBe(2);
+		expect(stats.byModel[0]?.model).toBe("m");
+	});
+});

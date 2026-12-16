@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
-import { formatResult, scpTransfer, type SshHost, sshExec, validateHost } from "./ssh.ts";
+import { listCommand, MAX_FILE, mkdirCommand, moveCommand, parseListing, parseRead, readCommand, removeCommand, writeCommand } from "./remote-fs.ts";
+import { formatResult, type RunOptions, scpTransfer, type SshHost, sshExec, validateHost } from "./ssh.ts";
 
 interface State {
 	hosts: SshHost[];
@@ -75,6 +76,47 @@ export default definePlugin({
 			} catch (err) {
 				return { ok: false, latencyMs: Date.now() - started, message: err instanceof Error ? err.message : String(err) };
 			}
+		});
+
+		/** Runs one file operation on a host and turns a failure into the remote's own message. */
+		const remote = async (hostRef: unknown, command: string, opts?: RunOptions) => {
+			const h = await find(hostRef);
+			const r = await sshExec(h, command, 30_000, undefined, opts);
+			if (r.timedOut) throw new Error("连接超时");
+			if (r.code !== 0) throw new Error((r.stderr || r.stdout || `失败 (exit ${r.code ?? "none"})`).trim().slice(0, 400));
+			return r.stdout;
+		};
+
+		ctx.rpc("fs.list", async (p) => parseListing(await remote(p.host, listCommand(str(p.path)), { maxOutput: 4_000_000 })));
+
+		ctx.rpc("fs.read", async (p) => {
+			const { size, data } = await remote(p.host, readCommand(str(p.path)), { maxOutput: MAX_FILE * 2 }).then(parseRead);
+			if (!data) return { size, tooLarge: true as const };
+			// The editor only handles text: a NUL byte means a binary file.
+			if (data.includes(0)) return { size, binary: true as const };
+			return { size, content: data.toString("utf8") };
+		});
+
+		ctx.rpc("fs.write", async (p) => {
+			const body = Buffer.from(typeof p.content === "string" ? p.content : "", "utf8");
+			if (body.length > MAX_FILE) throw new Error("文件超过 2 MB，无法在这里保存");
+			await remote(p.host, writeCommand(str(p.path), p.create === true), { input: body });
+			return {};
+		});
+
+		ctx.rpc("fs.mkdir", async (p) => {
+			await remote(p.host, mkdirCommand(str(p.path)));
+			return {};
+		});
+
+		ctx.rpc("fs.remove", async (p) => {
+			await remote(p.host, removeCommand(str(p.path), p.recursive === true));
+			return {};
+		});
+
+		ctx.rpc("fs.move", async (p) => {
+			await remote(p.host, moveCommand(str(p.from), str(p.to)));
+			return {};
 		});
 
 		ctx.tools.register({

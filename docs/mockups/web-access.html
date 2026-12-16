@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>网页接入（ChatGPT）</title><style>
+:root{--ink-950:#1c1814;--ink-900:#242019;--ink-850:#2b261f;--ink-800:#342e27;--ink-700:#443c34;--ink-600:#574d43;--ink-500:#7a6d62;--ink-400:#a09387;--ink-300:#c0b4a7;--ink-200:#d7ccbf;--ink-100:#e9e0d5;--ember-500:#ff5a1f;--ember-400:#ff7a2f;--ember-300:#ffa055;--ember-200:#ffc061;--pop:#2a251e;--ok:#6fcf97}
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0f0d0b;color:var(--ink-100);font:13px/1.5 "IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif;padding:28px}
+svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.wrap{max-width:1180px;margin:0 auto}h1{font-size:18px;margin-bottom:4px}.sub{color:var(--ink-500);font-size:12px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);max-width:680px;gap:18px;align-items:start}
+.cap{font-size:12px;color:var(--ink-400);margin-bottom:8px}.cap b{color:var(--ember-300);margin-right:6px}
+.stage{background:var(--ink-950);border:1px solid var(--ink-800);border-radius:14px;padding:16px;display:grid;gap:12px}
+.sec{border:1px solid var(--ink-800);background:rgba(36,32,25,.4);border-radius:16px;padding:16px 18px;display:grid;gap:12px}
+.sec.dim{opacity:.55}
+.sec h3{font-size:13.5px;font-weight:500}.sec .hint{font-size:12px;color:var(--ink-400);line-height:1.6;margin-top:4px}
+.head{display:flex;align-items:flex-start;gap:10px}.head>div:first-child{flex:1;min-width:0}
+.sw{flex:none;width:38px;height:22px;border-radius:99px;background:var(--ink-700);position:relative;flex-shrink:0;margin-top:1px}.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--ink-300)}
+.sw.on{background:var(--ember-500)}.sw.on::after{left:19px;background:#fff}
+.lbl{font-size:11.5px;color:var(--ink-500);margin-bottom:5px}
+.field{display:flex;align-items:center;gap:8px;height:34px;border:1px solid var(--ink-700);background:var(--pop);border-radius:9px;padding:0 10px;font-size:12.5px;color:var(--ink-200)}
+.field .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.field .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.field .ic{color:var(--ink-400)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--ink-700);color:var(--ink-200);font-size:12px}
+.btn.pri{background:var(--ember-500);border-color:var(--ember-500);color:#fff}
+.row{display:flex;gap:8px;align-items:center}
+.warn{display:flex;gap:8px;font-size:12px;line-height:1.6;color:var(--ember-200);background:rgba(255,160,85,.07);border:1px solid rgba(255,160,85,.22);border-radius:10px;padding:9px 11px}
+.note{font-size:12px;color:var(--ink-400);line-height:1.6}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px}
+.steps{display:grid;gap:6px;font-size:12px;color:var(--ink-300);counter-reset:s}.steps li{list-style:none;display:flex;gap:8px}.steps li::before{counter-increment:s;content:counter(s);width:18px;height:18px;border-radius:50%;border:1px solid var(--ink-600);display:grid;place-items:center;font-size:11px;color:var(--ink-400);flex-shrink:0;margin-top:1px}
+.log{border:1px solid var(--ink-800);border-radius:10px;overflow:hidden}.log div{flex-wrap:wrap;display:flex;gap:10px;padding:6px 10px;font:11.5px ui-monospace,Consolas,monospace;color:var(--ink-400);border-bottom:1px solid var(--ink-800)}.log div:last-child{border:0}.log b{color:var(--ink-200);font-weight:500;min-width:56px}.log .e{color:var(--ember-300)}.log em{margin-left:auto;font-style:normal;color:var(--ink-500)}
+.tun span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.tun{border:1px solid var(--ink-800);background:rgba(36,32,25,.4);border-radius:16px;padding:12px 18px;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-300)}
+</style></head><body><div class="wrap">
+<h1>网页接入（ChatGPT）</h1>
+<p class="sub">放在「设置 / 网络」里，紧跟「一键公网地址」分区。让 ChatGPT 网页里的模型直接操作你选定的项目文件夹，审批自动。</p>
+<div class="grid">
+
+<!-- 1 off -->
+<div><div class="cap"><b>1</b>未开启</div><div class="stage">
+<div class="tun"><span class="dot"></span>公网地址已开启　<span style="color:var(--ink-500)">https://calm-river-4f2a.trycloudflare.com</span></div>
+<div class="sec">
+<div class="head"><div><h3>网页接入（ChatGPT）</h3><p class="hint">让 ChatGPT 网页里的模型读写你选定的文件夹、执行命令，用的是 ChatGPT 网页自己的额度。</p></div><div class="sw"></div></div>
+<div><div class="lbl">工作区</div><div class="field"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="v" style="color:var(--ink-500)">选择一个文件夹</span><span class="btn" style="height:24px">选择</span></div></div>
+</div></div></div>
+
+<!-- 2 on -->
+<div><div class="cap"><b>2</b>已开启（公网地址在线）</div><div class="stage">
+<div class="tun"><span class="dot"></span>公网地址已开启　<span style="color:var(--ink-500)">https://calm-river-4f2a.trycloudflare.com</span></div>
+<div class="sec">
+<div class="head"><div><h3>网页接入（ChatGPT）</h3><p class="hint">让 ChatGPT 网页里的模型读写你选定的文件夹、执行命令，用的是 ChatGPT 网页自己的额度。</p></div><div class="sw on"></div></div>
+<div><div class="lbl">工作区</div><div class="field"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="v mono">D:\projects\Prometheus</span><span class="btn" style="height:24px">更换</span></div></div>
+<div><div class="lbl">填到 ChatGPT 的地址</div><div class="field"><span class="v mono">https://calm-river-4f2a.trycloudflare.com/web-mcp/••••••••/mcp</span><span class="btn pri" style="height:24px">复制</span></div></div>
+<ol class="steps"><li>ChatGPT 左侧进入「插件」，点 + 新建 MCP 插件</li><li>连接粘贴上面的地址，身份验证选「无身份验证」</li><li>新建对话并启用该插件，让它列出你的文件试试</li></ol>
+<div class="warn"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>这个地址等于本机的操作权限，只填给你自己的 ChatGPT。泄露后请立即重置。</span></div>
+<div class="row"><span class="btn">重置地址</span><span class="note">重置后旧地址立刻失效</span></div>
+</div></div></div>
+
+<!-- 3 on, tunnel off + activity -->
+<div><div class="cap"><b>3</b>已开启，但公网地址未开（并显示最近调用）</div><div class="stage">
+<div class="tun"><span class="dot" style="background:var(--ink-600)"></span>公网地址未开启</div>
+<div class="sec">
+<div class="head"><div><h3>网页接入（ChatGPT）</h3><p class="hint">让 ChatGPT 网页里的模型读写你选定的文件夹、执行命令，用的是 ChatGPT 网页自己的额度。</p></div><div class="sw on"></div></div>
+<div class="warn"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>ChatGPT 访问不到本机。请先开启上面的「一键公网地址」。</span></div>
+<div><div class="lbl">最近调用</div><div class="log"><div><b>write</b>notes/todo.md<em>12 ms</em></div><div><b>powershell</b>git status<em>340 ms</em></div><div><b>write</b><span class="e">拒绝：C:\Users\…\a.txt 不在工作区内</span><em>1 ms</em></div></div></div>
+</div></div></div>
+
+</div></div></body></html>

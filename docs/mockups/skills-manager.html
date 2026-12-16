@@ -1,0 +1,131 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>技能管理完善</title><style>
+:root{--ink-950:#1c1814;--ink-900:#242019;--ink-850:#2b261f;--ink-800:#342e27;--ink-700:#443c34;--ink-600:#574d43;--ink-500:#7a6d62;--ink-400:#a09387;--ink-300:#c0b4a7;--ink-200:#d7ccbf;--ink-100:#e9e0d5;--ember-500:#ff5a1f;--ember-400:#ff7a2f;--ember-300:#ffa055;--ember-200:#ffc061;--pop:#2a251e}
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0f0d0b;color:var(--ink-100);font:13px/1.5 "IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif;padding:20px 24px 48px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.wrap{max-width:1100px;margin:0 auto}h1{font-size:18px;margin-bottom:4px}.sub{color:var(--ink-500);font-size:12px;margin-bottom:18px}
+.opt{border:1px solid var(--ink-800);background:var(--ink-900);border-radius:14px;padding:16px 18px 20px;margin-bottom:16px}
+.opt h3{font-size:14px}.opt h3 b{color:var(--ember-300);margin-right:6px}.opt p{color:var(--ink-500);font-size:12px;margin:2px 0 14px}
+.stage{width:720px;max-width:100%;margin:0 auto;padding:18px 0 4px}
+/* the composer box, as in the app */
+.box{border:1px solid var(--ink-700);background:var(--pop);border-radius:22px;box-shadow:0 2px 12px rgba(0,0,0,.25);padding:8px 10px 8px;position:relative}
+.box .ta{color:var(--ink-500);font-size:16px;padding:10px 6px 22px}
+.tl{display:flex;align-items:center;gap:6px;color:var(--ink-400);font-size:12px}.tl .sp{flex:1}.tl .c{width:30px;height:30px;border:1px solid var(--ink-700);border-radius:50%;display:grid;place-items:center}
+.tl .s{width:32px;height:32px;border-radius:50%;background:var(--ember-500);opacity:.5;display:grid;place-items:center;color:#fff}
+/* goal row */
+.row{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;font-size:12px;color:var(--ink-400);background:var(--pop);border:1px solid var(--ink-700);min-width:0}
+.row .dot{width:7px;height:7px;border-radius:50%;background:var(--ember-400)}.row b{color:var(--ink-100);font-weight:500}
+.row .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .m{font-family:ui-monospace,Consolas,monospace;color:var(--ink-500)}
+.row .ic{display:flex;gap:2px}.row .ic i{width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:var(--ink-400)}
+/* A: current */
+.a .row{margin:0 20px;border-bottom:0;border-radius:12px 12px 0 0}
+/* B: same width, tab merged into the box */
+.b .row{margin:0;border-bottom:0;border-radius:22px 22px 0 0;padding:0 18px;position:relative;z-index:2;margin-bottom:-1px;border-color:var(--ink-700)}
+.b .box{border-radius:0 0 22px 22px;border-top:1px solid var(--ink-800)}
+/* C: separate, with a gap */
+.c2 .row{margin:0;border-radius:14px;margin-bottom:8px;padding:0 14px}
+/* D: inside the box, as its first line */
+.d .box{padding-top:0}.d .row{border:0;border-bottom:1px solid var(--ink-800);border-radius:0;background:transparent;margin:0 -2px 4px;padding:0 8px}
+.cap{font-size:11px;color:var(--ink-500);text-align:center;margin-top:8px}
+
+.tabs{display:flex;gap:6px;max-width:1180px;margin:0 auto 14px}.tabs button{padding:6px 12px;border-radius:8px;border:1px solid var(--ink-800);color:var(--ink-400);background:none;font:inherit;font-size:12px;cursor:pointer}.tabs button.on{background:var(--ink-800);color:var(--ink-100)}
+.pane{display:none}.pane.on{display:block}
+.app{max-width:1180px;height:700px;margin:0 auto;border:1px solid var(--ink-800);border-radius:12px;background:var(--ink-950);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.ph{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--ink-800)}.ph h2{font-size:16px}.ph small{color:var(--ink-500);font-size:12px;flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--ink-700);color:var(--ink-200);font-size:12.5px}.btn.p{background:var(--ember-500);border-color:var(--ember-500);color:#fff}
+.seg2{display:flex;gap:2px;padding:12px 18px 0;border-bottom:1px solid var(--ink-800)}.seg2 span{padding:7px 14px;font-size:13px;color:var(--ink-400);border-bottom:2px solid transparent}.seg2 span.on{color:var(--ink-100);border-color:var(--ember-400)}.seg2 em{font-style:normal;color:var(--ink-500);font-size:11px;margin-left:4px}
+.body{flex:1;display:flex;min-height:0}.lst{width:340px;border-right:1px solid var(--ink-800);padding:12px;overflow:hidden}.det{flex:1;padding:18px 22px;overflow:hidden}
+.srch{height:32px;border:1px solid var(--ink-700);border-radius:8px;padding:0 10px;display:flex;align-items:center;gap:8px;color:var(--ink-500);font-size:12.5px;margin-bottom:8px}
+.chips{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}.chips span{padding:2px 10px;border-radius:99px;border:1px solid var(--ink-700);font-size:11.5px;color:var(--ink-400)}.chips span.on{background:rgba(255,90,31,.14);border-color:rgba(255,122,47,.5);color:var(--ember-200)}
+.gh{font-size:11px;color:var(--ink-500);padding:8px 8px 4px;display:flex;gap:6px}.gh em{font-style:normal;margin-left:auto}
+.it{padding:8px 10px;border-radius:9px;display:grid;gap:2px}.it.on{background:var(--ink-850)}.it .n{font:13px ui-monospace,Consolas,monospace;color:var(--ink-100);display:flex;gap:6px;align-items:center}.it .d{font-size:11.5px;color:var(--ink-500);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .n .sp{flex:1}.tag{font:10.5px sans-serif;padding:1px 7px;border-radius:99px;border:1px solid var(--ink-700);color:var(--ink-400)}.tag.up{color:var(--ember-200);border-color:rgba(255,122,47,.5);background:rgba(255,90,31,.12)}.tag.off{color:#f0767a;border-color:rgba(240,118,122,.4)}
+.tok{font:10.5px ui-monospace,Consolas,monospace;color:var(--ink-500)}
+.sw{width:30px;height:17px;border-radius:99px;background:var(--ink-700);position:relative}.sw.on{background:var(--ember-500)}.sw:after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff}.sw.on:after{left:15px}
+.det h3{font-size:18px;font-family:ui-monospace,Consolas,monospace}.meta{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
+.kv{display:grid;grid-template-columns:90px 1fr;gap:6px 12px;font-size:12.5px;margin:12px 0}.kv dt{color:var(--ink-500)}.kv dd{color:var(--ink-200)}
+.card{border:1px solid var(--ink-800);background:var(--ink-900);border-radius:10px;padding:12px 14px;margin:10px 0}.card h4{font-size:12.5px;margin-bottom:6px}
+.bar3{height:8px;border-radius:4px;background:var(--ink-800);display:flex;overflow:hidden;margin:6px 0}.bar3 i{display:block}
+pre{font:12px/1.6 ui-monospace,Consolas,monospace;color:var(--ink-300);white-space:pre-wrap}
+.add{color:#9bc77a;background:rgba(155,199,122,.08)}.del{color:#f0767a;background:rgba(240,118,122,.08)}
+.modal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:680px;background:var(--ink-850);border:1px solid var(--ink-700);border-radius:14px;box-shadow:0 30px 80px -20px #000;padding:18px 20px}
+.veil{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+.note{max-width:1180px;margin:14px auto 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 24px;color:var(--ink-400);font-size:12px}.note b{color:var(--ember-300);margin-right:4px}
+</style></head><body><svg width="0" height="0" style="position:absolute"><defs>
+	<symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
+	<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+	<symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></symbol>
+	<symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
+	<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+	<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+	<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
+	<symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01"/></symbol>
+	<symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></symbol>
+	<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></symbol>
+	<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+	<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+	<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+	<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/></symbol>
+	<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
+	<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+	<symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/></symbol>
+	<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 4v11M8 8l4-4 4 4M5 14v6h14v-6"/></symbol>
+	<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+	<symbol id="i-clip" viewBox="0 0 24 24"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/></symbol>
+	<symbol id="i-q" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></symbol>
+</defs></svg><div class="tabs"><button class="on" data-t="a">① 列表与详情</button><button data-t="b">② 更新预览与回退</button><button data-t="c">③ 发现与回收站</button></div><div class="pane on" id="a"><div class="app"><div class="ph"><h2>技能</h2><small>Agent Skills（SKILL.md）：模型依据描述按需加载</small><span class="btn">导入</span><span class="btn">技能市场</span><span class="btn p">新建技能</span></div>
+<div class="seg2"><span class="on">我的技能<em>14</em></span><span>发现</span><span>回收站<em>2</em></span></div>
+<div class="body"><div class="lst"><div class="srch"><svg><use href="#i-search"/></svg>搜索名称或描述</div>
+<div class="chips"><span class="on">全部 14</span><span>已启用 11</span><span>已停用 2</span><span>仅手动 1</span><span>有更新 2</span></div>
+<div class="gh">Bambao 技能库<em>常驻约 1.2k tokens</em></div>
+<div class="it on"><div class="n">pdf-tools<span class="sp"></span><span class="tag up">有更新</span><span class="tok">≈ 86</span></div><div class="d">处理 PDF：提取文本、合并、拆分</div></div>
+<div class="it"><div class="n">weekly-report<span class="sp"></span><span class="tok">≈ 64</span></div><div class="d">按项目整理周报，结论先行</div></div>
+<div class="it"><div class="n">copy-format<span class="sp"></span><span class="tag off">已停用</span><span class="tok">≈ 52</span></div><div class="d">微信公众号文案排版</div></div>
+<div class="gh">用户（~/.pi/agent/skills）</div>
+<div class="it"><div class="n">my-notes<span class="sp"></span><span class="tok">≈ 41</span></div><div class="d">把会议记录整理成要点</div></div>
+<div class="gh">内置 · 12</div>
+<div class="it"><div class="n">office-pptx<span class="sp"></span><span class="tok">≈ 70</span></div><div class="d">做可直接演示的 PPT</div></div></div><div class="det"><h3>pdf-tools</h3><div class="meta"><span class="tag">Bambao 技能库</span><span class="tag up">有更新 v1.2 → v1.4</span><span class="tag">来自 github.com/acme/skills</span></div>
+<div style="display:flex;gap:8px;margin-bottom:10px"><span class="btn p">查看更新</span><span class="btn">复制正文</span><span class="btn">编辑</span><span class="btn">导出</span><span class="btn">删除</span><span style="flex:1"></span><span style="display:flex;align-items:center;gap:8px;color:var(--ink-400)">启用<span class="sw on"></span></span></div>
+<div class="card"><h4>占用上下文（近似）</h4><div class="bar3"><i style="width:18%;background:var(--ember-400)"></i><i style="width:56%;background:var(--ink-600)"></i></div><div style="font-size:12px;color:var(--ink-400)"><span style="color:var(--ember-300)">● 描述 86 tokens</span>　常驻，每次对话都带上　　<span>● 正文 约 1.1k tokens</span>　相关时才读取</div></div>
+<dl class="kv"><dt>路径</dt><dd style="font-family:monospace">~/.bambao/skills/pdf-tools/SKILL.md</dd><dt>来源</dt><dd>GitHub · acme/skills · pdf-tools</dd><dt>安装时间</dt><dd>2026-12-02，上次检查 今天 14:20</dd><dt>备份</dt><dd>1 个旧版本，<span style="color:var(--ember-300)">恢复上一版</span></dd></dl>
+<div class="card"><h4>SKILL.md</h4><pre>---
+name: pdf-tools
+description: 处理 PDF：提取文本、合并、拆分。当用户提到 PDF 文件时使用。
+---
+# 使用说明
+…</pre></div></div></div></div>
+<div class="note"><b>1</b>列表上方新增搜索和状态筛选；每项带 token 估算，组标题显示这一组常驻上下文的总开销。</div><div class="note"><b>2</b>来自 GitHub 的技能会记住来源，列表里直接标出「有更新」。</div><div class="note"><b>3</b>详情页多了「占用上下文」「来源与备份」两块，正文可一键复制。</div></div><div class="pane" id="b"><div class="app"><div class="ph"><h2>技能</h2><small>Agent Skills（SKILL.md）</small></div><div class="seg2"><span class="on">我的技能<em>14</em></span><span>发现</span><span>回收站<em>2</em></span></div>
+<div class="body"><div class="lst"><div class="srch"><svg><use href="#i-search"/></svg>搜索名称或描述</div>
+<div class="chips"><span class="on">全部 14</span><span>已启用 11</span><span>已停用 2</span><span>仅手动 1</span><span>有更新 2</span></div>
+<div class="gh">Bambao 技能库<em>常驻约 1.2k tokens</em></div>
+<div class="it on"><div class="n">pdf-tools<span class="sp"></span><span class="tag up">有更新</span><span class="tok">≈ 86</span></div><div class="d">处理 PDF：提取文本、合并、拆分</div></div>
+<div class="it"><div class="n">weekly-report<span class="sp"></span><span class="tok">≈ 64</span></div><div class="d">按项目整理周报，结论先行</div></div>
+<div class="it"><div class="n">copy-format<span class="sp"></span><span class="tag off">已停用</span><span class="tok">≈ 52</span></div><div class="d">微信公众号文案排版</div></div>
+<div class="gh">用户（~/.pi/agent/skills）</div>
+<div class="it"><div class="n">my-notes<span class="sp"></span><span class="tok">≈ 41</span></div><div class="d">把会议记录整理成要点</div></div>
+<div class="gh">内置 · 12</div>
+<div class="it"><div class="n">office-pptx<span class="sp"></span><span class="tok">≈ 70</span></div><div class="d">做可直接演示的 PPT</div></div></div><div class="det"><h3>pdf-tools</h3><div class="meta"><span class="tag">Bambao 技能库</span><span class="tag up">有更新 v1.2 → v1.4</span><span class="tag">来自 github.com/acme/skills</span></div>
+<div style="display:flex;gap:8px;margin-bottom:10px"><span class="btn p">查看更新</span><span class="btn">复制正文</span><span class="btn">编辑</span><span class="btn">导出</span><span class="btn">删除</span><span style="flex:1"></span><span style="display:flex;align-items:center;gap:8px;color:var(--ink-400)">启用<span class="sw on"></span></span></div>
+<div class="card"><h4>占用上下文（近似）</h4><div class="bar3"><i style="width:18%;background:var(--ember-400)"></i><i style="width:56%;background:var(--ink-600)"></i></div><div style="font-size:12px;color:var(--ink-400)"><span style="color:var(--ember-300)">● 描述 86 tokens</span>　常驻，每次对话都带上　　<span>● 正文 约 1.1k tokens</span>　相关时才读取</div></div>
+<dl class="kv"><dt>路径</dt><dd style="font-family:monospace">~/.bambao/skills/pdf-tools/SKILL.md</dd><dt>来源</dt><dd>GitHub · acme/skills · pdf-tools</dd><dt>安装时间</dt><dd>2026-12-02，上次检查 今天 14:20</dd><dt>备份</dt><dd>1 个旧版本，<span style="color:var(--ember-300)">恢复上一版</span></dd></dl>
+<div class="card"><h4>SKILL.md</h4><pre>---
+name: pdf-tools
+description: 处理 PDF：提取文本、合并、拆分。当用户提到 PDF 文件时使用。
+---
+# 使用说明
+…</pre></div></div></div>
+<div class="veil"></div><div class="modal"><h3 style="font:600 15px sans-serif;margin-bottom:2px">pdf-tools：v1.2 → v1.4</h3><p style="color:var(--ink-500);font-size:12px;margin-bottom:10px">2 个文件有变化，更新前会自动备份当前版本，之后可「恢复上一版」。</p>
+<div style="display:flex;gap:6px;margin-bottom:8px"><span class="tag up">SKILL.md +6 −2</span><span class="tag">scripts/watermark.py 新增</span></div><pre><span class="del">- description: 处理 PDF：提取文本、合并。</span>
+<span class="add">+ description: 处理 PDF：提取文本、合并、拆分、加水印。</span>
+ ...
+<span class="add">+ ## 新增：加水印</span>
+<span class="add">+ 使用 scripts/watermark.py，参数见下。</span>
+<span class="del">- 旧版合并脚本已废弃</span></pre>
+<div class="card" style="border-color:rgba(242,184,75,.4)"><span style="font-size:12px;color:#f2b84b">你本地改过这个技能的正文，更新会覆盖。可先「保留本地修改」，只更新未改动的文件。</span></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><span class="btn">取消</span><span class="btn">保留本地修改</span><span class="btn p">备份并更新</span></div></div></div>
+<div class="note"><b>1</b>更新先预览差异，确认后才写入；写入前自动备份。</div><div class="note"><b>2</b>本地改过的技能有保护，不会被悄悄覆盖。</div></div><div class="pane" id="c"><div class="app"><div class="ph"><h2>技能</h2><small>回收站与发现</small></div><div class="seg2"><span>我的技能<em>14</em></span><span class="on">发现</span><span>回收站<em>2</em></span></div><div class="body" style="padding:18px 22px;display:block"><div style="display:flex;gap:8px;margin-bottom:12px"><div class="srch" style="flex:1;margin:0"><svg><use href="#i-search"/></svg>搜索技能市场，或粘贴 GitHub 仓库地址</div><span class="btn">添加仓库</span></div>
+<div class="gh" style="padding-left:0">已订阅仓库</div><div class="card" style="display:flex;align-items:center;gap:12px"><div style="flex:1"><div style="font-size:13px">acme/skills<span class="tag" style="margin-left:8px">8 个技能</span><span class="tag up" style="margin-left:6px">2 个有更新</span></div><div style="font-size:11.5px;color:var(--ink-500)">上次检查 今天 14:20</div></div><span class="btn">刷新</span><span class="btn p">查看更新</span></div>
+<div class="gh" style="padding-left:0">市场</div><div class="card"><div style="font:13px monospace">docx-tools</div><div style="font-size:11.5px;color:var(--ink-500)">Word 文档读写与排版</div></div></div></div>
+<div style="height:14px"></div><div class="app" style="height:300px"><div class="ph"><h2>技能</h2><small></small></div><div class="seg2"><span>我的技能<em>14</em></span><span>发现</span><span class="on">回收站<em>2</em></span></div><div class="body" style="padding:18px 22px;display:block"><div style="font-size:12px;color:var(--ink-500);margin-bottom:10px">删除的技能先放在这里，30 天后自动清理。</div>
+<div class="card" style="display:flex;align-items:center;gap:12px"><div style="flex:1"><div style="font:13px monospace">old-prompt-helper</div><div style="font-size:11.5px;color:var(--ink-500)">原位置：Bambao 技能库 · 删除于 12 月 9 日</div></div><span class="btn">恢复</span><span class="btn">永久删除</span></div>
+<div class="card" style="display:flex;align-items:center;gap:12px"><div style="flex:1"><div style="font:13px monospace">draft-skill</div><div style="font-size:11.5px;color:var(--ink-500)">原位置：Bambao 技能库 · 删除于 12 月 3 日</div></div><span class="btn">恢复</span><span class="btn">永久删除</span></div></div></div>
+<div class="note"><b>1</b>「发现」合并现有市场，并新增 GitHub 仓库订阅：整仓扫描、定期检查更新。</div><div class="note"><b>2</b>回收站：删除先进回收站，可恢复，不再一删就没。</div></div><script>const s=document.querySelector(`.tabs button[data-t="${location.hash.slice(1)}"]`);document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id===b.dataset.t))});if(s)s.click()</script></body></html>

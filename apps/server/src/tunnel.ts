@@ -164,6 +164,11 @@ export class QuickTunnel {
 		child.once("exit", (code) => {
 			if (this.child !== child) return;
 			this.child = undefined;
+			if (/status 429|Too Many Requests/i.test(tail)) {
+				// Cloudflare rate-limits account-less quick tunnels per IP; retrying at once only prolongs it.
+				this.set({ state: "error", error: "Cloudflare 对免账号隧道做了限流（429），当前网络短时间内开启次数过多。请等待 10 到 30 分钟后再试，或换一个网络。", network: true });
+				return;
+			}
 			const reason = tail.split(/\r?\n/).filter(Boolean).slice(-3).join(" | ");
 			this.set({ state: "error", error: `cloudflared 已退出（${code ?? "signal"}）${reason ? `：${reason}` : ""}`, network: true });
 		});

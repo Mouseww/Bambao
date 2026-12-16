@@ -26,6 +26,13 @@ export interface SshResult {
 }
 
 const MAX_OUTPUT = 100_000;
+
+export interface RunOptions {
+	/** Bytes piped to the remote command's stdin. */
+	input?: Buffer;
+	/** Output cap in characters; defaults to 100000. */
+	maxOutput?: number;
+}
 export const HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._:%-]*$/;
 export const USER_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
@@ -100,9 +107,9 @@ function installGuestSsh(): Promise<void> {
 }
 
 /** Runs `bin` with the host's auth settings. If ssh is missing on Android it is installed into PRoot first, then the call is retried once. */
-async function run(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<SshResult> {
+async function run(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs: number, signal?: AbortSignal, opts: RunOptions = {}): Promise<SshResult> {
 	try {
-		return await runOnce(bin, h, args, timeoutMs, signal);
+		return await runOnce(bin, h, args, timeoutMs, signal, opts);
 	} catch (err) {
 		if ((err as NodeJS.ErrnoException).code !== "ENOENT" || !guestRoot()) throw err;
 	}
@@ -111,11 +118,12 @@ async function run(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs: nu
 	} catch (err) {
 		throw new Error(`找不到 ${bin}，自动安装 OpenSSH 客户端失败：${(err as Error).message}`);
 	}
-	return runOnce(bin, h, args, timeoutMs, signal);
+	return runOnce(bin, h, args, timeoutMs, signal, opts);
 }
 
 /** Passwords reach ssh through a throwaway SSH_ASKPASS helper, never argv. */
-async function runOnce(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<SshResult> {
+async function runOnce(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs: number, signal?: AbortSignal, opts: RunOptions = {}): Promise<SshResult> {
+	const cap = opts.maxOutput ?? MAX_OUTPUT;
 	if (signal?.aborted) throw new Error("已取消");
 	let dir: string | undefined;
 	const env: NodeJS.ProcessEnv = { ...process.env };
@@ -133,13 +141,16 @@ async function runOnce(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs
 	}
 	try {
 		return await new Promise<SshResult>((resolve, reject) => {
-			const child = spawn(bin, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+			const child = spawn(bin, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+			// Closed at once when there is no input, which is what "ignore" gave the remote command before.
+			child.stdin.on("error", () => undefined);
+			child.stdin.end(opts.input);
 			let stdout = "";
 			let stderr = "";
 			let truncated = false;
 			let timedOut = false;
 			const take = (cur: string, d: Buffer) => {
-				if (cur.length >= MAX_OUTPUT) {
+				if (cur.length >= cap) {
 					truncated = true;
 					return cur;
 				}
@@ -173,7 +184,7 @@ async function runOnce(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs
 				clearTimeout(timer);
 				signal?.removeEventListener("abort", onAbort);
 				if (aborted) return reject(new Error("已取消"));
-				resolve({ code, stdout: stdout.slice(0, MAX_OUTPUT), stderr: stderr.slice(0, MAX_OUTPUT), timedOut, truncated });
+				resolve({ code, stdout: stdout.slice(0, cap), stderr: stderr.slice(0, MAX_OUTPUT), timedOut, truncated });
 			});
 		});
 	} finally {
@@ -181,9 +192,9 @@ async function runOnce(bin: "ssh" | "scp", h: SshHost, args: string[], timeoutMs
 	}
 }
 
-export function sshExec(h: SshHost, command: string, timeoutMs = 60_000, signal?: AbortSignal): Promise<SshResult> {
+export function sshExec(h: SshHost, command: string, timeoutMs = 60_000, signal?: AbortSignal, opts?: RunOptions): Promise<SshResult> {
 	validateHost(h);
-	return run("ssh", h, [...baseArgs(h, "-p"), "--", `${h.user}@${h.host}`, command], timeoutMs, signal);
+	return run("ssh", h, [...baseArgs(h, "-p"), "--", `${h.user}@${h.host}`, command], timeoutMs, signal, opts);
 }
 
 export function scpTransfer(h: SshHost, dir: "up" | "down", local: string, remote: string, timeoutMs = 300_000, signal?: AbortSignal): Promise<SshResult> {
