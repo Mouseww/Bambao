@@ -1,6 +1,6 @@
 import type { ChatMessage, FreehandReport, FreehandTidy, Usage } from "@bambao/protocol";
 import { describe, expect, it } from "vitest";
-import { blockOwners, buildMarks, changePercent, clip, fmtChange, fmtItemK, fmtK, fmtUsd, freehandOffered, NO_MARKS, paidBack, parseToolExcerpt, placeTidies, refKey, sparkline, splitAtAnswer, storeReport, stripMarkdown, withTidy } from "../src/lib/freehand.ts";
+import { blockOwners, buildMarks, changePercent, clip, fmtChange, fmtItemK, fmtK, fmtUsd, freehandOffered, NO_MARKS, paidBack, parseToolExcerpt, placeTidies, refKey, sparkline, storeReport, stripMarkdown, withTidy } from "../src/lib/freehand.ts";
 
 const user = (timestamp: number): ChatMessage => ({ role: "user", content: "hi", timestamp });
 const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -125,12 +125,6 @@ describe("where tidy rows go (mockup A1)", () => {
 		expect(placeTidies(messages, buildMarks([tidy("x", { role: "user", timestamp: 99 }, 1)]).anchors, quiet).size).toBe(0);
 	});
 
-	it("splits a turn's tidies around its answer", () => {
-		const early = tidy("e", { role: "toolResult", timestamp: 5 }, 1);
-		const late = tidy("l", { role: "assistant", timestamp: 6 }, 2);
-		expect(splitAtAnswer([early, late], 6)).toEqual({ before: [early], after: [late] });
-		expect(splitAtAnswer([early, late], undefined)).toEqual({ before: [], after: [early, late] });
-	});
 });
 
 describe("report state", () => {

@@ -28,7 +28,7 @@ import { DelegationCard, delegationOf } from "./DelegationCard.tsx";
 import { SubagentCard } from "./SubagentCard.tsx";
 import { ChoicePanel, ChoiceRecord, choiceQuestionsOf } from "./ChoicePanel.tsx";
 import { useChoiceFor } from "../lib/choice.ts";
-import { blockOwners, buildMarks, NO_MARKS, placeTidies, splitAtAnswer } from "../lib/freehand.ts";
+import { blockOwners, buildMarks, NO_MARKS, placeTidies } from "../lib/freehand.ts";
 import { type FreehandView, FreehandViewContext, NO_OWNERS, useBlockMark, useFreehandReport, useMessageMark } from "./FreehandContext.tsx";
 import { FreehandMarkBadge, MarkedBlock } from "./FreehandMarkBadge.tsx";
 import { FreehandTidyRow } from "./FreehandTidyRow.tsx";
@@ -1017,9 +1017,9 @@ function TurnBody({
 	// The turn's rounds are merged into one flow below, so its blocks find their FreeHand marks through their own messages.
 	const listView = useContext(FreehandViewContext);
 	const freehandView = useMemo<FreehandView | null>(() => (listView ? { ...listView, owners: blockOwners(group.map((g) => g.message)) } : null), [listView, group]);
-	// Tidy rows belong to the calm view (mockup A1): ahead of the answer when the steps fold above it, else after the turn.
-	const tidyRows = detailed ? { before: [], after: [] } : splitAtAnswer(tidies, fold && finalAt >= 0 ? group[finalMessage]?.message.timestamp : undefined);
-	const rows = (list: readonly FreehandTidy[]) => list.map((tidy) => <FreehandTidyRow key={tidy.id} tidy={tidy} />);
+	// Tidy rows belong to the calm view (mockup A1). They open the turn, right under the prompt: a tidy is housekeeping
+	// before the reply goes on, and a fixed spot keeps it from jumping when the steps fold at the end.
+	const tidyRows = detailed ? null : tidies.map((tidy) => <FreehandTidyRow key={tidy.id} tidy={tidy} />);
 	const render = (mode: BlockMode) =>
 		// In "final" mode only the message that holds the answer is shown; the others would be empty boxes that each add a flex gap.
 		(mode === "final" ? group.slice(finalMessage, finalMessage + 1) : group).map((g, gi) => {
@@ -1042,9 +1042,9 @@ function TurnBody({
 		return (
 			<FreehandViewContext.Provider value={freehandView}>
 				<div className="flex flex-col gap-3">
+					{tidyRows}
 					<AssistantBlock message={flow} live={live} tools={tools} results={results} />
 					<PonderingGate show={live && awaitingNext} live={live} covered={showsThinkingStatus(flow.content, live) || waitingForModel(flow.content, live, tools, results)} />
-					{rows(tidyRows.after)}
 				</div>
 			</FreehandViewContext.Provider>
 		);
@@ -1052,6 +1052,7 @@ function TurnBody({
 	return (
 		<FreehandViewContext.Provider value={freehandView}>
 		<div className="flex flex-col gap-3">
+			{tidyRows}
 			<div>
 				<button
 					type="button"
@@ -1075,9 +1076,7 @@ function TurnBody({
 					</div>
 				</Collapse>
 			</div>
-			{rows(tidyRows.before)}
 			{finalAt >= 0 && render("final")}
-			{rows(tidyRows.after)}
 		</div>
 		</FreehandViewContext.Provider>
 	);

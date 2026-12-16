@@ -166,15 +166,6 @@ function ownerIndex(messages: readonly ChatMessage[], k: number, quiet: (role: s
 	return messages[j]?.role === "assistant" ? j : k;
 }
 
-/**
- * A turn's tidies split around its answer: those anchored before the message that holds the answer go between the folded
- * steps and the answer, the rest after it. No answer time (nothing folds) puts them all after the turn.
- */
-export function splitAtAnswer(tidies: readonly FreehandTidy[], answerAt: number | undefined): { before: FreehandTidy[]; after: FreehandTidy[] } {
-	if (answerAt === undefined) return { before: [], after: [...tidies] };
-	return { before: tidies.filter((t) => t.anchor.timestamp < answerAt), after: tidies.filter((t) => t.anchor.timestamp >= answerAt) };
-}
-
 /** A report with one more tidy (replacing one with the same id). */
 export function withTidy(report: FreehandReport, tidy: FreehandTidy): FreehandReport {
 	return { ...report, tidies: [...report.tidies.filter((t) => t.id !== tidy.id), tidy] };
