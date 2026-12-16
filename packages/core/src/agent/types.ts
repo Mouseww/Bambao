@@ -9,6 +9,7 @@ import type {
 	RuntimeKind,
 	CommandInfo,
 	ContextMode,
+	FreehandReport,
 	ImageContent,
 	LaunchPolicyKey,
 	MessageRef,
@@ -200,6 +201,8 @@ export interface RuntimeSession {
 	contextMode?(): ContextMode;
 	/** Switches the context handling; only runtimes that list the mode in `capabilities.contextModes` implement it. */
 	setContextMode?(mode: ContextMode): Promise<void>;
+	/** What FreeHand did in this chat; null when it never ran in FreeHand. Absent on runtimes without FreeHand. */
+	freehandReport?(): FreehandReport | null;
 	/** Re-read tools and extensions after a plugin install or mode change. */
 	refreshTools(): Promise<void>;
 

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>FreeHand 上下文整理可见化 · 界面草图</title>
+<style>
+	body { margin: 0; background: #f6f6f4; color: #1d1d1f; font: 15px/1.6 "Inter", "Microsoft YaHei", "PingFang SC", sans-serif; }
+	main { max-width: 1320px; margin: 0 auto; padding: 48px 32px 96px; }
+	h1 { font-size: 28px; margin: 0 0 8px; }
+	.lead { color: #666; margin: 0 0 40px; }
+	.lead span { display: inline-block; border: 2px dashed rgb(234 88 12); border-radius: 6px; padding: 0 6px; }
+	section { margin: 0 0 56px; }
+	h2 { font-size: 19px; margin: 0 0 4px; }
+	p { margin: 0 0 14px; color: #555; }
+	img { display: block; max-width: 100%; border: 1px solid #e2e2de; border-radius: 12px; background: #fff; box-shadow: 0 4px 18px rgb(0 0 0 / 0.06); }
+</style>
+</head>
+<body>
+<main>
+	<h1>FreeHand 上下文整理可见化 · 界面草图</h1>
+	<p class="lead">在真实界面上加了新内容，<span>橙色虚线框</span>里就是改动的地方。</p>
+
+	<section>
+		<h2>1. 对话里标出模型在哪里整理了上下文</h2>
+		<p>模型整理上下文的位置多一行浅色提示，说明移出和改写了几条、上下文从多大变成多大，点“查看”展开明细。</p>
+		<img src="freehand-visibility-A1.png" alt="对话中的整理提示行">
+	</section>
+
+	<section>
+		<h2>2. 展开看这次整理改了什么</h2>
+		<p>展开后列出被移出的内容和各自大小，改写的内容同时显示原文（划掉）和模型现在保留的版本。</p>
+		<img src="freehand-visibility-A2.png" alt="整理明细展开">
+	</section>
+
+	<section>
+		<h2>3. 消息上直接标出状态</h2>
+		<p>已移出上下文的消息变淡并带“已移出上下文”标签，改写过的消息带“已改写”标签，指上去能看到模型现在看到的版本。</p>
+		<img src="freehand-visibility-B.png" alt="消息上的已移出和已改写标签">
+	</section>
+
+	<section>
+		<h2>4. 上下文用量里看 FreeHand 的整体效果</h2>
+		<p>原有用量信息下面多一块 FreeHand：切换上下文模式、上下文大小随轮次的变化、累计省下的输入和费用，以及模型每轮看到的状态行。</p>
+		<img src="freehand-visibility-C.png" alt="上下文用量弹层中的 FreeHand 区块">
+	</section>
+</main>
+</body>
+</html>

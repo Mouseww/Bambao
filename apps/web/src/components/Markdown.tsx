@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react";
-import { isValidElement, memo, useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { createContext, isValidElement, memo, useContext, useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import type { ImageContent } from "@bambao/protocol";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { toast, useStore } from "../lib/store.ts";
@@ -57,9 +57,28 @@ function LocalImage({ path, alt }: { path: string; alt: string }) {
 	return <span className="my-1 block h-24 w-40 animate-pulse rounded-xl border border-ink-700 bg-ink-900" role="status" />;
 }
 
+/** Something to put at the end of the last line of the text (the FreeHand mark); the Markdown below reads it from here. */
+export const TrailingContext = createContext<ReactNode>(null);
+
+/** Where the text being rendered ends, so the paragraph that ends there knows it is the last one. */
+const TextEndContext = createContext(-1);
+
+function Paragraph({ children, node, ...rest }: React.ComponentPropsWithoutRef<"p"> & { node?: { position?: { end?: { offset?: number } } } }) {
+	const trailing = useContext(TrailingContext);
+	const end = useContext(TextEndContext);
+	const last = trailing != null && node?.position?.end?.offset === end;
+	return (
+		<p {...rest}>
+			{children}
+			{last && <span data-trailing-mark> {trailing}</span>}
+		</p>
+	);
+}
+
 /** Inline code naming a file gets a download button once the server confirms the file is there; blocks and other code stay as they are. */
 const components = {
 	pre: CodeBlock,
+	p: Paragraph,
 	// A link to a file on the server opens its preview; web links stay links (opened outside the app by links.ts).
 	a({ href, children, node: _node, ...rest }: React.ComponentPropsWithoutRef<"a"> & { node?: unknown }) {
 		const path = fileLinkPath(href);
@@ -102,11 +121,14 @@ const rehypeLive = [[rehypeHighlight, { detect: false, ignoreMissing: true }]] a
  */
 export const Markdown = memo(function Markdown({ text, live = false }: { text: string; live?: boolean }) {
 	const deferred = useDeferredValue(text);
+	const source = live ? deferred : text;
 	return (
 		<div className="prose-forge">
-			<ReactMarkdown components={components} urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={live ? rehypeLive : rehypeFinished}>
-				{live ? deferred : text}
-			</ReactMarkdown>
+			<TextEndContext.Provider value={source.trimEnd().length}>
+				<ReactMarkdown components={components} urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={live ? rehypeLive : rehypeFinished}>
+					{source}
+				</ReactMarkdown>
+			</TextEndContext.Provider>
 		</div>
 	);
 });

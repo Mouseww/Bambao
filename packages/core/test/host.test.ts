@@ -267,6 +267,15 @@ describe("BambaoHost RPC (characterization)", () => {
 		expect(stats.outputTokens).toBe(0);
 	});
 
+	it("session.freehand is null until the chat runs in FreeHand, then reports", async () => {
+		const { id } = await host.call("session.create", { cwd });
+		expect(await host.call("session.freehand", { sessionId: id })).toBeNull();
+		await host.call("session.setContextMode", { sessionId: id, mode: "freehand" });
+		const report = await host.call("session.freehand", { sessionId: id });
+		expect(report).toMatchObject({ tidies: [], series: [], savedTokens: 0 });
+		expect(report?.statusLine).toMatch(/^context /);
+	});
+
 	it("settings.get returns the host settings object", async () => {
 		const settings = await host.call("settings.get", {});
 		expect(typeof settings.autoCompaction).toBe("boolean");
@@ -400,6 +409,16 @@ describe("long conversations are sent in pieces", () => {
 		const all = [...rest.messages, ...capped.messages, ...earlier.messages, ...opened.messages];
 		expect(all).toHaveLength(60);
 		all.forEach((m, i) => expect(JSON.stringify(m)).toContain(i % 2 === 0 ? `"question ${i / 2}"` : `"answer ${(i - 1) / 2}"`));
+	});
+
+	it("session.prompts lists every prompt of the conversation with its index, the unloaded ones included", async () => {
+		const { id } = seedLong(30);
+		const opened = await host.call("session.open", { sessionId: id, tail: 5 });
+		const { prompts } = await host.call("session.prompts", { sessionId: id });
+		expect(prompts).toHaveLength(30);
+		expect(prompts[0]).toMatchObject({ at: 0, text: "question 0", images: 0, files: [] });
+		expect(prompts[29]?.at).toBe(58);
+		expect(prompts.filter((p) => p.at < opened.messageOffset!)).toHaveLength(25);
 	});
 
 	it("the server decides how much goes out: a few turns by default, never more than asked for or its limit", async () => {

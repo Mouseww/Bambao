@@ -4,7 +4,8 @@ import { initRemotes } from "./remotes.ts";
 import { type Attachment, toWire } from "./attachments.ts";
 import { uuid } from "./uuid.ts";
 import { notifyTurnDone } from "./notify.ts";
-import { OPEN_FILE_TOOL } from "@bambao/protocol";
+import { OPEN_FILE_TOOL, type FreehandReport, type PromptMark } from "@bambao/protocol";
+import { storeReport, withTidy } from "./freehand.ts";
 import type {
 	AssistantMessage,
 	ChatMessage,
@@ -262,6 +263,8 @@ interface State {
 	draftRuntime: RuntimeKind;
 	/** Context mode picked on the new-chat page; sent with `session.create` when the agent offers it. */
 	draftContextMode: ContextMode | null;
+	/** What FreeHand chats report about the model tidying its own context, by session id. */
+	freehand: Record<string, FreehandReport>;
 	/** Runtimes this host can offer, with health and capabilities. */
 	runtimes: RuntimeInfo[];
 	/** Agent (built-in id or custom profile id) picked on the new-chat page. */
@@ -308,6 +311,7 @@ export const useStore = create<State>(() => ({
 	draftWorktree: null,
 	draftRuntime: "pi",
 	draftContextMode: null,
+	freehand: {},
 	runtimes: [],
 	draftAgentId: "pi",
 	gateways: [],
@@ -570,6 +574,16 @@ export function handleFrame(frame: ServerFrame): void {
 			// the star card may only consider showing after a few of those. See lib/star.ts.
 			if (frame.event.type === "agent_settled" && !frame.event.aborted) noteUse();
 			speedTracker.feed(frame.sessionId, frame.event, Date.now());
+			if (frame.event.type === "freehand_tidied") {
+				const tidy = frame.event.tidy;
+				const known = get().freehand[frame.sessionId];
+				// Without a report to add to, fetch the whole one instead of inventing a bare report.
+				if (known) set((s) => ({ freehand: { ...s.freehand, [frame.sessionId]: withTidy(known, tidy) } }));
+				else void refreshFreehand(frame.sessionId);
+			}
+			// Rewind, undo rewind and message delete all land as a reset of the messages: the tidies may have changed with them.
+			if (frame.event.type === "messages_reset" && get().freehand[frame.sessionId]) void refreshFreehand(frame.sessionId);
+			if (frame.event.type === "context_mode_changed" && frame.event.mode === "freehand") void refreshFreehand(frame.sessionId);
 			if (frame.sessionId === active?.id) enqueue(frame.event);
 			return;
 		}
@@ -711,6 +725,7 @@ function activate(snapshot: SessionSnapshot): void {
 	}
 	void refreshCommands();
 	void refreshStats();
+	if (runtime === "pi" && snapshot.contextMode === "freehand") void refreshFreehand(snapshot.id);
 }
 
 /**
@@ -975,6 +990,13 @@ export async function refreshStats(): Promise<void> {
 	const stats = await get().client?.rpc("session.stats", { sessionId: session.id }).catch(() => undefined);
 	const current = get().session;
 	if (stats && current?.id === session.id) set({ session: { ...current, stats } });
+}
+
+/** The chat's FreeHand report (tidies, context size per call, savings). Quiet on failure: an older server has no such method. */
+export async function refreshFreehand(sessionId: string): Promise<void> {
+	const report = await get().client?.rpc("session.freehand", { sessionId }).catch(() => undefined);
+	if (report === undefined) return;
+	set((s) => ({ freehand: storeReport(s.freehand, sessionId, report) }));
 }
 
 export async function refreshRuntimes(): Promise<void> {
@@ -1314,6 +1336,30 @@ export async function loadEarlier(): Promise<void> {
 	}
 }
 
+/** Every prompt of a conversation in short, the ones not loaded yet included; undefined when the server predates it. */
+export async function fetchPrompts(sessionId: string): Promise<PromptMark[] | undefined> {
+	return (await callNewer("session.prompts", (c) => c.rpc("session.prompts", { sessionId })))?.prompts;
+}
+
+/** Loads earlier pages until message `at` of the open conversation is in memory. False when that did not happen. */
+export async function loadUntil(at: number): Promise<boolean> {
+	const id = get().session?.id;
+	for (let tries = 0; tries < 500; tries++) {
+		const s = get().session;
+		if (!s || s.id !== id) return false;
+		if (s.messageOffset <= at) return true;
+		// A page the list is already fetching (the user scrolled up): wait for it instead of giving up.
+		if (loadingEarlier) {
+			await new Promise((r) => setTimeout(r, 50));
+			continue;
+		}
+		const before = s.messageOffset;
+		await loadEarlier();
+		if ((get().session?.messageOffset ?? before) >= before) return false;
+	}
+	return false;
+}
+
 /** Show the new-chat page: leave the current conversation (it keeps running) until a workspace is chosen. */
 export function startNewChat(): void {
 	const current = get().session;
@@ -1472,7 +1518,9 @@ export async function archiveSession(sessionId: string, archived: boolean): Prom
 
 export async function deleteSession(sessionId: string): Promise<void> {
 	const ok = await call((c) => c.rpc("session.delete", { sessionId }));
-	if (ok !== undefined) await leaveSession(sessionId);
+	if (ok === undefined) return;
+	set((s) => ({ freehand: storeReport(s.freehand, sessionId, null) }));
+	await leaveSession(sessionId);
 }
 
 export async function renameSession(sessionId: string, name: string): Promise<void> {

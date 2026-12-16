@@ -60,6 +60,45 @@ export interface FreehandStats {
 	elapsedMs: number;
 }
 
+/** The part of a transcript entry that tells when it happened and whether the user wrote it. */
+export interface TimedEntry {
+	type: string;
+	/** ISO time PI stored the entry at. */
+	timestamp?: string;
+	message?: { role?: string };
+}
+
+/**
+ * Time the chat spent working, read from the transcript so it survives restarts: a run starts at a user message that
+ * follows agent output and lasts until the last entry before the next such message. `openUntil` closes a run that is
+ * still going (its last entry is old, but it is working now).
+ */
+export function workedMsFromEntries(entries: readonly TimedEntry[], openUntil?: number): number {
+	let total = 0;
+	let start: number | undefined;
+	let last: number | undefined;
+	let prevUser = false;
+	const close = (end: number | undefined) => {
+		if (start !== undefined && end !== undefined && end > start) total += end - start;
+		start = undefined;
+	};
+	for (const e of entries) {
+		if (e.type !== "message") continue;
+		const at = e.timestamp ? Date.parse(e.timestamp) : Number.NaN;
+		if (!Number.isFinite(at)) continue;
+		const user = e.message?.role === "user";
+		// Several user messages in a row (queued while the agent works) belong to one run.
+		if (user && !prevUser) {
+			close(last);
+			start = at;
+		}
+		prevUser = user;
+		last = at;
+	}
+	close(openUntil !== undefined && start !== undefined ? Math.max(openUntil, last ?? 0) : last);
+	return total;
+}
+
 /** What a dropped tool result becomes: its call stays in the context, so the result must stay too. */
 export const REMOVED_RESULT_TEXT = "[removed by the model to save context]";
 
@@ -82,7 +121,8 @@ function partsOf(content: unknown): readonly unknown[] {
 	return Array.isArray(content) ? content : [];
 }
 
-function textOf(content: unknown): string {
+/** The text parts of a message content, joined; pictures, tool calls and thinking are left out. */
+export function textOf(content: unknown): string {
 	return partsOf(content).filter(isText).map((p) => p.text).join("\n\n");
 }
 

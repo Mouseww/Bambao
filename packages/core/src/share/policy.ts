@@ -9,7 +9,7 @@ export const SHARE_GLOBAL_READS: ReadonlySet<string> = new Set(["host.info", "se
 
 /** Per level, the session-bound methods it adds; each level also has everything of the ones before it. */
 export const SHARE_SESSION_METHODS: Readonly<Record<ShareLevel, ReadonlySet<string>>> = {
-	view: new Set(["session.open", "session.messages", "session.toolResult", "session.stats", "file.stat", "file.read", "file.link", "commands.list", "tools.list", "subagent.detail"]),
+	view: new Set(["session.open", "session.messages", "session.prompts", "session.toolResult", "session.stats", "session.freehand", "file.stat", "file.read", "file.link", "commands.list", "tools.list", "subagent.detail"]),
 	chat: new Set(["chat.prompt", "chat.abort", "chat.unqueue"]),
 	operate: new Set(["ui.respond", "permission.set", "model.set", "thinking.set", "chat.compact", "subagent.stop", "session.switchRuntime", "session.setContextMode"]),
 };

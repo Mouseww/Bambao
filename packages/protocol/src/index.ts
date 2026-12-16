@@ -9,8 +9,10 @@ export * from "./ask.ts";
 export * from "./choice.ts";
 export * from "./subscription.ts";
 export * from "./parity.ts";
-import type { GoalState } from "./goal.ts";
+export * from "./freehand.ts";
+import { type GoalState, parseGoalDirective } from "./goal.ts";
 import type { ContextMode, LaunchPolicyKey } from "./parity.ts";
+import type { FreehandReport, FreehandTidy } from "./freehand.ts";
 import type { AskState } from "./ask.ts";
 import type { SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "./subscription.ts";
 
@@ -138,7 +140,9 @@ export type SessionEvent =
 	/** The chat's context handling changed ("auto" or "freehand"). */
 	| { type: "context_mode_changed"; mode: ContextMode }
 	/** What the runtime offers changed mid-session (ACP: compaction once the agent reports its context usage). */
-	| { type: "capabilities_changed"; capabilities: RuntimeCapabilities };
+	| { type: "capabilities_changed"; capabilities: RuntimeCapabilities }
+	/** FreeHand (PI): the model edited its context at a turn boundary. */
+	| { type: "freehand_tidied"; tidy: FreehandTidy };
 
 // ---------- Extension UI bridge (mirrors PI ExtensionUIContext) ----------
 
@@ -1917,6 +1921,8 @@ export interface RpcMethods {
 	"session.create": { params: { cwd?: string; name?: string; runtime?: RuntimeKind; agent?: string; /** Chosen model; its provider decides where traffic goes. */ model?: ModelRef; gateway?: GatewayChoice; /** Isolate the chat in its own worktree; absent follows the settings. */ worktree?: boolean; /** Another machine's files and commands lent to this chat through an MCP endpoint (Claude Code and Codex only). */ peer?: PeerGrant; /** Context handling; "freehand" needs a runtime that lists it in `capabilities.contextModes`. */ contextMode?: ContextMode }; result: SessionSnapshot };
 	/** Switches the chat's context handling; fails with `contextModeUnsupported` when the runtime does not offer the mode. */
 	"session.setContextMode": { params: { sessionId: string; mode: ContextMode }; result: null };
+	/** FreeHand (PI) report for the context popover and tidy rows; null for chats that never ran in FreeHand. */
+	"session.freehand": { params: { sessionId: string }; result: FreehandReport | null };
 	"runtime.list": { params: Record<string, never>; result: RuntimeInfo[] };
 	/** Continue a conversation in another runtime: a new session in the same folder that receives the transcript as context on its first turn. The original session is kept. */
 	"session.switchRuntime": { params: { sessionId: string; runtime: RuntimeKind; agent?: string; model?: ModelRef; gateway?: GatewayChoice }; result: SessionSnapshot };
@@ -1959,6 +1965,8 @@ export interface RpcMethods {
 	"file.link": { params: { sessionId: string; path: string }; result: { id: string; name: string } };
 	/** Turns before index `before`, as many as the server's page limit allows; `turns` can ask for fewer. */
 	"session.messages": { params: { sessionId: string; before: number; turns?: number }; result: { messages: ChatMessage[]; offset: number } };
+	/** Every prompt of the conversation in short, including the ones before the loaded pages (the timeline beside the chat). */
+	"session.prompts": { params: { sessionId: string }; result: { prompts: PromptMark[] } };
 	/**
 	 * What the user may send next, from a separate tool-less model call that leaves the session untouched. Empty when
 	 * the "suggestions" plugin is off, the last message is not a finished reply, or the model had nothing useful.
@@ -2380,4 +2388,47 @@ export function splitAttachmentNote(text: string): { text: string; files: SavedA
 export function withAttachmentNote(text: string, files: readonly SavedAttachment[]): string {
 	if (!files.length) return text;
 	return text.trim() ? `${text}\n\n${formatAttachmentNote(files)}` : formatAttachmentNote(files);
+}
+
+/** One prompt of a conversation, in short, for the timeline beside the chat. */
+export interface PromptMark {
+	/** Index of the message in the whole conversation. */
+	at: number;
+	/** What the user typed, on one line and cut short; without the attachment note and the expanded skill. */
+	text: string;
+	images: number;
+	files: string[];
+	skill?: string;
+	/** The first turn of a /goal: `text` is its objective. */
+	goal?: boolean;
+}
+
+const PROMPT_MARK_CHARS = 280;
+
+function cutPrompt(text: string): string {
+	const one = text.replace(/\s+/g, " ").trim();
+	return one.length > PROMPT_MARK_CHARS ? `${one.slice(0, PROMPT_MARK_CHARS)}…` : one;
+}
+
+/** The timeline entry of a user message; null for turns the host sent by itself (goal continuations). */
+export function promptMark(m: UserMessage, at: number): PromptMark | null {
+	const raw = typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+	const goal = parseGoalDirective(raw);
+	if (goal) return goal.turn <= 1 ? { at, text: cutPrompt(goal.objective), images: 0, files: [], goal: true } : null;
+	const { text, files } = splitAttachmentNote(raw);
+	// `/skill:name` expands to a <skill> block ahead of the user's words.
+	const skill = /^<skill name="([^"]*)"[^>]*>[\s\S]*?<\/skill>(?:\r?\n){0,2}/.exec(text);
+	const images = typeof m.content === "string" ? 0 : m.content.filter((c) => c.type === "image").length;
+	return { at, text: cutPrompt(skill ? text.slice(skill[0].length) : text), images, files: files.map((f) => f.name), ...(skill ? { skill: skill[1] ?? "" } : {}) };
+}
+
+/** Every prompt of a conversation, oldest first. */
+export function promptMarks(messages: readonly ChatMessage[], offset = 0): PromptMark[] {
+	const out: PromptMark[] = [];
+	messages.forEach((m, i) => {
+		if (m.role !== "user") return;
+		const mark = promptMark(m, i + offset);
+		if (mark) out.push(mark);
+	});
+	return out;
 }

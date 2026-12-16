@@ -56,6 +56,7 @@ import {
 	GOAL_MAX_TURNS,
 	CONTEXT_MODES,
 	type ContextMode,
+	promptMarks,
 } from "@bambao/protocol";
 import { ToolBus } from "./agent/bus/tool-bus.ts";
 import { PolicyCoordinator } from "./agent/policy-coordinator.ts";
@@ -1580,6 +1581,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			await this.setContextMode(await this.open(sessionId), mode);
 			return null;
 		},
+		// FreeHand is PI only: other runtimes do not implement the report and answer null.
+		"session.freehand": async ({ sessionId }) => (await this.open(sessionId)).session.freehandReport?.() ?? null,
 		"session.switchRuntime": async ({ sessionId, runtime: kind, agent, model, gateway }) => {
 			const source = await this.open(sessionId);
 			if (source.session.isStreaming) throw new AppError("generic");
@@ -1645,6 +1648,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			const end = Math.max(0, Math.min(before, messages.length));
 			return tailPage(messages, end, turnsWanted(turns, PAGE_TURNS));
 		},
+		"session.prompts": async ({ sessionId }) => ({ prompts: promptMarks((await this.open(sessionId)).session.snapshotState().messages) }),
 		"session.suggestReplies": ({ sessionId }) => this.suggestReplies(sessionId),
 		"session.rename": async ({ sessionId, name }) => {
 			(await this.open(sessionId)).session.setName(name.trim());

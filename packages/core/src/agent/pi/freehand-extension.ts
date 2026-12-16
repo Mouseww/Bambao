@@ -6,7 +6,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { consoleLog, type PiLog } from "./log.ts";
-import { blocksFromProjection,diffContext, type ExportBlock, type FreehandStats, freehandSection, parseContextFile, renderContextFile, statusLine } from "./freehand.ts";
+import { blocksFromProjection,diffContext, type ExportBlock, type FreehandStats, freehandSection, parseContextFile, renderContextFile, statusLine, type TimedEntry, workedMsFromEntries } from "./freehand.ts";
+import { buildTidy, FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
 
 /** Custom type of the hidden note that tells the model its edit was undone. */
 export const FREEHAND_NOTE_TYPE = "bambao.freehand";
@@ -19,10 +20,22 @@ export interface FreehandHost {
 	active(): boolean;
 	/** Context and session totals (without elapsed time, which the controller measures). */
 	stats(): Omit<FreehandStats, "elapsedMs">;
+	/** The chat's transcript (current branch); lets elapsed time survive restarts. Without it only this process's runs count. */
+	branch?(): readonly TimedEntry[];
 }
 
 type Projection = ReturnType<ExtensionContext["sessionManager"]["buildSessionProjection"]>;
-type BoundaryEntries = { type: "context_edit"; targetId: string; replacement: { content: never } | null } | { type: "custom_message"; customType: string; content: string; display: boolean };
+type BoundaryEntries =
+	| { type: "context_edit"; targetId: string; replacement: { content: never } | null }
+	| { type: "custom_message"; customType: string; content: string; display: boolean }
+	| { type: "custom"; customType: string; data: unknown };
+
+/** What the controller reads from PI's turn_end event: the step's reply and its tool results. */
+interface StepEnd {
+	message?: unknown;
+	toolResults: readonly unknown[];
+	messageEntryId?: string;
+}
 
 /** File system calls, replaceable in tests. */
 export interface FreehandFs {
@@ -67,8 +80,10 @@ export class FreehandController {
 		return this.host?.active() ?? false;
 	}
 
-	/** Time spent in runs, the current one included. */
+	/** Time the chat spent in runs, the current one included: from the transcript when the host has one, else this process's runs. */
 	elapsedMs(): number {
+		const branch = this.host?.branch?.();
+		if (branch) return workedMsFromEntries(branch, this.runStartedAt === undefined ? undefined : this.now());
 		return this.workedMs + (this.runStartedAt === undefined ? 0 : this.now() - this.runStartedAt);
 	}
 
@@ -122,6 +137,23 @@ export class FreehandController {
 		return [{ type: "custom_message", customType: FREEHAND_NOTE_TYPE, content: note, display: false }];
 	}
 
+	/** The edits of one step plus, when any were made, the record of them for the UI (stored by PI with them). */
+	private async stepEntries(projection: Projection, step: StepEnd): Promise<BoundaryEntries[]> {
+		const entries = await this.collectEdits(projection);
+		const edits = entries.flatMap((e) => (e.type === "context_edit" ? [{ targetId: e.targetId, replacement: e.replacement }] : []));
+		if (!edits.length) return entries;
+		const at = this.now();
+		const tidy = buildTidy({
+			id: `tidy-${step.messageEntryId ?? at}`,
+			at,
+			entries: projection.entries,
+			edits,
+			anchor: step.toolResults[step.toolResults.length - 1] ?? step.message,
+			contextTokens: this.host?.stats().contextTokens ?? null,
+		});
+		return [...entries, { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: tidy }];
+	}
+
 	private async safeExport(ctx: ExtensionContext): Promise<void> {
 		try {
 			await this.export(ctx.sessionManager.buildSessionProjection());
@@ -149,7 +181,7 @@ export class FreehandController {
 		});
 		pi.on("turn_end", async (event, ctx) => {
 			if (!this.active || !event.toolResults.length) return;
-			const entries = await this.collectEdits(ctx.sessionManager.buildSessionProjection());
+			const entries = await this.stepEntries(ctx.sessionManager.buildSessionProjection(), event);
 			return entries.length ? { entries: entries as never } : undefined;
 		});
 		// Only PI's overflow recovery may compact while the model manages its own context; manual /compact stays allowed.

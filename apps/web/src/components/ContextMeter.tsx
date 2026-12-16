@@ -8,8 +8,13 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { call, refreshStats, toast, useSessionPick, useStore } from "../lib/store.ts";
 import { Button } from "./ui.tsx";
 import { EstimateBadge } from "./ParityBadge.tsx";
+import { FreehandPanel } from "./FreehandPanel.tsx";
 import { contextIsEstimate, noCompactReason } from "../lib/parity.ts";
 import { usePopover } from "./TitleBar.tsx";
+import { CollapseRow } from "./CollapseRow.tsx";
+import { InfoBubble, InfoTip, useInfoTip } from "./InfoTip.tsx";
+import { useSpaceAbove } from "../lib/useSpaceAbove.ts";
+import { useStoredFlag } from "../lib/useStoredFlag.ts";
 
 const M = defineMessages({
 	zh: {
@@ -22,7 +27,7 @@ const M = defineMessages({
 		other: "其他",
 		unattributed: "未归因",
 		free: "剩余空间",
-		estimate: "各项为估算值（约 4 字符 ≈ 1 token），与模型上报总量的差额计入「未归因」",
+		estimate: "助手回复按模型上报的输出量计（含推理）。其余各项中，中日韩文字按 1 字 ≈ 1 token，英文和代码先按 4 字符 ≈ 1 token 估算，再按模型上报的总量校准英文和代码部分。校准幅度超出范围时，差额计入「未归因」",
 		unknown: "模型未返回用量（或刚压缩完），以下均为本地估算值",
 		compact: "压缩上下文",
 		compacting: "开始压缩上下文…",
@@ -33,6 +38,7 @@ const M = defineMessages({
 		cacheHit: "缓存命中率 {r}（读取 {c} / 写入 {w}）",
 		speed: "生成速度",
 		speedNow: "当前 {v} tokens/s（估算）",
+		speedShort: "{v} tokens/s",
 		speedLast: "上一条回复 {v} tokens/s · 输出 {n} tokens",
 		speedAvg: "本次打开以来平均 {v} tokens/s（{n} 条回复）",
 		speedTtft: "首字延迟 {v}",
@@ -49,7 +55,7 @@ const M = defineMessages({
 		other: "Other",
 		unattributed: "Unattributed",
 		free: "Free space",
-		estimate: "Per-item sizes are estimates (~4 chars per token); the gap to the model-reported total is shown as \"Unattributed\"",
+		estimate: "Replies count the output the model reported (reasoning included). In the other parts CJK text counts about 1 token per character; English and code start at ~4 characters per token and are then fitted to the model-reported total. When that correction is out of range, the gap shows as \"Unattributed\"",
 		unknown: "The model reported no usage (or the chat was just compacted); all figures are local estimates",
 		compact: "Compact context",
 		compacting: "Compacting context…",
@@ -60,6 +66,7 @@ const M = defineMessages({
 		cacheHit: "Cache hit rate {r} (read {c} / write {w})",
 		speed: "Generation speed",
 		speedNow: "Now {v} tokens/s (estimated)",
+		speedShort: "{v} tokens/s",
 		speedLast: "Last reply {v} tokens/s · {n} tokens out",
 		speedAvg: "Average since opening {v} tokens/s ({n} replies)",
 		speedTtft: "Time to first token {v}",
@@ -79,6 +86,11 @@ const PARTS: { key: keyof ContextBreakdown | "unattributed"; color: string }[] =
 ];
 
 const fmt = fmtTokens;
+
+const SPEED_OPEN_KEY = "bambao.ui.ctxSpeedOpen";
+const SPEED_REGION_ID = "context-speed-details";
+const TITLE_TIP_ID = "context-title-tip";
+const SPEED_TIP_ID = "context-speed-tip";
 
 /** Speed of the open conversation; re-reads twice a second while a reply is being written so the live figure moves. */
 function useSpeed() {
@@ -140,7 +152,11 @@ export function ContextMeter() {
 	// Stats and banner change at the end of a turn, not with every streamed frame.
 	const session = useSessionPick(METER_FIELDS);
 	const { open, setOpen, ref } = usePopover();
+	const maxHeight = useSpaceAbove(open, ref);
+	const [speedOpen, toggleSpeed] = useStoredFlag(SPEED_OPEN_KEY, false);
 	const [starting, setStarting] = useState(false);
+	const titleTip = useInfoTip();
+	const speedTip = useInfoTip();
 	const { summary, live } = useSpeed();
 	const stats = session?.stats;
 	// Nothing used yet (a new chat, or an empty one): the ring stays, empty, so its place in the row never changes.
@@ -191,13 +207,22 @@ export function ContextMeter() {
 				<Ring percent={stats.contextPercent} />
 			</button>
 			{open && (
-				<div className="absolute right-3 left-3 bottom-full z-40 mb-2 md:left-auto md:right-0 md:w-80 animate-rise rounded-xl border border-ink-700 bg-pop p-3.5 sheen">
-					<div className="flex items-baseline justify-between">
-						<span className="flex items-center gap-2 text-sm font-medium text-ink-100">
-							{t("title")}
-							{contextIsEstimate(session.runtime, stats.contextEstimated) && <EstimateBadge />}
-						</span>
-						<span className="font-mono text-xs text-ink-300">{stats.contextPercent != null ? `${stats.contextPercent.toFixed(1)}%` : "—"}</span>
+				<div
+					className="absolute right-3 left-3 bottom-full z-40 mb-2 md:left-auto md:right-0 md:w-80 animate-rise overflow-y-auto overscroll-contain rounded-xl border border-ink-700 bg-pop p-3.5 sheen"
+					style={maxHeight !== undefined ? { maxHeight } : undefined}
+				>
+					<div ref={titleTip.ref}>
+						<div className="flex items-baseline justify-between">
+							<span className="flex items-center gap-2 text-sm font-medium text-ink-100">
+								{t("title")}
+								<InfoTip label={t("title")} open={titleTip.open} onToggle={titleTip.toggle} bubbleId={TITLE_TIP_ID} />
+								{contextIsEstimate(session.runtime, stats.contextEstimated) && <EstimateBadge />}
+							</span>
+							<span className="font-mono text-xs text-ink-300">{stats.contextPercent != null ? `${stats.contextPercent.toFixed(1)}%` : "—"}</span>
+						</div>
+						<InfoBubble id={TITLE_TIP_ID} open={titleTip.open}>
+							{stats.contextEstimated ? t("unknown") : t("estimate")}
+						</InfoBubble>
 					</div>
 
 					<div className="mt-3 flex h-2 overflow-hidden rounded-full bg-ink-800">
@@ -221,25 +246,38 @@ export function ContextMeter() {
 						</li>
 					</ul>
 
-					<div className="mt-3 border-t hairline pt-2.5">
-						<div className="text-xs font-medium text-ink-200">{t("speed")}</div>
-						<ul className="mt-1.5 space-y-1 font-mono text-xs text-ink-400">
-							{live?.tps != null && <li className="text-ember-300">{t("speedNow", { v: fmtRate(live.tps) })}</li>}
-							{summary.last ? (
-								<>
-									<li>{t("speedLast", { v: fmtRate(summary.last.tps), n: fmt(summary.last.outputTokens) })}</li>
-									<li>{t("speedTtft", { v: fmtMs(summary.last.ttftMs) })}</li>
-									{summary.avgTps != null && summary.replies > 1 && <li>{t("speedAvg", { v: fmtRate(summary.avgTps), n: summary.replies })}</li>}
-								</>
-							) : (
-								!live?.tps && <li className="text-ink-500">{t("speedNone")}</li>
-							)}
-						</ul>
-						<p className="mt-1.5 text-xs leading-snug text-ink-500">{t("speedNote")}</p>
+					<div ref={speedTip.ref} className="mt-3 border-t hairline pt-2.5">
+						<CollapseRow
+							open={speedOpen}
+							onToggle={toggleSpeed}
+							controls={SPEED_REGION_ID}
+							hint={live?.tps != null ? t("speedShort", { v: fmtRate(live.tps) }) : undefined}
+							titleAddon={<InfoTip label={t("speed")} open={speedTip.open} onToggle={speedTip.toggle} bubbleId={SPEED_TIP_ID} />}
+						>
+							<span className="font-medium text-ink-200">{t("speed")}</span>
+						</CollapseRow>
+						<InfoBubble id={SPEED_TIP_ID} open={speedTip.open}>
+							{t("speedNote")}
+						</InfoBubble>
+						{speedOpen && (
+							<div id={SPEED_REGION_ID}>
+								<ul className="mt-1.5 space-y-1 font-mono text-xs text-ink-400">
+									{live?.tps != null && <li className="text-ember-300">{t("speedNow", { v: fmtRate(live.tps) })}</li>}
+									{summary.last ? (
+										<>
+											<li>{t("speedLast", { v: fmtRate(summary.last.tps), n: fmt(summary.last.outputTokens) })}</li>
+											<li>{t("speedTtft", { v: fmtMs(summary.last.ttftMs) })}</li>
+											{summary.avgTps != null && summary.replies > 1 && <li>{t("speedAvg", { v: fmtRate(summary.avgTps), n: summary.replies })}</li>}
+										</>
+									) : (
+										!live?.tps && <li className="text-ink-500">{t("speedNone")}</li>
+									)}
+								</ul>
+							</div>
+						)}
 					</div>
 
-					<p className="mt-3 text-xs leading-snug text-ink-500">{stats.contextEstimated ? t("unknown") : t("estimate")}</p>
-					<p className="mt-1 font-mono text-xs text-ink-500">
+					<p className="mt-3 font-mono text-xs text-ink-500">
 						{t("io", { i: fmt(stats.inputTokens), o: fmt(stats.outputTokens) })}
 						{stats.totalCost > 0 && ` · $${stats.totalCost.toFixed(4)}`}
 					</p>
@@ -254,6 +292,7 @@ export function ContextMeter() {
 					<Button variant="outline" className="mt-3 w-full" disabled={noCompact || session.isStreaming || compacting} title={compactWhy} onClick={() => void compact()}>
 						<Minimize2 className="size-4" /> {t("compact")}
 					</Button>
+					<FreehandPanel />
 				</div>
 			)}
 		</div>

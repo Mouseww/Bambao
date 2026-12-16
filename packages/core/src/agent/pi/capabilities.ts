@@ -1,6 +1,9 @@
 import { PERMISSION_MODES } from "@bambao/protocol";
 import type { RuntimeCapabilities } from "../types.ts";
 
+/** Custom entry that stores the chat's context mode in the transcript; the newest one on the branch wins. */
+export const CONTEXT_MODE_ENTRY = "bambao.contextMode";
+
 /** PI supports everything the interface can express. */
 export const PI_CAPABILITIES: RuntimeCapabilities = {
 	steering: true,

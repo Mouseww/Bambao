@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "测试",
+  "title": "测试",
+  "genre": "",
+  "description": "",
+  "kinds": [
+    "novel"
+  ],
+  "createdAt": 1796912533555,
+  "updatedAt": 1796912533555
+}

@@ -28,6 +28,15 @@ import { DelegationCard, delegationOf } from "./DelegationCard.tsx";
 import { SubagentCard } from "./SubagentCard.tsx";
 import { ChoicePanel, ChoiceRecord, choiceQuestionsOf } from "./ChoicePanel.tsx";
 import { useChoiceFor } from "../lib/choice.ts";
+import { blockOwners, buildMarks, NO_MARKS, placeTidies, splitAtAnswer } from "../lib/freehand.ts";
+import { type FreehandView, FreehandViewContext, NO_OWNERS, useBlockMark, useFreehandReport, useMessageMark } from "./FreehandContext.tsx";
+import { FreehandMarkBadge, MarkedBlock } from "./FreehandMarkBadge.tsx";
+import { FreehandTidyRow } from "./FreehandTidyRow.tsx";
+import type { FreehandTidy } from "@bambao/protocol";
+import { Fragment, useContext } from "react";
+
+/** Stable empty list, so a turn without tidies keeps its memoized render. */
+const NO_TIDIES: readonly FreehandTidy[] = [];
 
 /** Turns rendered when a conversation opens, and how many more each step adds. Earlier ones load as the user scrolls up. */
 const INITIAL_TURNS = 8;
@@ -203,11 +212,11 @@ function userParts(m: UserMessage): { text: string; files: SavedAttachment[]; sk
 }
 
 /** A turn the host sent for /goal: the objective once, then a thin divider per continuation, never the instructions. */
-function GoalMarker({ turn, maxTurns, objective, fresh }: { turn: number; maxTurns: number; objective: string; fresh: boolean }) {
+function GoalMarker({ turn, maxTurns, objective, fresh, at }: { turn: number; maxTurns: number; objective: string; fresh: boolean; at: number }) {
 	const t = useT(M);
 	if (turn <= 1) {
 		return (
-			<div className={clsx("flex justify-end", fresh && "animate-rise")}>
+			<div data-turn-at={at} className={clsx("flex justify-end", fresh && "animate-rise")}>
 				<div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
 					<div className="flex items-center gap-1.5 font-mono text-xs text-ember-300">
 						<Target className="size-3.5" /> /goal
@@ -535,14 +544,19 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 	const cwd = useStore((s) => s.session?.cwd ?? "");
 	const filePath = ["read", "write", "edit"].includes(call.name) && typeof call.arguments?.path === "string" ? call.arguments.path : undefined;
 	const duration = durationOf(call.id, run);
+	// FreeHand (detailed view): a step the model took out of its context is faded and says so.
+	const detailedView = usePrefs((p) => p.showThinking);
+	const resultMark = useMessageMark(result);
+	const callMark = useBlockMark(call);
+	const outOfContext = detailedView && (resultMark?.kind === "removed" || callMark?.kind === "removed");
 	return (
 		// A row of the tool list: status and a readable description; the raw call opens underneath on demand.
 		<div className={clsx("min-w-0", status === "running" && "tool-running overflow-hidden")}>
 			<button type="button" onClick={() => setOpen(!open)} title={`${call.name || run?.toolName}  ${argSummary(call.name, call.arguments)}`} className="group/step flex w-full min-w-0 items-start gap-2.5 px-3.5 py-2 text-left transition-colors hover:bg-ink-900/60">
-				<span className={clsx("mt-0.5 grid size-4 shrink-0 place-items-center", status === "running" ? "text-ember-400" : status === "error" ? "text-rose-400" : "text-ink-500")}>
+				<span className={clsx("mt-0.5 grid size-4 shrink-0 place-items-center", status === "running" ? "text-ember-400" : status === "error" ? "text-rose-400" : "text-ink-500", outOfContext && "opacity-50")}>
 					{status === "running" ? <LoaderCircle className="size-3.5 animate-spin" /> : status === "error" ? <CircleAlert className="icon-pop size-3.5" /> : <Check className="icon-pop size-3.5" />}
 				</span>
-				<span className="min-w-0 flex-1">
+				<span className={clsx("min-w-0 flex-1", outOfContext && "opacity-50")}>
 					<span className={clsx("block truncate text-sm", status === "error" ? "text-rose-400" : status === "running" ? "thinking-shimmer" : "text-ink-400")}>{describeTool(t, call.name || run?.toolName || "", call.arguments)}</span>
 					{note && <span className={clsx("mt-px block truncate text-xs", status === "error" ? "text-rose-400/70" : "text-ink-500")}>{note}</span>}
 				</span>
@@ -563,6 +577,11 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 					</span>
 				)}
 				{duration !== undefined && <span className="mt-0.5 shrink-0 font-mono text-xs text-ink-600">{(duration / 1000).toFixed(1)}s</span>}
+				{outOfContext && (
+					<span className="shrink-0">
+						<FreehandMarkBadge mark={{ kind: "removed" }} />
+					</span>
+				)}
 				<ChevronRight className={clsx("mt-1 size-3.5 shrink-0 text-ink-500 transition-transform", open && "rotate-90")} />
 			</button>
 			<Collapse open={open}>
@@ -783,7 +802,9 @@ function AssistantBlock({
 			flush();
 			out.push(
 				<div key={i} className={clsx(live && i === last && "caret")}>
-					<Markdown text={stripGoalStatus(block.text)} live={live && i === last} />
+					<MarkedBlock block={block}>
+						<Markdown text={stripGoalStatus(block.text)} live={live && i === last} />
+					</MarkedBlock>
 				</div>,
 			);
 		});
@@ -976,6 +997,7 @@ function TurnBody({
 	lastIndex,
 	tools,
 	results,
+	tidies,
 }: {
 	group: { message: AssistantMessage; index: number }[];
 	live: boolean;
@@ -983,6 +1005,8 @@ function TurnBody({
 	lastIndex: number;
 	tools: Record<string, ToolRun>;
 	results: Map<string, ToolResultMessage>;
+	/** FreeHand tidies anchored in this turn. */
+	tidies: readonly FreehandTidy[];
 }) {
 	const t = useT(M);
 	const detailed = usePrefs((p) => p.showThinking);
@@ -990,6 +1014,12 @@ function TurnBody({
 	useEffect(() => setOpen(detailed), [detailed]);
 	const view = turnPresentation(group.map((g) => g.message), live, detailed);
 	const { fold, finalMessage, finalAt, steps } = view;
+	// The turn's rounds are merged into one flow below, so its blocks find their FreeHand marks through their own messages.
+	const listView = useContext(FreehandViewContext);
+	const freehandView = useMemo<FreehandView | null>(() => (listView ? { ...listView, owners: blockOwners(group.map((g) => g.message)) } : null), [listView, group]);
+	// Tidy rows belong to the calm view (mockup A1): ahead of the answer when the steps fold above it, else after the turn.
+	const tidyRows = detailed ? { before: [], after: [] } : splitAtAnswer(tidies, fold && finalAt >= 0 ? group[finalMessage]?.message.timestamp : undefined);
+	const rows = (list: readonly FreehandTidy[]) => list.map((tidy) => <FreehandTidyRow key={tidy.id} tidy={tidy} />);
 	const render = (mode: BlockMode) =>
 		// In "final" mode only the message that holds the answer is shown; the others would be empty boxes that each add a flex gap.
 		(mode === "final" ? group.slice(finalMessage, finalMessage + 1) : group).map((g, gi) => {
@@ -1010,13 +1040,17 @@ function TurnBody({
 		// One message per model round would split the tool calls into separate lists; show the turn as one flow.
 		const flow = { ...group[group.length - 1]!.message, content: group.flatMap((g) => g.message.content) };
 		return (
-			<div className="flex flex-col gap-3">
-				<AssistantBlock message={flow} live={live} tools={tools} results={results} />
-				<PonderingGate show={live && awaitingNext} live={live} covered={showsThinkingStatus(flow.content, live) || waitingForModel(flow.content, live, tools, results)} />
-			</div>
+			<FreehandViewContext.Provider value={freehandView}>
+				<div className="flex flex-col gap-3">
+					<AssistantBlock message={flow} live={live} tools={tools} results={results} />
+					<PonderingGate show={live && awaitingNext} live={live} covered={showsThinkingStatus(flow.content, live) || waitingForModel(flow.content, live, tools, results)} />
+					{rows(tidyRows.after)}
+				</div>
+			</FreehandViewContext.Provider>
 		);
 	}
 	return (
+		<FreehandViewContext.Provider value={freehandView}>
 		<div className="flex flex-col gap-3">
 			<div>
 				<button
@@ -1041,8 +1075,11 @@ function TurnBody({
 					</div>
 				</Collapse>
 			</div>
+			{rows(tidyRows.before)}
 			{finalAt >= 0 && render("final")}
+			{rows(tidyRows.after)}
 		</div>
+		</FreehandViewContext.Provider>
 	);
 }
 
@@ -1054,16 +1091,27 @@ interface UserTurnProps {
 	editing: boolean;
 	streaming: boolean;
 	fresh: boolean;
+	/** Absolute index in the whole conversation; the timeline finds the turn by it. */
+	at: number;
 	onEditAt: (index: number | null) => void;
 }
 
 /** One user prompt with its actions. Memoized: a streamed frame leaves every earlier prompt untouched. */
-const UserTurn = memo(function UserTurn({ message, index, editing, streaming, fresh, onEditAt }: UserTurnProps) {
+const UserTurn = memo(function UserTurn({ message, index, editing, streaming, fresh, at, onEditAt }: UserTurnProps) {
 	const { text, files: attachedFiles, skill } = userParts(message);
+	// FreeHand (detailed view): a prompt the model took out of its context is faded, with the mark beside it.
+	const detailed = usePrefs((p) => p.showThinking);
+	const mark = useMessageMark(message);
+	const outOfContext = detailed && mark?.kind === "removed" && !editing;
 	return (
-		<div className={clsx("group/msg", fresh && "bubble-in")}>
+		<div data-turn-at={at} className={clsx("group/msg", fresh && "bubble-in")}>
 			<div className="flex justify-end">
-				{editing ? <UserEditor index={index} initial={text} files={attachedFiles} skillRaw={skill?.raw} onClose={() => onEditAt(null)} /> : <UserBubble text={text} images={userImages(message)} files={attachedFiles} skill={skill?.name} />}
+				{outOfContext ? (
+					<div className="flex min-w-0 flex-1 items-center justify-end gap-2 [&>div:last-child]:opacity-50">
+						<FreehandMarkBadge mark={{ kind: "removed" }} />
+						<UserBubble text={text} images={userImages(message)} files={attachedFiles} skill={skill?.name} />
+					</div>
+				) : editing ?<UserEditor index={index} initial={text} files={attachedFiles} skillRaw={skill?.raw} onClose={() => onEditAt(null)} /> : <UserBubble text={text} images={userImages(message)} files={attachedFiles} skill={skill?.name} />}
 			</div>
 			{!editing && <Actions index={index} text={text} canRetry={!streaming} align="end" onEdit={() => onEditAt(index)} />}
 		</div>
@@ -1080,6 +1128,8 @@ interface AssistantTurnProps {
 	streaming: boolean;
 	fresh: boolean;
 	sessionId: string;
+	/** FreeHand tidies anchored in this turn (shared empty list when none). */
+	tidies: readonly FreehandTidy[];
 }
 
 /**
@@ -1091,6 +1141,7 @@ function sameTurn(a: AssistantTurnProps, b: AssistantTurnProps): boolean {
 	if (a.live !== b.live || a.awaitingNext !== b.awaitingNext || a.streaming !== b.streaming || a.fresh !== b.fresh || a.sessionId !== b.sessionId) return false;
 	if (b.live && a.lastIndex !== b.lastIndex) return false;
 	if (a.group.length !== b.group.length) return false;
+	if (a.tidies.length !== b.tidies.length || a.tidies.some((tidy, i) => tidy !== b.tidies[i])) return false;
 	for (let i = 0; i < b.group.length; i++) {
 		if (a.group[i]?.message !== b.group[i]?.message || a.group[i]?.index !== b.group[i]?.index) return false;
 	}
@@ -1118,13 +1169,13 @@ function TurnChanges({ group }: { group: TurnGroup }) {
 }
 
 /** A whole assistant turn (all its model rounds) with stats and actions once it is done. */
-const AssistantTurn = memo(function AssistantTurn({ group, live, awaitingNext, lastIndex, tools, results, streaming, fresh, sessionId }: AssistantTurnProps) {
+const AssistantTurn = memo(function AssistantTurn({ group, live, awaitingNext, lastIndex, tools, results, streaming, fresh, sessionId, tidies }: AssistantTurnProps) {
 	const lastInGroup = group[group.length - 1]?.index ?? 0;
 	return (
 		<div className={clsx("group/msg flex gap-3", fresh && "animate-rise")}>
 			{/* On a phone the column padding is tight; the reply has no bubble, so it gets a little extra air on the left. */}
 			<div className="min-w-0 flex-1 max-md:pl-1.5">
-				<TurnBody group={group} live={live} awaitingNext={awaitingNext} lastIndex={lastIndex} tools={tools} results={results} />
+				<TurnBody group={group} live={live} awaitingNext={awaitingNext} lastIndex={lastIndex} tools={tools} results={results} tidies={tidies} />
 				{!live && <TurnStats group={group} sessionId={sessionId} />}
 				{!live && (
 					<Actions
@@ -1147,7 +1198,10 @@ export function MessageList({
 	tools,
 	streaming,
 	pending,
+	jumpRef,
 }: {
+	/** Filled with a function that brings the turn at an absolute index into view, mounting earlier turns if needed. */
+	jumpRef?: { current: ((at: number) => void) | null };
 	messages: ChatMessage[];
 	/** Messages of the conversation before `messages[0]` that the server still holds. */
 	offset: number;
@@ -1165,6 +1219,12 @@ export function MessageList({
 	const [editingAt, setEditingAt] = useState<number | null>(null);
 	const sessionId = useStore((s) => s.session?.id ?? "");
 	const choice = useChoiceFor(sessionId);
+	// FreeHand: which messages the model removed or rewrote, and which message shows each tidy row.
+	const freehandTidies = useFreehandReport()?.tidies;
+	const freehandMarks = useMemo(() => buildMarks(freehandTidies ?? []), [freehandTidies]);
+	const freehandView = useMemo<FreehandView | null>(() => (freehandMarks === NO_MARKS ? null : { marks: freehandMarks, owners: NO_OWNERS }), [freehandMarks]);
+	const tidiesAt = useMemo(() => placeTidies(messages, freehandMarks.anchors, quiet), [messages, freehandMarks]);
+	const calmView = !usePrefs((p) => p.showThinking);
 	// Absolute index (in the whole conversation) of the first message shown; null until the first render picks the latest turns.
 	const [shownFrom, setShownFrom] = useState<number | null>(null);
 	const root = useRef<HTMLDivElement>(null);
@@ -1260,6 +1320,39 @@ export function MessageList({
 		setShownFrom(offset + Math.max(0, i));
 	}, [offset, messages]);
 
+	// Jumps from the timeline: a turn that is not mounted yet is revealed first and scrolled to once it is laid out.
+	const jumpTarget = useRef<number | null>(null);
+	const scrollToTurn = useCallback((at: number, behavior: ScrollBehavior = "smooth"): boolean => {
+		const el = root.current?.querySelector<HTMLElement>(`[data-turn-at="${at}"]`);
+		const scroller = scrollParent(root.current);
+		if (!el || !scroller) return false;
+		const top = scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
+		scroller.scrollTo({ top: Math.max(0, top), behavior });
+		return true;
+	}, []);
+	useLayoutEffect(() => {
+		const at = jumpTarget.current;
+		// Turns just mounted above are still settling (anchoring, images): an instant jump lands reliably, a smooth one can be cut short.
+		if (at === null) return;
+		// One try only: a target that did not show up must not yank the view later when the reader scrolls it into the list.
+		jumpTarget.current = null;
+		scrollToTurn(at, "instant");
+	});
+	useLayoutEffect(() => {
+		if (!jumpRef) return;
+		jumpRef.current = (at: number) => {
+			if (at - offset >= start) {
+				scrollToTurn(at);
+				return;
+			}
+			jumpTarget.current = at;
+			setShownFrom(at);
+		};
+		return () => {
+			jumpRef.current = null;
+		};
+	}, [jumpRef, offset, start, scrollToTurn]);
+
 	const loading = useRef(false);
 	const showMore = useCallback(async () => {
 		if (loading.current) return;
@@ -1343,7 +1436,22 @@ export function MessageList({
 		};
 	}, [more]);
 
+	// A message outside any assistant turn shows the tidies anchored at it right after itself (calm view only).
+	const withTidyRows = (i: number, node: ReactNode): ReactNode => {
+		const own = calmView ? tidiesAt.get(i) : undefined;
+		if (!own) return node;
+		return (
+			<Fragment key={`fh${i + offset}`}>
+				{node}
+				{own.map((tidy) => (
+					<FreehandTidyRow key={tidy.id} tidy={tidy} />
+				))}
+			</Fragment>
+		);
+	};
+
 	return (
+		<FreehandViewContext.Provider value={freehandView}>
 		<div ref={root} className="chat-col mx-auto w-full space-y-5 px-3 py-5 md:px-5 md:py-8">
 			{more && (
 				<div ref={sentinel} className="flex justify-center">
@@ -1356,8 +1464,8 @@ export function MessageList({
 				if (i < start) return null;
 				if (m.role === "user") {
 					const goal = parseGoalDirective(rawUserText(m));
-					if (goal) return <GoalMarker key={i + offset} turn={goal.turn} maxTurns={goal.maxTurns} objective={goal.objective} fresh={tracker.fresh.has(i + offset)} />;
-					return <UserTurn key={i + offset} message={m} index={i} editing={editingAt === i && !streaming} streaming={streaming} fresh={tracker.fresh.has(i + offset)} onEditAt={setEditingAt} />;
+					if (goal) return withTidyRows(i, <GoalMarker key={i + offset} turn={goal.turn} maxTurns={goal.maxTurns} objective={goal.objective} fresh={tracker.fresh.has(i + offset)} at={i + offset} />);
+					return withTidyRows(i, <UserTurn key={i + offset} message={m} index={i} editing={editingAt === i && !streaming} streaming={streaming} fresh={tracker.fresh.has(i + offset)} at={i + offset} onEditAt={setEditingAt} />);
 				}
 				if (m.role === "assistant") {
 					// Each tool round is its own assistant message; render a whole turn as one block.
@@ -1391,17 +1499,19 @@ export function MessageList({
 							streaming={streaming}
 							fresh={tracker.fresh.has(i + offset)}
 							sessionId={sessionId}
+							tidies={tidiesAt.get(i) ?? NO_TIDIES}
 						/>
 					);
 				}
 				if (m.role === "compactionSummary") {
-					return (
+					return withTidyRows(
+						i,
 						<div key={i + offset} className="flex items-center gap-3 text-xs text-ink-500">
 							<span className="h-px flex-1 bg-ink-800" /> {t("compacted")} <span className="h-px flex-1 bg-ink-800" />
-						</div>
+						</div>,
 					);
 				}
-				return null;
+				return withTidyRows(i, null);
 			})}
 			{pending && (
 				// Same key as the real message will get, so the bubble is reused instead of replayed when the server echoes it.
@@ -1424,5 +1534,6 @@ export function MessageList({
 				</div>
 			)}
 		</div>
+		</FreehandViewContext.Provider>
 	);
 }

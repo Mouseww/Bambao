@@ -3,6 +3,7 @@ import { type AgentSession, type AgentSessionEvent, type ModelRuntime, SessionMa
 import type { MessageRef, SessionEvent } from "@bambao/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PendingForks } from "../src/agent/pi/forks.ts";
+import { FREEHAND_TIDY_ENTRY } from "../src/agent/pi/freehand-tidy.ts";
 import { PiRuntime } from "../src/agent/pi/pi-runtime.ts";
 import { CONTEXT_MODE_ENTRY, PI_CAPABILITIES, PiRuntimeSession, type PiSessionOptions } from "../src/agent/pi/pi-session.ts";
 import type { SessionHooks } from "../src/agent/types.ts";
@@ -537,6 +538,87 @@ describe("PiRuntimeSession context mode and launch policy", () => {
 		expect(host.active()).toBe(false);
 		await adapter.setContextMode("freehand");
 		expect(host.active()).toBe(true);
+	});
+
+	it("announces a stored FreeHand tidy to clients and ignores other appended entries", () => {
+		const { adapter, fire } = moded();
+		const seen: SessionEvent[] = [];
+		adapter.subscribe((e) => void seen.push(e));
+		const tidy = { id: "t1", anchor: { role: "toolResult", timestamp: 5 }, at: 6, removed: [{ ref: { role: "toolResult", timestamp: 3 }, excerpt: "x", tokens: 4 }], rewritten: [], contextBefore: 100, contextAfter: 40 };
+		fire({ type: "entry_appended", entry: { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: tidy } });
+		// A tidy that lists nothing is stored for the display but not announced.
+		fire({ type: "entry_appended", entry: { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: { ...tidy, id: "t0", removed: [] } } });
+		fire({ type: "entry_appended", entry: { type: "custom", customType: CONTEXT_MODE_ENTRY, data: { mode: "auto" } } });
+		fire({ type: "entry_appended", entry: { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: { broken: true } } });
+		expect(seen).toEqual([{ type: "freehand_tidied", tidy }]);
+	});
+
+	describe("display of FreeHand edits", () => {
+		const shown = { sessionName: undefined, thinkingLevel: "off", getAvailableThinkingLevels: () => [], getSteeringMessages: () => [], getFollowUpMessages: () => [], refreshContext: vi.fn(), navigateTree: vi.fn(async () => ({ cancelled: false })) };
+		const ref = (index: number, role: string, timestamp: number) => ({ index, role, timestamp }) as MessageRef;
+		const contentOf = (m: unknown) => (m as { content: unknown }).content;
+
+		/** A chat where FreeHand rewrote the first user message, emptied a tool result and dropped the last reply; the second user message is untouched. */
+		function freehandChat() {
+			const made = moded({}, shown);
+			const sm = made.sessionManager;
+			const u1 = sm.appendMessage({ role: "user", content: "please read the whole file", timestamp: 1 } as never);
+			sm.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }], timestamp: 2 } as never);
+			const r1 = sm.appendMessage({ role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "big output" }], timestamp: 3 } as never);
+			sm.appendMessage({ role: "user", content: "second", timestamp: 4 } as never);
+			const a2 = sm.appendMessage({ role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 5 } as never);
+			sm.appendContextEdit(u1, { content: "read it" } as never);
+			sm.appendContextEdit(r1, { content: [{ type: "text", text: "[removed by the model to save context]" }] } as never);
+			sm.appendContextEdit(a2, null);
+			sm.appendCustomEntry(FREEHAND_TIDY_ENTRY, { id: "t1", anchor: { role: "toolResult", timestamp: 3 }, at: 6, removed: [], rewritten: [], contextBefore: 10, contextAfter: 5 });
+			return made;
+		}
+
+		it("shows messages FreeHand removed or rewrote with their original content", () => {
+			const { adapter } = freehandChat();
+			const messages = adapter.snapshotState().messages;
+			expect(messages.map((m) => [m.role, (m as { timestamp: number }).timestamp])).toEqual([["user", 1], ["assistant", 2], ["toolResult", 3], ["user", 4], ["assistant", 5]]);
+			expect(contentOf(messages[0])).toBe("please read the whole file");
+			expect(contentOf(messages[2])).toEqual([{ type: "text", text: "big output" }]);
+			expect(contentOf(messages[4])).toEqual([{ type: "text", text: "done" }]);
+		});
+
+		it("still hides messages the user deletes, a FreeHand-removed one included, and refs by index hit the displayed message", async () => {
+			const { adapter, sessionManager } = freehandChat();
+			await adapter.deleteMessages(ref(3, "user", 4));
+			await adapter.deleteMessages(ref(3, "assistant", 5));
+			const messages = adapter.snapshotState().messages;
+			expect(messages.map((m) => (m as { timestamp: number }).timestamp)).toEqual([1, 2, 3]);
+			const deleted = sessionManager.getBranch().filter((e) => e.type === "context_edit").slice(-2);
+			expect(deleted.map((e) => (e as { replacement: unknown }).replacement)).toEqual([null, null]);
+			// Rewinding to the rewritten message offers what the user wrote, not FreeHand's rewrite.
+			expect(await adapter.rewind(ref(1, "assistant", 2))).toEqual({ text: "please read the whole file" });
+		});
+
+		it("applies edits without a tidy record as before", () => {
+			const { adapter, sessionManager } = moded({}, shown);
+			const u1 = sessionManager.appendMessage({ role: "user", content: "hello", timestamp: 1 } as never);
+			const u2 = sessionManager.appendMessage({ role: "user", content: "again", timestamp: 2 } as never);
+			sessionManager.appendContextEdit(u1, { content: "edited" } as never);
+			sessionManager.appendContextEdit(u2, null);
+			const messages = adapter.snapshotState().messages;
+			expect(messages.map((m) => contentOf(m))).toEqual(["edited"]);
+		});
+	});
+
+	it("reports FreeHand only for a chat that ran in it", async () => {
+		const live = {
+			getSessionStats: () => ({ cost: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }),
+			getContextUsage: () => undefined,
+			systemPrompt: "",
+			getActiveToolNames: () => [],
+			getAllTools: () => [],
+			messages: [],
+		};
+		const { adapter } = moded({}, { ...live, model: { provider: "p", id: "m", contextWindow: 100_000, cost: { input: 2 } } });
+		expect(adapter.freehandReport()).toBeNull();
+		await adapter.setContextMode("freehand");
+		expect(adapter.freehandReport()).toMatchObject({ tidies: [], series: [], savedTokens: 0, contextWindow: 100_000 });
 	});
 
 	it("grants the gate the context file only while FreeHand is the mode, following branch switches", async () => {

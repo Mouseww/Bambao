@@ -8,6 +8,7 @@ import {
 	CONTEXT_MODES,
 	type CommandInfo,
 	type ContextMode,
+	type FreehandReport,
 	type LaunchPolicyKey,
 	type ImageContent,
 	type MessageRef,
@@ -27,9 +28,12 @@ import type { LaunchPolicy } from "../launch-policy.ts";
 import type { PolicyApplyResult } from "../policy-coordinator.ts";
 import type { PromptDelivery, RuntimeCapabilities, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionRef, UserInput } from "../types.ts";
 import { applyCompactionPolicy, type CompactionAware, DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
+import { CONTEXT_MODE_ENTRY, PI_CAPABILITIES } from "./capabilities.ts";
 import { slimEvent } from "./events.ts";
-import type { FreehandStats } from "./freehand.ts";
+import type { FreehandStats, TimedEntry } from "./freehand.ts";
 import type { FreehandController } from "./freehand-extension.ts";
+import { buildFreehandReport, isFreehandTidy } from "./freehand-report.ts";
+import { FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
 import { consoleLog, type PiLog } from "./log.ts";
 import { ShellWatchdog, type StuckCall } from "./shell-watchdog.ts";
 import { contextBreakdown, estimateTokens, hasReportedUsage, lastReply } from "./tokens.ts";
@@ -37,8 +41,7 @@ import { contextBreakdown, estimateTokens, hasReportedUsage, lastReply } from ".
 /** How many times in a row a hung shell command may be recovered without the user typing anything. */
 const MAX_AUTO_RESUMES = 3;
 
-export { PI_CAPABILITIES } from "./capabilities.ts";
-import { PI_CAPABILITIES } from "./capabilities.ts";
+export { CONTEXT_MODE_ENTRY, PI_CAPABILITIES };
 
 export interface PiSessionOptions {
 	session: AgentSession;
@@ -64,14 +67,43 @@ export interface PiSessionOptions {
 	log?: PiLog;
 }
 
-/** Custom entry that stores the chat's context mode in the transcript; the newest one on the branch wins. */
-export const CONTEXT_MODE_ENTRY = "bambao.contextMode";
 const ALL_POLICY_KEYS: readonly LaunchPolicyKey[] = ["autoCompaction", "compactPercent", "mode", "veil", "skills", "mcp"];
 
 type Entry = { entryId: string; message: ChatMessage };
 
 const textOf = (content: Extract<ChatMessage, { role: "user" }>["content"]): string =>
 	typeof content === "string" ? content : content.map((c) => (c.type === "text" ? c.text : "")).join("");
+
+type BranchEntry = ReturnType<SessionManager["getBranch"]>[number];
+type Replacement = { content: unknown } | null;
+
+/**
+ * Ids of the context edits FreeHand made. PI stores a FreeHand step's edits and then its tidy record in one go, so a
+ * tidy entry claims the run of context edits right before it.
+ */
+function freehandEditIds(branch: readonly BranchEntry[]): ReadonlySet<string> {
+	const claimed = new Set<string>();
+	let run: string[] = [];
+	for (const e of branch) {
+		if (e.type === "context_edit") run = [...run, e.id];
+		else {
+			if (e.type === "custom" && e.customType === FREEHAND_TIDY_ENTRY) for (const id of run) claimed.add(id);
+			run = [];
+		}
+	}
+	return claimed;
+}
+
+/**
+ * The edits the chat display applies, latest per entry. FreeHand's own edits are left out: the user still sees those
+ * messages as they were (the UI marks them from the tidy records); edits made by the user apply as before.
+ */
+function displayedEdits(branch: readonly BranchEntry[]): ReadonlyMap<string, Replacement> {
+	const freehand = freehandEditIds(branch);
+	const edits = new Map<string, Replacement>();
+	for (const e of branch) if (e.type === "context_edit" && !freehand.has(e.id)) edits.set(e.targetId, e.replacement);
+	return edits;
+}
 
 export class PiRuntimeSession implements RuntimeSession {
 	readonly id: string;
@@ -100,7 +132,7 @@ export class PiRuntimeSession implements RuntimeSession {
 		this.autoCompaction = opts.autoCompaction;
 		this.compactPercent = opts.compactPercent ?? DEFAULT_COMPACT_PERCENT;
 		this.unsubscribe = opts.session.subscribe((e) => this.onPiEvent(e));
-		opts.freehand?.bind({ active: () => this.contextMode() === "freehand", stats: () => this.freehandStats() });
+		opts.freehand?.bind({ active: () => this.contextMode() === "freehand", stats: () => this.freehandStats(), branch: () => this.session.sessionManager.getBranch() as unknown as readonly TimedEntry[] });
 		this.syncContextFileGrant();
 	}
 
@@ -148,6 +180,7 @@ export class PiRuntimeSession implements RuntimeSession {
 		else if (e.type === "tool_execution_update") this.shellWatchdog.touch(e.toolCallId);
 		else if (e.type === "tool_execution_end") this.shellWatchdog.end(e.toolCallId);
 		else if (e.type === "agent_settled") this.shellWatchdog.dispose();
+		else if (e.type === "entry_appended") this.announceTidy(e.entry);
 		const slim = slimEvent(e);
 		if (slim) this.emit(slim);
 		const hooks = this.opts.hooks;
@@ -322,6 +355,25 @@ export class PiRuntimeSession implements RuntimeSession {
 		this.syncCompaction();
 	}
 
+	/** What FreeHand did in this chat (current branch), or null when it never ran in FreeHand. */
+	freehandReport(): FreehandReport | null {
+		const stats: FreehandStats = { ...this.freehandStats(), elapsedMs: this.opts.freehand?.elapsedMs() ?? 0 };
+		const price = this.session.model?.cost?.input;
+		return buildFreehandReport({
+			entries: this.session.sessionManager.getBranch(),
+			contextWindow: stats.contextWindow,
+			...(typeof price === "number" ? { inputUsdPerMillion: price } : {}),
+			stats,
+		});
+	}
+
+	/** Announces a tidy once PI has stored it with the edits it describes. */
+	private announceTidy(entry: { type: string; customType?: string; data?: unknown }): void {
+		if (entry.type !== "custom" || entry.customType !== FREEHAND_TIDY_ENTRY || !isFreehandTidy(entry.data)) return;
+		if (!entry.data.removed.length && !entry.data.rewritten.length) return;
+		this.emit({ type: "freehand_tidied", tidy: entry.data });
+	}
+
 	private freehandStats(): Omit<FreehandStats, "elapsedMs"> {
 		const u = this.usage();
 		return {
@@ -350,8 +402,7 @@ export class PiRuntimeSession implements RuntimeSession {
 	 */
 	private displayEntries(): Entry[] {
 		const branch = this.session.sessionManager.getBranch();
-		const edits = new Map<string, { content: unknown } | null>();
-		for (const e of branch) if (e.type === "context_edit") edits.set(e.targetId, e.replacement);
+		const edits = displayedEdits(branch);
 		const out: Entry[] = [];
 		for (const e of branch) {
 			// Only the summary is shown for a compaction; its system message is part of the model context, not the chat.
@@ -402,13 +453,14 @@ export class PiRuntimeSession implements RuntimeSession {
 		const s = this.session;
 		const stats = s.getSessionStats();
 		const usage = s.getContextUsage();
-		const breakdown = contextBreakdown(s);
+		let breakdown = contextBreakdown(s);
 		const piTokens = usage?.tokens ?? null;
 		let tokens = Object.values(breakdown).reduce((a, b) => a + b, 0);
 		let estimated = true;
 		if (piTokens != null && hasReportedUsage(s)) {
 			tokens = piTokens;
 			estimated = false;
+			breakdown = contextBreakdown(s, tokens);
 		}
 		const contextWindow = usage?.contextWindow ?? s.model?.contextWindow ?? 0;
 		return {

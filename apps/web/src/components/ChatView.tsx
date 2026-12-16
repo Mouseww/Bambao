@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { haptic } from "../lib/haptics.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { loadEarlier, useSpace, useStore } from "../lib/store.ts";
+import { loadEarlier, loadUntil, useSpace, useStore } from "../lib/store.ts";
 import { useChoiceWatch } from "../lib/choice.ts";
 import { ChatWidthControls } from "./ChatWidthControls.tsx";
 import { Composer } from "./Composer.tsx";
@@ -11,6 +11,7 @@ import { PersonalLanding } from "./PersonalHome.tsx";
 import { PermissionBar } from "./PermissionBar.tsx";
 import { QueuedPrompts } from "./QueuedPrompts.tsx";
 import { MessageList } from "./MessageList.tsx";
+import { MessageTimeline } from "./MessageTimeline.tsx";
 import { TaskPanel } from "./TaskPanel.tsx";
 import { HeroMark } from "./ui.tsx";
 
@@ -89,6 +90,10 @@ function ChatBody() {
 	const opening = useStore((s) => s.opening);
 	useChoiceWatch(useStore((s) => s.client));
 	const scroller = useRef<HTMLDivElement | null>(null);
+	const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+	const jumpRef = useRef<((at: number) => void) | null>(null);
+	// Set for a moment after a timeline jump: scroll events then come from the jump (and anchoring of turns it mounted), not the reader.
+	const jumpUntil = useRef(0);
 	const pinned = useRef(true);
 	const [away, setAway] = useState(false);
 	// The scroll container is unmounted whenever the view swaps to the placeholder / new-chat page (e.g. a messages reset)
@@ -106,6 +111,7 @@ function ChatBody() {
 	};
 	const attach = useCallback((el: HTMLDivElement | null) => {
 		scroller.current = el;
+		setScrollEl(el);
 		if (el) {
 			beginSettle();
 			pinned.current = true;
@@ -172,47 +178,75 @@ function ChatBody() {
 					<span className="truncate">{session.banner.text}</span>
 				</div>
 			)}
-			<div
-				ref={attach}
-				onWheel={(e) => {
-					touched.current = true;
-					// Scrolling up is an explicit leave-the-bottom: drop the pin at once so no re-pin snaps the view back.
-					if (e.deltaY < 0) pinned.current = false;
-				}}
-				onTouchStart={() => {
-					touched.current = true;
-					dragging.current = true;
-				}}
-				onTouchEnd={() => (dragging.current = false)}
-				onTouchCancel={() => (dragging.current = false)}
-				onPointerDown={() => (touched.current = true)}
-				onKeyDown={() => (touched.current = true)}
-				onScroll={(e) => {
-					const el = e.currentTarget;
-					// Not the user: the browser moved the view (scroll anchoring, size estimates of skipped messages). Put it back at the end.
-					if (settling()) {
-						if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight;
-						return;
-					}
-					const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-					// Finger on the screen and the view is off the end: the user is leaving the bottom, so unpin immediately
-					// instead of waiting for the 80px threshold (inside it, re-pinning fought the drag and made the view tremble).
-					if (dragging.current && gap > 2) pinned.current = false;
-					else pinned.current = gap < 80;
-					setAway(gap > 240);
-				}}
-				className="relative min-h-0 flex-1 overflow-y-auto"
-			>
-				{session.preview && (
-					<div className="sticky top-0 z-10 flex h-0 justify-center">
-						<span className="mt-2 flex h-6 items-center gap-1.5 rounded-full border border-ink-700 bg-ink-900/90 px-2.5 text-xs text-ink-400 sheen">
-							<LoaderCircle className="size-3 animate-spin" /> {t("syncing")}
-						</span>
+			<div className="relative flex min-h-0 flex-1 flex-col">
+				<div
+					ref={attach}
+					onWheel={(e) => {
+						touched.current = true;
+						// Scrolling up is an explicit leave-the-bottom: drop the pin at once so no re-pin snaps the view back.
+						if (e.deltaY < 0) pinned.current = false;
+					}}
+					onTouchStart={() => {
+						touched.current = true;
+						dragging.current = true;
+					}}
+					onTouchEnd={() => (dragging.current = false)}
+					onTouchCancel={() => (dragging.current = false)}
+					onPointerDown={() => (touched.current = true)}
+					onKeyDown={() => (touched.current = true)}
+					onScroll={(e) => {
+						const el = e.currentTarget;
+						if (Date.now() < jumpUntil.current) {
+							pinned.current = false;
+							setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
+							return;
+						}
+						// Not the user: the browser moved the view (scroll anchoring, size estimates of skipped messages). Put it back at the end.
+						if (settling()) {
+							if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight;
+							return;
+						}
+						const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+						// Finger on the screen and the view is off the end: the user is leaving the bottom, so unpin immediately
+						// instead of waiting for the 80px threshold (inside it, re-pinning fought the drag and made the view tremble).
+						if (dragging.current && gap > 2) pinned.current = false;
+						else pinned.current = gap < 80;
+						setAway(gap > 240);
+					}}
+					className="relative min-h-0 flex-1 overflow-y-auto"
+				>
+					{session.preview && (
+						<div className="sticky top-0 z-10 flex h-0 justify-center">
+							<span className="mt-2 flex h-6 items-center gap-1.5 rounded-full border border-ink-700 bg-ink-900/90 px-2.5 text-xs text-ink-400 sheen">
+								<LoaderCircle className="size-3 animate-spin" /> {t("syncing")}
+							</span>
+						</div>
+					)}
+					<div key={session.id} ref={content} className="animate-fade">
+						<MessageList key={session.id} messages={session.messages} offset={session.messageOffset} onLoadEarlier={loadEarlier} tools={session.tools} streaming={session.isStreaming} pending={session.pending} jumpRef={jumpRef} />
 					</div>
-				)}
-				<div key={session.id} ref={content} className="animate-fade">
-					<MessageList key={session.id} messages={session.messages} offset={session.messageOffset} onLoadEarlier={loadEarlier} tools={session.tools} streaming={session.isStreaming} pending={session.pending} />
 				</div>
+				<MessageTimeline
+					key={session.id}
+					sessionId={session.id}
+					messages={session.messages}
+					offset={session.messageOffset}
+					scroller={scrollEl}
+					onJump={async (at) => {
+						// A jump is the user leaving the end: stop pinning and settling so growth does not snap the view back down.
+						touched.current = true;
+						pinned.current = false;
+						jumpUntil.current = Date.now() + 1000;
+						haptic("tap");
+						// A prompt before the loaded pages: fetch back to it first, then let the list render it before jumping.
+						if (at < (useStore.getState().session?.messageOffset ?? 0)) {
+							if (!(await loadUntil(at))) return;
+							await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+							jumpUntil.current = Date.now() + 1000;
+						}
+						jumpRef.current?.(at);
+					}}
+				/>
 			</div>
 			{/* Floats just above the composer while the view is away from the end. */}
 			<div className="relative z-10 h-0">
@@ -222,6 +256,7 @@ function ChatBody() {
 						const el = scroller.current;
 						if (!el) return;
 						haptic("tap");
+						jumpUntil.current = 0;
 						pinned.current = true;
 						el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
 					}}

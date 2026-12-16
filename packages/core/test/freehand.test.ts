@@ -9,9 +9,11 @@ import {
 	REMOVED_RESULT_TEXT,
 	renderContextFile,
 	statusLine,
+	workedMsFromEntries,
 	type ProjectedEntryLike,
 } from "../src/agent/pi/freehand.ts";
 import { FREEHAND_NOTE_TYPE, FREEHAND_SECTION, FreehandController, type FreehandFs } from "../src/agent/pi/freehand-extension.ts";
+import { buildTidy, FREEHAND_TIDY_ENTRY } from "../src/agent/pi/freehand-tidy.ts";
 
 const entry = (id: string, message: object, type = "message"): ProjectedEntryLike => ({ sourceEntry: { id, type }, messages: [message] });
 
@@ -245,14 +247,48 @@ describe("FreehandController", () => {
 		await startRun(h);
 		h.files.set(h.path, withoutBlock(withBody(h.files.get(h.path) ?? "", "u1", "read it"), "a1"));
 		const result = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: unknown[] };
-		expect(result.entries).toEqual([
+		expect(result.entries.slice(0, 3)).toEqual([
 			{ type: "context_edit", targetId: "u1", replacement: { content: "read it" } },
 			{ type: "context_edit", targetId: "a1", replacement: null },
 			{ type: "context_edit", targetId: "r1", replacement: null },
 		]);
+		// The messages here carry no timestamp, so the record lists nothing but still follows the edits.
+		expect(result.entries[3]).toMatchObject({ type: "custom", customType: FREEHAND_TIDY_ENTRY, data: { removed: [], rewritten: [] } });
 		// The next step rewrites the file from the (now edited) context.
 		await h.fire("turn_start");
 		expect(h.files.get(h.path)).toBe(file());
+	});
+
+	it("records what an applied edit did: removed and rewritten messages by their original ref, sizes before and after", async () => {
+		const h = harness();
+		const at = (e: ProjectedEntryLike, timestamp: number): ProjectedEntryLike => ({ ...e, messages: e.messages.map((m) => ({ ...(m as object), timestamp })) });
+		h.setEntries([summary, at(user, 10), at(assistant, 11), at(result, 12), at(toolsOnly, 13), at(result2, 14)]);
+		await startRun(h);
+		h.files.set(h.path, withoutBlock(withBody(h.files.get(h.path) ?? "", "u1", "read it"), "r1"));
+		const out = (await h.fire("turn_end", { message: { role: "assistant", timestamp: 13 }, toolResults: [{ role: "toolResult", timestamp: 14 }], messageEntryId: "a2" })) as {
+			entries: { type: string; customType?: string; data?: unknown }[];
+		};
+		expect(out.entries.map((e) => e.type)).toEqual(["context_edit", "context_edit", "custom"]);
+		const tidy = out.entries[2];
+		expect(tidy?.customType).toBe(FREEHAND_TIDY_ENTRY);
+		// "please read the file" is 5 tokens, "read it" 2; "line 1\nline 2" is 4, the placeholder that replaces it 10.
+		expect(tidy?.data).toEqual({
+			id: "tidy-a2",
+			anchor: { role: "toolResult", timestamp: 14 },
+			at: 1000,
+			removed: [{ ref: { role: "toolResult", timestamp: 12 }, excerpt: "read: line 1", tokens: 4 }],
+			rewritten: [{ ref: { role: "user", timestamp: 10 }, before: "please read the file", after: "read it", tokensBefore: 5, tokensAfter: 2 }],
+			contextBefore: 1000,
+			contextAfter: 1003,
+		});
+	});
+
+	it("records nothing for a rejected edit", async () => {
+		const h = harness();
+		await startRun(h);
+		h.files.set(h.path, withBody(h.files.get(h.path) ?? "", "k1", "summary changed"));
+		const out = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: { type: string; customType: string }[] };
+		expect(out.entries).toEqual([expect.objectContaining({ type: "custom_message", customType: FREEHAND_NOTE_TYPE })]);
 	});
 
 	it("leaves steps without tool calls and untouched files alone", async () => {
@@ -309,6 +345,21 @@ describe("FreehandController", () => {
 		expect(h.controller.elapsedMs()).toBe(7000);
 		expect(h.controller.status()).toMatch(/elapsed 7s$/);
 	});
+
+	it("reads elapsed time from the transcript, so a restarted process still reports it", () => {
+		const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+		const msg = (role: string, s: number) => ({ type: "message", timestamp: at(s), message: { role } });
+		const branch = [msg("user", 0), msg("assistant", 5), msg("toolResult", 20), msg("user", 1000), msg("user", 1001), msg("assistant", 1040), { type: "custom", timestamp: at(9999) }];
+		expect(workedMsFromEntries([])).toBe(0);
+		expect(workedMsFromEntries(branch)).toBe(20_000 + 40_000);
+		// A run in progress counts up to now, not up to its last stored entry.
+		expect(workedMsFromEntries(branch, Date.UTC(2026, 0, 1, 0, 0, 1100))).toBe(20_000 + 100_000);
+
+		const controller = new FreehandController({ file: "/data/ctx.md", fs: { read: async () => "", write: async () => undefined }, now: () => 0 });
+		controller.bind({ active: () => true, stats: () => ({ contextTokens: null, contextWindow: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cost: 0 }), branch: () => branch });
+		expect(controller.elapsedMs()).toBe(60_000);
+		expect(controller.status()).toMatch(/elapsed 1m 00s$/);
+	});
 });
 
 describe("FreehandController logging", () => {
@@ -327,5 +378,38 @@ describe("FreehandController logging", () => {
 		const ctx = { sessionManager: { buildSessionProjection: () => ({ entries: [], messages: [] }) } };
 		await start?.({ systemPromptOptions: { sections: {} } }, ctx);
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+	});
+});
+
+describe("tidy excerpts", () => {
+	const call = (id: string, name: string, args: object) => entry(`a-${id}`, { role: "assistant", timestamp: 1, content: [{ type: "toolCall", id, name, arguments: args }] });
+	const res = (id: string, name: string, text: string) => entry(`r-${id}`, { role: "toolResult", timestamp: 2, toolCallId: id, toolName: name, content: [{ type: "text", text }] });
+	const excerpts = (entries: ProjectedEntryLike[], ids: string[]) =>
+		buildTidy({ id: "t", at: 1, entries, edits: ids.map((targetId) => ({ targetId, replacement: null })), anchor: {}, contextTokens: 100 }).removed.map((r) => r.excerpt);
+
+	it("names a result by the call it answers: a command's first line, a file's name", () => {
+		const entries = [
+			call("c1", "bash", { command: "npm install\nnpm test" }),
+			res("c1", "bash", "added 120 packages"),
+			call("c2", "read", { path: "D:\\proj\\src/App.tsx" }),
+			res("c2", "read", "export const App"),
+			call("c3", "write", { file_path: "vite.config.ts" }),
+			res("c3", "write", "Successfully wrote 142 bytes"),
+			call("c4", "grep", { pattern: "TODO" }),
+			res("c4", "grep", "a.ts:1"),
+		];
+		expect(excerpts(entries, ["r-c1", "r-c2", "r-c3", "r-c4"])).toEqual(["bash: npm install", "read: App.tsx", "write: vite.config.ts", "grep: TODO"]);
+	});
+
+	it("keeps the first line of the result when the call has no usable target", () => {
+		const entries = [call("c1", "custom", { n: 1 }), res("c1", "custom", "hello\nworld"), res("c9", "read", "orphan")];
+		expect(excerpts(entries, ["r-c1", "r-c9"])).toEqual(["custom: hello", "read: orphan"]);
+	});
+
+	it("cuts a long command", () => {
+		const entries = [call("c1", "shell", { cmd: `echo ${"x".repeat(100)}` }), res("c1", "shell", "")];
+		const [excerpt] = excerpts(entries, ["r-c1"]);
+		expect(excerpt?.length).toBeLessThanOrEqual(60);
+		expect(excerpt?.startsWith("shell: echo x")).toBe(true);
 	});
 });
