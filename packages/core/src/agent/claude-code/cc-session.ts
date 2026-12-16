@@ -20,6 +20,11 @@ import { userMcpServers } from "../user-mcp.ts";
 import { gatewayWindowEnv } from "./cc-window.ts";
 import { windowMemory } from "../context-windows.ts";
 import { canonicalTool, BAMBAO_MCP_SERVER } from "./tool-map.ts";
+import type { LaunchPolicyKey } from "@bambao/protocol";
+import { modeAllows, type LaunchPolicy } from "../launch-policy.ts";
+import type { PolicyApplyResult } from "../policy-coordinator.ts";
+import { ccCompactionEnv, ccCompactionSettings, ccModeTools, ccNeedsStaticContext, ccPluginsOption, ccSystemPrompt, ccVeilEnv, classifyCcPolicy } from "./cc-policy.ts";
+import { ensureSkillsPlugin } from "./cc-skills-plugin.ts";
 
 export const CC_CAPABILITIES: RuntimeCapabilities = {
 	steering: true,
@@ -118,6 +123,12 @@ export class ClaudeCodeSession implements RuntimeSession {
 	private resumeAt: string | undefined;
 	/** What a rewind changed in memory, so a refused resend can put it back (nothing is written to the transcript before the resend starts). */
 	private rewound: { messages: ChatMessage[]; native: string; resume: boolean; persisted: boolean; resumeAt: string | undefined } | undefined;
+	/** A launch policy the running process did not start with: the next prompt that starts a turn restarts the process (resuming the transcript) so it applies. */
+	private pendingPolicy: LaunchPolicy | undefined;
+	/** The process start in flight; concurrent callers share it instead of starting a second process. */
+	private starting: Promise<Query> | undefined;
+	/** The policy restart (stop, then start) in flight, shared by every caller that needs it finished. */
+	private restarting: Promise<void> | undefined;
 
 	constructor(opts: CcSessionOptions) {
 		this.id = opts.id;
@@ -195,8 +206,15 @@ export class ClaudeCodeSession implements RuntimeSession {
 		return [...ctx.turn, ...mode].filter(Boolean).join("\n\n");
 	}
 
-	private async start(): Promise<Query> {
-		if (this.q) return this.q;
+	private start(): Promise<Query> {
+		if (this.q) return Promise.resolve(this.q);
+		this.starting ??= this.launch().finally(() => {
+			this.starting = undefined;
+		});
+		return this.starting;
+	}
+
+	private async launch(): Promise<Query> {
 		const { services } = this;
 		this.busTools = await this.externalTools();
 		this.busSession = services.bus.open({
@@ -212,8 +230,13 @@ export class ClaudeCodeSession implements RuntimeSession {
 			onEvent: (e) => this.mapper.bus(e),
 		});
 
-		const env: Record<string, string | undefined> = { ...process.env, ...this.extraEnv, CLAUDE_AGENT_SDK_CLIENT_APP: "bambao", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+		// Read at every process start, so a restart picks up what changed since the last one.
+		this.pendingPolicy = undefined;
+		const policy = await this.launchPolicy();
+		const mode = policy?.mode ?? null;
+		const env: Record<string, string | undefined> = { ...process.env, ...this.extraEnv, CLAUDE_AGENT_SDK_CLIENT_APP: "bambao", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ...(policy ? ccCompactionEnv(policy) : {}) };
 		const switches = ccToolSwitches(this.peer, NATIVE_TOOLS, PEER_NATIVE_TOOLS);
+		const pluginDir = policy ? await this.skillsPlugin(policy) : undefined;
 		const options: Options = {
 			cwd: this.cwd,
 			model: this.model.id,
@@ -221,8 +244,10 @@ export class ClaudeCodeSession implements RuntimeSession {
 			// Newer models return their thinking only as a signature unless asked for a summary, which left the thinking block empty in the chat.
 			...(!/haiku/i.test(this.model.id) ? { thinking: { type: "adaptive", display: "summarized" } as const } : {}),
 			permissionMode: this.gate.mode === "plan" ? "plan" : "default",
-			tools: switches.tools,
+			tools: ccModeTools(switches.tools, mode),
 			disallowedTools: switches.disallowed,
+			...(policy ? { settings: ccCompactionSettings(policy) } : {}),
+			...ccPluginsOption(pluginDir),
 			strictMcpConfig: true,
 			...(this.effort ? { effort: this.effort } : {}),
 			mcpServers: {
@@ -232,7 +257,7 @@ export class ClaudeCodeSession implements RuntimeSession {
 				// The servers from Settings -> MCP, so they work without the PI agent too.
 				...Object.fromEntries((await userMcpServers(this.services.plugins)).map((s) => [s.name, (s.type === "http" ? { type: "http", url: s.url, headers: s.headers } : { type: "stdio", command: s.command, args: s.args, env: s.env }) as never])),
 			},
-			systemPrompt: { type: "preset", preset: "claude_code", append: [await this.staticContext(), this.peer ? peerInstructions(this.peer) : ""].filter(Boolean).join("\n\n"), snapshot: false } as never,
+			systemPrompt: ccSystemPrompt({ mode, staticContext: ccNeedsStaticContext(mode) ? await this.staticContext() : "", environment: this.peer ? peerInstructions(this.peer) : "", cwd: this.cwd }),
 			// After a rewind the process resumes the transcript only up to the entry before the message that is sent again.
 			...(this.resume ? { resume: this.native, ...(this.resumeAt ? { resumeSessionAt: this.resumeAt } : {}) } : { sessionId: this.native }),
 			canUseTool: async (toolName, input, o) => this.canUseTool(toolName, input, o.signal),
@@ -260,6 +285,9 @@ export class ClaudeCodeSession implements RuntimeSession {
 			// Claude Code assumes 200k for model names it does not know, and the skipped user settings held the auto-compact window.
 			const window = services.gateway(gateway.gatewayId)?.models.find((m) => m.id === this.model.id)?.contextWindow;
 			Object.assign(env, gatewayWindowEnv(window, env));
+		} else if (policy) {
+			// Own login: the privacy veil routes the traffic through the local relay.
+			Object.assign(env, ccVeilEnv(policy, { native: true, currentBaseUrl: env.ANTHROPIC_BASE_URL }));
 		}
 		options.env = withLoopbackNoProxy(env);
 
@@ -272,6 +300,60 @@ export class ClaudeCodeSession implements RuntimeSession {
 		// The window and fill are known as soon as Claude Code is up: show them before the first turn ends.
 		void this.refreshContext();
 		return q;
+	}
+
+	/** The chat's launch policy now; without one (or when it fails) the process starts on Claude Code's own defaults. */
+	private async launchPolicy(): Promise<LaunchPolicy | undefined> {
+		if (!this.initOpts.policy) return undefined;
+		try {
+			return await this.initOpts.policy(this.id);
+		} catch (err) {
+			this.services.log.warn(`[claude-code ${this.id}] launch policy: ${errorText(err)}`);
+			return undefined;
+		}
+	}
+
+	/** The generated plugin folder with Bambao's skills; a failure only costs the native skills, the chat still starts. */
+	private async skillsPlugin(policy: LaunchPolicy): Promise<string | undefined> {
+		try {
+			return await ensureSkillsPlugin(this.services.dataDir, policy.skillDirs);
+		} catch (err) {
+			this.services.log.warn(`[claude-code ${this.id}] skills plugin: ${errorText(err)}`);
+			return undefined;
+		}
+	}
+
+	/**
+	 * Restarts an idle process that runs on an outdated policy; the new one resumes the same transcript. A steer never
+	 * gets here. Concurrent callers share one restart. The pending policy is taken when the restart begins, so a change
+	 * applied while it runs stays pending for the next turn.
+	 */
+	private applyPendingPolicy(): Promise<void> {
+		if (this.restarting) return this.restarting;
+		if (!this.pendingPolicy || this.mapper.running) return Promise.resolve();
+		this.pendingPolicy = undefined;
+		const run = (async () => {
+			if (this.q) await this.stopProcess();
+			await this.start();
+		})();
+		const tracked: Promise<void> = run.finally(() => {
+			if (this.restarting === tracked) this.restarting = undefined;
+		});
+		this.restarting = tracked;
+		return tracked;
+	}
+
+	/** Auto-compaction reaches a running process at once; everything else waits for the next process (see `applyPendingPolicy`). */
+	applyPolicy(next: LaunchPolicy, changed: LaunchPolicyKey[]): PolicyApplyResult {
+		const q = this.q;
+		// A process that is starting already read its policy: what changes now must wait for the next one.
+		const hasProcess = Boolean(q || this.starting || this.restarting);
+		const result = classifyCcPolicy(changed, Boolean(q));
+		if (q && result.live.includes("autoCompaction")) {
+			q.applyFlagSettings(ccCompactionSettings(next)).catch((err) => this.services.log.warn(`[claude-code ${this.id}] auto-compaction: ${errorText(err)}`));
+		}
+		if (hasProcess && result.nextTurn.length) this.pendingPolicy = next;
+		return result;
 	}
 
 	private async *input(): AsyncGenerator<SDKUserMessage> {
@@ -370,8 +452,11 @@ export class ClaudeCodeSession implements RuntimeSession {
 	}
 
 	private async preToolUse(input: any): Promise<Record<string, unknown>> {
-		// The other machine's tools are decided by that machine's permission gate; asking here too would ask twice.
-		if (this.isPeerTool(String(input.tool_name))) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
+		// The other machine's tools are approved by that machine's permission gate; asking here too would ask twice. The mode whitelist still applies.
+		if (this.isPeerTool(String(input.tool_name))) {
+			const refused = this.peerModeRefusal(String(input.tool_name));
+			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: refused ? "deny" : "allow", ...(refused ? { permissionDecisionReason: refused } : {}) } };
+		}
 		const call = canonicalTool(String(input.tool_name), input.tool_input);
 		// Our own tools are gated at the bus (one decision, one prompt).
 		if (call.bambao) return {};
@@ -400,8 +485,22 @@ export class ClaudeCodeSession implements RuntimeSession {
 		return Boolean(this.peer?.url) && toolName.startsWith(`mcp__${PEER_MCP_SERVER}__`);
 	}
 
+	/**
+	 * The active mode's whitelist for a peer tool (`mcp__peer__<name>`, whose `<name>` is the canonical tool name).
+	 * Only the whitelist: approvals of those calls belong to the other machine.
+	 */
+	private peerModeRefusal(toolName: string): string | undefined {
+		const tools = this.gate.modeTools;
+		const name = toolName.slice(`mcp__${PEER_MCP_SERVER}__`.length);
+		if (!tools?.length || modeAllows(tools, name)) return undefined;
+		return `Blocked: the active mode only allows these tools: ${tools.join(", ")}. "${name}" is not one of them; do the task without it.`;
+	}
+
 	private async canUseTool(toolName: string, input: Record<string, unknown>, signal: AbortSignal) {
-		if (this.isPeerTool(toolName)) return { behavior: "allow" as const, updatedInput: input };
+		if (this.isPeerTool(toolName)) {
+			const refused = this.peerModeRefusal(toolName);
+			return refused ? { behavior: "deny" as const, message: refused } : { behavior: "allow" as const, updatedInput: input };
+		}
 		const call = canonicalTool(toolName, input);
 		const verdict = await this.gate.evaluate({ toolName: call.name, input: call.args, readOnly: call.readOnly, cwd: this.cwd, signal });
 		if (verdict) return { behavior: "deny" as const, message: verdict.reason };
@@ -427,6 +526,7 @@ export class ClaudeCodeSession implements RuntimeSession {
 			this.emitQueue();
 			return "queued";
 		}
+		if (!wasRunning) await this.applyPendingPolicy();
 		await this.start();
 		if (input.context && !wasRunning) this.pendingContext = input.context;
 		const content: any[] = [];
@@ -533,6 +633,7 @@ export class ClaudeCodeSession implements RuntimeSession {
 		if (this.closed || this.mapper.running || this.compactDone) return;
 		this.emit({ type: "compaction_start", reason: "manual" });
 		try {
+			await this.applyPendingPolicy();
 			await this.start();
 			const done = new Promise<string | undefined>((resolve) => (this.compactDone = resolve));
 			const text = `/compact${instructions?.trim() ? ` ${instructions.trim()}` : ""}`;
@@ -745,6 +846,9 @@ export class ClaudeCodeSession implements RuntimeSession {
 	}
 }
 
+function errorText(err: unknown): string {
+	return err instanceof Error ? err.message : String(err);
+}
 function asObject(v: unknown): Record<string, unknown> {
 	return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }

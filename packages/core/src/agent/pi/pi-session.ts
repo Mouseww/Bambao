@@ -5,7 +5,10 @@ import { findRef } from "../locate-ref.ts";
 import {
 	AppError,
 	type ChatMessage,
+	CONTEXT_MODES,
 	type CommandInfo,
+	type ContextMode,
+	type LaunchPolicyKey,
 	type ImageContent,
 	type MessageRef,
 	type ModelRef,
@@ -20,8 +23,14 @@ import {
 import { toModelRef } from "../../events.ts";
 import type { PermissionGate } from "../../permission-gate.ts";
 import { EXIT_PLAN_MODE } from "../../permissions.ts";
+import type { LaunchPolicy } from "../launch-policy.ts";
+import type { PolicyApplyResult } from "../policy-coordinator.ts";
 import type { PromptDelivery, RuntimeCapabilities, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionRef, UserInput } from "../types.ts";
+import { applyCompactionPolicy, type CompactionAware, DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
 import { slimEvent } from "./events.ts";
+import type { FreehandStats } from "./freehand.ts";
+import type { FreehandController } from "./freehand-extension.ts";
+import { consoleLog, type PiLog } from "./log.ts";
 import { ShellWatchdog, type StuckCall } from "./shell-watchdog.ts";
 import { contextBreakdown, estimateTokens, hasReportedUsage, lastReply } from "./tokens.ts";
 
@@ -44,7 +53,20 @@ export interface PiSessionOptions {
 	onDispose?: () => void;
 	/** Called after the model changed: the compaction threshold is a share of the model's window and must be recomputed. */
 	onModelChanged?: (contextWindow: number) => void;
+	/** The session's own settings manager, where compaction is set in memory; defaults to `session.settingsManager`. */
+	settingsManager?: CompactionAware;
+	/** Auto-compaction and threshold the chat starts with (from the launch policy); absent keeps PI's settings / the default percent. */
+	autoCompaction?: boolean;
+	compactPercent?: number;
+	/** FreeHand controller whose extension is loaded into this session. */
+	freehand?: FreehandController;
+	/** Where non-fatal failures are reported; defaults to the console with the `[prometheus]` prefix. */
+	log?: PiLog;
 }
+
+/** Custom entry that stores the chat's context mode in the transcript; the newest one on the branch wins. */
+export const CONTEXT_MODE_ENTRY = "bambao.contextMode";
+const ALL_POLICY_KEYS: readonly LaunchPolicyKey[] = ["autoCompaction", "compactPercent", "mode", "veil", "skills", "mcp"];
 
 type Entry = { entryId: string; message: ChatMessage };
 
@@ -66,13 +88,30 @@ export class PiRuntimeSession implements RuntimeSession {
 	private autoResumes = 0;
 	/** Where the chat stood before the last `rewind`, so a failed resubmit can put it back. */
 	private rewound?: { from: string; to: string | null };
+	/** The user's auto-compaction choice; FreeHand overrides it while on. Undefined until known. */
+	private autoCompaction: boolean | undefined;
+	private compactPercent: number;
 
 	constructor(opts: PiSessionOptions) {
 		this.opts = opts;
 		this.session = opts.session;
 		this.id = opts.session.sessionId;
 		this.nativeId = this.id;
+		this.autoCompaction = opts.autoCompaction;
+		this.compactPercent = opts.compactPercent ?? DEFAULT_COMPACT_PERCENT;
 		this.unsubscribe = opts.session.subscribe((e) => this.onPiEvent(e));
+		opts.freehand?.bind({ active: () => this.contextMode() === "freehand", stats: () => this.freehandStats() });
+		this.syncContextFileGrant();
+	}
+
+	private get log(): PiLog {
+		return this.opts.log ?? consoleLog;
+	}
+
+	/** The gate auto-allows the FreeHand context file only while FreeHand is this chat's context mode. */
+	private syncContextFileGrant(): void {
+		const { freehand, gate } = this.opts;
+		gate.contextFile = freehand && this.contextMode() === "freehand" ? freehand.file : undefined;
 	}
 
 	get isStreaming(): boolean {
@@ -101,6 +140,10 @@ export class PiRuntimeSession implements RuntimeSession {
 	}
 
 	private onPiEvent(e: AgentSessionEvent): void {
+		// PI saves settings on some calls (model change), which drops in-memory overrides; re-assert them before each run.
+		if (e.type === "agent_start") this.syncCompaction();
+		// FreeHand cancels every threshold compaction; clients need not see one start and stop each time.
+		if ((e.type === "compaction_start" || e.type === "compaction_end") && e.reason === "threshold" && this.contextMode() === "freehand") return;
 		if (e.type === "tool_execution_start") this.shellWatchdog.start(e.toolCallId, e.toolName, e.args);
 		else if (e.type === "tool_execution_update") this.shellWatchdog.touch(e.toolCallId);
 		else if (e.type === "tool_execution_end") this.shellWatchdog.end(e.toolCallId);
@@ -202,6 +245,7 @@ export class PiRuntimeSession implements RuntimeSession {
 		if (!target) throw new AppError("modelNotFound", { provider: model.provider, id: model.id });
 		await this.session.setModel(target);
 		this.opts.onModelChanged?.(this.session.model?.contextWindow ?? target.contextWindow ?? 0);
+		this.syncCompaction();
 	}
 
 	async setThinking(level: ThinkingLevel): Promise<void> {
@@ -217,8 +261,77 @@ export class PiRuntimeSession implements RuntimeSession {
 	}
 
 	setAutoCompaction(enabled: boolean): void {
-		// Live sessions cache their own SettingsManager.
-		this.session.setAutoCompactionEnabled(enabled);
+		// Live sessions cache their own SettingsManager. Set in memory only: the runtime saves PI's settings.json, and a
+		// save here would also drop the threshold override. FreeHand keeps compaction on for overflow recovery.
+		this.autoCompaction = enabled;
+		this.syncCompaction();
+	}
+
+	/** Every launch policy key takes effect at once on PI: compaction here, the rest through PI's own extensions. */
+	applyPolicy(next: LaunchPolicy, changed: LaunchPolicyKey[]): PolicyApplyResult {
+		if (changed.includes("autoCompaction")) this.autoCompaction = next.autoCompaction;
+		if (changed.includes("compactPercent")) this.compactPercent = next.compactPercent;
+		this.syncCompaction();
+		return { live: changed.filter((k) => ALL_POLICY_KEYS.includes(k)), nextTurn: [], unsupported: [] };
+	}
+
+	private settingsManager(): CompactionAware | undefined {
+		return this.opts.settingsManager ?? (this.session.settingsManager as unknown as CompactionAware | undefined);
+	}
+
+	/**
+	 * Puts compaction in the state this chat wants, in memory: the threshold as a share of the model's window, and
+	 * auto-compaction on or off. FreeHand forces it on, because PI's overflow recovery only runs while it is enabled;
+	 * its threshold compactions are refused by the FreeHand extension instead.
+	 */
+	syncCompaction(): void {
+		// Runs at every run start too, so a branch switch or rewind that changed the context mode also moves the grant.
+		this.syncContextFileGrant();
+		const settings = this.settingsManager();
+		if (!settings) return;
+		try {
+			const model = this.session.model;
+			this.autoCompaction ??= settings.getCompactionSettings(model).enabled;
+			const enabled = this.contextMode() === "freehand" ? true : this.autoCompaction;
+			applyCompactionPolicy(settings, { enabled, percent: this.compactPercent, contextWindow: model?.contextWindow ?? 0 });
+		} catch (err) {
+			this.log.warn(`应用压缩设置失败: ${err instanceof Error ? err.message : err}`);
+		}
+	}
+
+	// ---------- context mode ----------
+
+	/** The newest context mode entry on the current branch; "auto" when there is none. */
+	contextMode(): ContextMode {
+		const branch = this.session.sessionManager?.getBranch?.() ?? [];
+		for (let i = branch.length - 1; i >= 0; i--) {
+			const entry = branch[i];
+			if (entry?.type !== "custom" || entry.customType !== CONTEXT_MODE_ENTRY) continue;
+			const mode = (entry.data as { mode?: unknown } | undefined)?.mode;
+			if (CONTEXT_MODES.includes(mode as ContextMode)) return mode as ContextMode;
+		}
+		return "auto";
+	}
+
+	/** Stores the mode in the transcript (so it follows the chat across restarts and branches) and applies it. */
+	async setContextMode(mode: ContextMode): Promise<void> {
+		if (!CONTEXT_MODES.includes(mode) || !(this.capabilities.contextModes ?? ["auto"]).includes(mode)) throw new AppError("contextModeUnsupported");
+		if (this.contextMode() === mode) return;
+		if (this.session.isStreaming) throw new AppError("waitForReply");
+		this.session.sessionManager.appendCustomEntry(CONTEXT_MODE_ENTRY, { mode });
+		this.syncCompaction();
+	}
+
+	private freehandStats(): Omit<FreehandStats, "elapsedMs"> {
+		const u = this.usage();
+		return {
+			contextTokens: u.contextTokens,
+			contextWindow: u.contextWindow,
+			inputTokens: u.inputTokens,
+			outputTokens: u.outputTokens,
+			cacheReadTokens: u.cacheReadTokens,
+			cost: u.totalCost,
+		};
 	}
 
 	refreshTools(): Promise<void> {
@@ -334,7 +447,7 @@ export class PiRuntimeSession implements RuntimeSession {
 				try {
 					apply(configured);
 				} catch (err) {
-					console.warn(`[prometheus] 恢复压缩设置失败: ${err instanceof Error ? err.message : err}`);
+					this.log.warn(`恢复压缩设置失败: ${err instanceof Error ? err.message : err}`);
 				}
 			});
 	}

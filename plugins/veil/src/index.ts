@@ -14,6 +14,7 @@ import { ConfigFile, type VeilConfig } from "./config.ts";
 import { RuleSet, builtinRules, validateRule, type Rule } from "./engine/rules.ts";
 import { MappingStore, loadOrCreateKey } from "./engine/store.ts";
 import { desensitizeJson, desensitizeString, parseJson, restoreAssistantMessage, restoreInPlace } from "./engine/walk.ts";
+import { relayWanted, veilPolicy } from "./policy.ts";
 import { createRestorer, redactBuffer, VeilRelay } from "./proxy/relay.ts";
 import { parseProxyUrl, type ProxySettings } from "./proxy/transport.ts";
 
@@ -74,6 +75,7 @@ export default definePlugin({
 			bodyLimitBytes: () => 32 * 1024 * 1024,
 			routes: () => configFile.get().routes,
 			defaultUpstream: () => configFile.get().upstream,
+			egress: () => configFile.get().relay,
 			log: { info: (m) => ctx.log.info(m), warn: (m) => ctx.log.warn(m), error: (m) => ctx.log.error(m) },
 		});
 
@@ -115,6 +117,8 @@ export default definePlugin({
 			await configFile.save(draft);
 			rebuild();
 			await syncRelay();
+			// Redaction or the relay address may have changed: running chats re-read the launch policy.
+			ctx.policy.changed();
 			// Gateways registered with the relay base URL must be re-registered for the new port.
 			await ctx.reloadSessions();
 			return state();
@@ -136,7 +140,7 @@ export default definePlugin({
 		 */
 		const syncRelay = async (): Promise<void> => {
 			const cfg = configFile.get();
-			if (!cfg.relay) {
+			if (!relayWanted(cfg)) {
 				if (relay.status().running) await relay.stop();
 				return;
 			}
@@ -147,7 +151,11 @@ export default definePlugin({
 			if (!started.running) ctx.log.warn(`出口代理未能启动：${started.error ?? "未知原因"}`);
 		};
 
+		// External runtimes (Claude Code, Codex, ...) launched with 隐私面罩 on send model traffic to `/__veil/<key>`.
+		ctx.policy.contribute(() => ({ veil: veilPolicy(configFile.get().redaction, relay.status()) }));
+
 		await syncRelay();
+		if (relay.status().running) ctx.policy.changed();
 
 		// ---------- provider hooks ----------
 
@@ -372,6 +380,7 @@ export default definePlugin({
 			restartRelay: async () => {
 				if (relay.status().running) await relay.stop();
 				await syncRelay();
+				ctx.policy.changed();
 				return state();
 			},
 		};

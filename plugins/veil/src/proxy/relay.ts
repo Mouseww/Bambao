@@ -1,5 +1,6 @@
 /**
- * The local relay used by "出口代理" mode.
+ * The local relay used by "出口代理" mode, and by external runtimes launched with 隐私面罩 on, which reach
+ * their upstream through the native `/__veil/<key>/...` routes (see veil-routes.ts).
  *
  * Bambao hands this a request that was meant for an upstream API. The relay
  *  1. desensitises the body (JSON or text) against the rule set,
@@ -21,6 +22,7 @@ import { findPlaceholders } from "../engine/placeholder.ts";
 import type { MappingStore } from "../engine/store.ts";
 import { desensitizeJson, desensitizeString, parseJson, restoreJson, restoreString } from "../engine/walk.ts";
 import { proxyAgent, type ProxySettings } from "./transport.ts";
+import { matchVeilRoute, type VeilUpstreamOverride } from "./veil-routes.ts";
 
 export interface RelayOptions {
 	/** Bind address; loopback only. */
@@ -38,6 +40,14 @@ export interface RelayOptions {
 	routes: () => Record<string, string>;
 	/** Fallback upstream when no route matches. */
 	defaultUpstream: () => string;
+	/**
+	 * Whether the legacy egress relay mode (出口代理) is on. Only then does the relay honour
+	 * `x-veil-upstream`, absolute request URLs and the gateway route table; with redaction alone it
+	 * serves the fixed `/__veil/<key>` routes and nothing else, so it cannot be used as an open proxy.
+	 */
+	egress: () => boolean;
+	/** Replaces the upstream of a `/__veil/<key>` route (tests point it at a local server). */
+	upstreamOverride?: VeilUpstreamOverride;
 	log: { info(m: string): void; warn(m: string): void; error(m: string): void };
 }
 
@@ -148,6 +158,12 @@ export class VeilRelay {
 
 	private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const started = Date.now();
+		// DNS rebinding: a web page that resolves its own name to 127.0.0.1 still sends its own Host.
+		if (!this.isLoopbackHost(req.headers.host)) return jsonError(res, 403, "拒绝：只接受本机地址的请求");
+		const veil = matchVeilRoute(splitPath(req.url ?? "/").path, this.options.upstreamOverride);
+		if (veil && !veil.upstream) return jsonError(res, 404, `未知的面罩路由：${veil.key}`);
+		// Free-form forwarding is the egress relay's job; with redaction alone only `/__veil/<key>` routes exist.
+		if (!veil && !this.options.egress() && !this.options.upstreamOverride) return jsonError(res, 403, "出口代理未开启：只接受面罩路由");
 		const { host, port, secure, path, query } = this.resolveTarget(req);
 		const method = req.method ?? "GET";
 		const upstream = `${secure ? "https" : "http"}://${host}${port ? `:${port}` : ""}`;
@@ -206,6 +222,14 @@ export class VeilRelay {
 		});
 		if (body.length > 0) request.write(body);
 		request.end();
+	}
+
+	/** True when the Host header names this listener on a loopback name: 127.0.0.1, localhost or [::1]. */
+	private isLoopbackHost(value: string | undefined): boolean {
+		if (!value) return false;
+		const port = this.status().port;
+		const host = value.trim().toLowerCase();
+		return host === `127.0.0.1:${port}` || host === `localhost:${port}` || host === `[::1]:${port}`;
 	}
 
 	/** Desensitises a request body, returning a 502 reason when the rule engine cannot complete. */
@@ -301,14 +325,13 @@ export class VeilRelay {
 	 *
 	 * The SDKs request bare paths (`/v1/messages`), so the destination comes from, in order:
 	 * an `x-veil-upstream` header (tests and manual calls), an absolute request URL, or the
-	 * gateway route table configured when the relay was switched on.
+	 * gateway route table configured when the relay was switched on. A native `/__veil/<key>/...` route
+	 * (an external runtime launched with 隐私面罩 on) comes before all of them.
 	 */
 	private resolveTarget(req: IncomingMessage): { host: string; port: number; secure: boolean; path: string; query: string } {
 		const raw = req.url ?? "/";
-		const splitPath = (value: string) => {
-			const q = value.indexOf("?");
-			return q === -1 ? { path: value, query: "" } : { path: value.slice(0, q), query: value.slice(q + 1) };
-		};
+		const veil = this.veilTarget(raw);
+		if (veil) return veil;
 		const routeFor = (url: URL) => {
 			const secure = url.protocol === "https:";
 			const { path, query } = splitPath(raw);
@@ -355,6 +378,28 @@ export class VeilRelay {
 			query,
 		};
 	}
+
+	/** Target of a known `/__veil/<key>/...` route with the prefix stripped; undefined for any other path. */
+	private veilTarget(raw: string): { host: string; port: number; secure: boolean; path: string; query: string } | undefined {
+		const { path, query } = splitPath(raw);
+		const route = matchVeilRoute(path, this.options.upstreamOverride);
+		const url = route?.upstream ? safeUrl(route.upstream) : undefined;
+		if (!route || !url) return undefined;
+		const secure = url.protocol === "https:";
+		return {
+			host: url.hostname,
+			port: Number(url.port) || (secure ? 443 : 80),
+			secure,
+			path: joinPath(url.pathname, route.rest),
+			query,
+		};
+	}
+}
+
+/** Splits a request URL into its path and query (without the `?`). */
+function splitPath(value: string): { path: string; query: string } {
+	const q = value.indexOf("?");
+	return q === -1 ? { path: value, query: "" } : { path: value.slice(0, q), query: value.slice(q + 1) };
 }
 
 /** Concatenates URL path pieces without doubling or dropping the separator. */

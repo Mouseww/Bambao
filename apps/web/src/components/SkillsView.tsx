@@ -8,6 +8,7 @@ import { pluginCall, toast } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Textarea } from "./ui.tsx";
 import { SkillMarket } from "./SkillMarket.tsx";
 import { CopyBodyButton, DiscoverTabs, OriginPanel, TokenPanel, TrashPanel } from "./SkillsExtras.tsx";
+import { SkillsParity } from "./SkillsParity.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -239,6 +240,7 @@ export function SkillsView() {
 			<PageHeader
 				title={t("title")}
 				subtitle={t("subtitle")}
+				note={<SkillsParity />}
 				actions={
 					<>
 						<input

@@ -16,6 +16,7 @@ let root: string;
 let cwd: string;
 let host: BambaoHost;
 let previousAgentDir: string | undefined;
+let previousCenterUrl: string | undefined;
 const events: { sessionId: string; event: SessionEvent }[] = [];
 let sessionsChanged = 0;
 
@@ -53,6 +54,9 @@ beforeAll(async () => {
 	await mkdir(cwd);
 	previousAgentDir = process.env[AGENT_DIR_ENV];
 	process.env[AGENT_DIR_ENV] = join(root, "agent");
+	// Keep this unit test off the real Center: a gateway arriving mid-test changes which model new sessions get.
+	previousCenterUrl = process.env.BAMBAO_CENTER_URL;
+	process.env.BAMBAO_CENTER_URL = "http://127.0.0.1:9";
 	host = await BambaoHost.create({
 		dataDir: join(root, "data"),
 		cwd,
@@ -72,6 +76,8 @@ afterAll(async () => {
 	await host?.dispose();
 	if (previousAgentDir === undefined) delete process.env[AGENT_DIR_ENV];
 	else process.env[AGENT_DIR_ENV] = previousAgentDir;
+	if (previousCenterUrl === undefined) delete process.env.BAMBAO_CENTER_URL;
+	else process.env.BAMBAO_CENTER_URL = previousCenterUrl;
 	if (root) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
@@ -95,6 +101,7 @@ describe("BambaoHost RPC (characterization)", () => {
 				"pendingUI",
 				"permissionMode",
 				"capabilities",
+				"contextMode",
 				"runtime",
 				"queue",
 				"statuses",
@@ -132,13 +139,16 @@ describe("BambaoHost RPC (characterization)", () => {
 
 		// A level this model does not offer is dropped rather than forced on it.
 		const missing = THINKING_LEVELS.find((l) => !levels.includes(l));
-		if (missing) {
-			await host.call("settings.set", { defaultThinking: missing });
-			const next = await host.call("session.create", { cwd, name: "thinking-unsupported" });
-			expect(next.thinkingLevel).not.toBe(missing);
-			expect(next.thinkingLevel).toBe(plain.thinkingLevel);
+		try {
+			if (missing) {
+				await host.call("settings.set", { defaultThinking: missing });
+				const next = await host.call("session.create", { cwd, name: "thinking-unsupported" });
+				// Compare against the new session's own model: it may differ from `plain`'s if a gateway registered in between.
+				if (!next.availableThinkingLevels.includes(missing)) expect(next.thinkingLevel).not.toBe(missing);
+			}
+		} finally {
+			await host.call("settings.set", { defaultThinking: "" });
 		}
-		await host.call("settings.set", { defaultThinking: "" });
 	});
 
 	it("session.create rejects a missing working directory", async () => {

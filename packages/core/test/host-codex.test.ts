@@ -1,5 +1,5 @@
 // A Codex session driven through the host's RPC surface: create, chat, close, reopen (resume), delete.
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent } from "@bambao/protocol";
@@ -88,5 +88,38 @@ describe("Codex through the host", { timeout: 180_000 }, () => {
 		await host.call("session.delete", { sessionId: snap.id });
 		list = await host.call("session.list", {});
 		expect(list.find((s) => s.id === snap.id)).toBeUndefined();
+	});
+
+	it("applies a compaction change at the next turn by restarting on the same thread", async (ctx) => {
+		if (!available) ctx.skip();
+		const gateway = { mode: "bambao" as const, gatewayId: "fake", model: { provider: "fake", id: "fake-model" } };
+		const snap = await host.call("session.create", { cwd, name: "codex policy", runtime: "codex", gateway });
+		await host.call("permission.set", { sessionId: snap.id, mode: "bypassPermissions" });
+		const configFile = join(root, "data", "runtimes", "codex", snap.id, "config.toml");
+
+		events = [];
+		llm.enqueue({ blocks: [{ type: "text", text: "noted" }] });
+		await host.call("chat.prompt", { sessionId: snap.id, text: "remember the colour teal" });
+		await settled(snap.id);
+		expect(await readFile(configFile, "utf8")).not.toMatch(/model_auto_compact_token_limit = 1000000000\b/);
+
+		const before = await host.call("settings.get", {});
+		await host.call("settings.set", { autoCompaction: false });
+		try {
+			const start = Date.now();
+			while (!events.some((e) => e.sessionId === snap.id && e.event.type === "policy_pending") && Date.now() - start < 10_000) await new Promise((r) => setTimeout(r, 50));
+			const pending = events.find((e) => e.sessionId === snap.id && e.event.type === "policy_pending")?.event;
+			expect(pending).toMatchObject({ type: "policy_pending", keys: ["autoCompaction"] });
+
+			events = [];
+			llm.enqueue({ blocks: [{ type: "text", text: "teal it is" }] });
+			await host.call("chat.prompt", { sessionId: snap.id, text: "which colour?" });
+			await settled(snap.id);
+			expect(await readFile(configFile, "utf8")).toMatch(/^model_auto_compact_token_limit = \d+$/m);
+			expect(llm.requests.at(-1)!.inputText).toContain("remember the colour teal");
+		} finally {
+			await host.call("settings.set", { autoCompaction: before.autoCompaction });
+			await host.call("session.delete", { sessionId: snap.id });
+		}
 	});
 });

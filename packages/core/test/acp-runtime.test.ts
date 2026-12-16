@@ -12,6 +12,8 @@ import { acpMirrorPath } from "../src/agent/acp/acp-session.ts";
 import { canonicalAcpTool, stripHidden } from "../src/agent/acp/acp-mapper.ts";
 import { ToolBus } from "../src/agent/bus/tool-bus.ts";
 import { GatewayRelay } from "../src/agent/relay/gateway-relay.ts";
+import type { LaunchPolicy } from "../src/agent/launch-policy.ts";
+import { NO_VEIL } from "../src/agent/launch-policy.ts";
 import type { RuntimeServices, RuntimeSession } from "../src/agent/types.ts";
 import { PermissionGate } from "../src/permission-gate.ts";
 import { UIBridge } from "../src/ui-bridge.ts";
@@ -45,7 +47,9 @@ interface Harness {
 	gate: PermissionGate;
 }
 
-async function open(rt: AcpRuntime, mode: "default" | "bypassPermissions" = "bypassPermissions", answer: "allow" | "deny" = "allow"): Promise<Harness> {
+const compactionPolicy = (autoCompaction: boolean, compactPercent: number): LaunchPolicy => ({ autoCompaction, compactPercent, mode: null, veil: NO_VEIL, skillDirs: [], mcpServers: [] });
+
+async function open(rt: AcpRuntime, mode: "default" | "bypassPermissions" = "bypassPermissions", answer: "allow" | "deny" = "allow", policy?: LaunchPolicy): Promise<Harness> {
 	const events: SessionEvent[] = [];
 	const gate = new PermissionGate();
 	gate.mode = mode;
@@ -53,7 +57,7 @@ async function open(rt: AcpRuntime, mode: "default" | "bypassPermissions" = "byp
 		asked.push(p);
 		return answer;
 	};
-	const session = await rt.create({ cwd, permission: gate, ui: new UIBridge({ request: () => {}, resolved: () => {} }), hooks: { event: (e) => void events.push(e) } });
+	const session = await rt.create({ cwd, permission: gate, ui: new UIBridge({ request: () => {}, resolved: () => {} }), hooks: { event: (e) => void events.push(e) }, ...(policy ? { policy: async () => policy } : {}) });
 	return { session, events, gate };
 }
 
@@ -290,6 +294,104 @@ describe("ACP runtime with a scripted agent", { timeout: 60_000 }, () => {
 		// a level the agent does not offer for this model is not sent, so nothing throws or changes
 		await h.session.setThinking("medium");
 		expect(h.session.snapshotState().thinkingLevel).toBe("high");
+		await h.session.dispose();
+	});
+
+	it("offers compaction only once the agent reports its context usage", async () => {
+		const h = await open(runtime({ FAKE_ACP_USAGE: "1" }));
+		expect(h.session.capabilities.compaction).toBe("none");
+		await h.session.prompt({ text: "hello" }, "send");
+		await settle(h);
+		expect(h.session.capabilities.compaction).toBe("manual+auto");
+		// the flip is announced once, so a client holding an older snapshot learns about it
+		const changed = of(h, "capabilities_changed");
+		expect(changed).toHaveLength(1);
+		expect(changed[0]?.capabilities.compaction).toBe("manual+auto");
+		await h.session.prompt({ text: "again" }, "send");
+		await settle(h);
+		expect(of(h, "capabilities_changed")).toHaveLength(1);
+		const silent = await open(runtime());
+		await silent.session.prompt({ text: "hello" }, "send");
+		await settle(silent);
+		expect(silent.session.capabilities.compaction).toBe("none");
+		expect(of(silent, "capabilities_changed")).toHaveLength(0);
+		await Promise.all([h.session.dispose(), silent.session.dispose()]);
+	});
+
+	it("compacts when usage crosses the threshold: hidden summary turn, new session with the summary handed over", async () => {
+		const h = await open(runtime({ FAKE_ACP_USAGE: "1" }), "bypassPermissions", "allow", compactionPolicy(true, 50));
+		await h.session.prompt({ text: "hello" }, "send");
+		await settle(h);
+		expect(of(h, "compaction_start")).toHaveLength(0);
+		const firstNative = h.session.nativeId;
+		await h.session.prompt({ text: "hello again" }, "send");
+		await h.session.waitForIdle();
+		expect(of(h, "compaction_start")).toEqual([{ type: "compaction_start", reason: "threshold" }]);
+		expect(of(h, "compaction_end")).toEqual([{ type: "compaction_end", reason: "threshold", aborted: false }]);
+		expect(h.session.nativeId).not.toBe(firstNative);
+		const msgs = h.session.messages();
+		expect(msgs.at(-1)).toMatchObject({ role: "compactionSummary", summary: "SUMMARY-OF-WORK" });
+		expect(JSON.stringify(msgs)).not.toContain("Summarize the conversation");
+		// the summary turn never reached the UI
+		expect(of(h, "agent_start")).toHaveLength(2);
+		await h.session.prompt({ text: "echo context" }, "send");
+		await settle(h, 3);
+		expect(h.session.lastReply()).toContain("SUMMARY-OF-WORK");
+		expect(h.session.lastReply()).toContain("KB-LIST-MARKER");
+		await h.session.dispose();
+	});
+
+	it("backs off after a failed threshold compaction until one is asked for", async () => {
+		const h = await open(runtime({ FAKE_ACP_USAGE: "1", FAKE_ACP_SUMMARY_FAIL: "1" }), "bypassPermissions", "allow", compactionPolicy(true, 50));
+		await h.session.run({ text: "hello" });
+		await h.session.run({ text: "hello again" });
+		expect(of(h, "compaction_end")).toEqual([{ type: "compaction_end", reason: "threshold", aborted: false, errorMessage: "Compaction failed: the agent returned an empty summary" }]);
+		// still over the threshold, and bigger: no new attempt after every turn
+		await h.session.run({ text: "third" });
+		await h.session.run({ text: "fourth" });
+		expect(of(h, "compaction_start")).toHaveLength(1);
+		// asking for one lifts the back-off
+		await h.session.compact!();
+		expect(of(h, "compaction_start").map((e) => e.reason)).toEqual(["threshold", "manual"]);
+		await h.session.run({ text: "fifth" });
+		expect(of(h, "compaction_start").map((e) => e.reason)).toEqual(["threshold", "manual", "threshold"]);
+		await h.session.dispose();
+	});
+
+	it("ignores a compaction request while one runs, and records the size before the summary turn", async () => {
+		const h = await open(runtime({ FAKE_ACP_USAGE: "1" }));
+		await h.session.run({ text: "hello" });
+		const first = h.session.compact!();
+		await h.session.compact!();
+		await first;
+		expect(of(h, "compaction_start")).toHaveLength(1);
+		expect(of(h, "compaction_end")).toEqual([{ type: "compaction_end", reason: "manual", aborted: false }]);
+		// 300 tokens after "hello"; the summary turn itself took the agent to 600
+		expect(h.session.messages().at(-1)).toMatchObject({ role: "compactionSummary", tokensBefore: 300 });
+		await h.session.dispose();
+	});
+
+	it("does not compact when auto-compaction is off, until it is switched on", async () => {
+		const h = await open(runtime({ FAKE_ACP_USAGE: "1" }), "bypassPermissions", "allow", compactionPolicy(false, 10));
+		await h.session.prompt({ text: "hello" }, "send");
+		await settle(h);
+		expect(of(h, "compaction_start")).toHaveLength(0);
+		h.session.setAutoCompaction?.(true);
+		await h.session.prompt({ text: "hello" }, "send");
+		await h.session.waitForIdle();
+		expect(of(h, "compaction_end")).toHaveLength(1);
+		await h.session.dispose();
+	});
+
+	it("compacts on request with the user's instructions, and reports an empty chat", async () => {
+		const h = await open(runtime());
+		await h.session.compact!();
+		expect(of(h, "compaction_end")[0]).toMatchObject({ reason: "manual", errorMessage: "Nothing to compact" });
+		await h.session.prompt({ text: "hello" }, "send");
+		await settle(h);
+		await h.session.compact!("keep the file list");
+		expect(of(h, "compaction_end")[1]).toEqual({ type: "compaction_end", reason: "manual", aborted: false });
+		expect(h.session.messages().at(-1)).toMatchObject({ role: "compactionSummary", summary: "SUMMARY-OF-WORK WITH-INSTRUCTIONS" });
 		await h.session.dispose();
 	});
 });

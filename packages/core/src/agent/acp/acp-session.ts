@@ -3,86 +3,34 @@
 // permission requests go through the single PermissionGate, and the agent is kept in its own "ask" mode so that the
 // gate decides by Bambao's permission mode (docs/agent-runtime.md §4, §6, §12.6).
 import { userMcpServers } from "../user-mcp.ts";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import type { PluginTool, PluginToolContext } from "@bambao/plugin-sdk";
-import { AppError, type ChatMessage, type CommandInfo, type GatewayFormat, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type SessionStats, type ThinkingLevel, THINKING_LEVELS, type ToolInfo, gatewayAs, pickGatewayFormat } from "@bambao/protocol";
+import type { ModePolicy, PluginTool, PluginToolContext } from "@bambao/plugin-sdk";
+import { AppError, type ChatMessage, type CommandInfo, type GatewayFormat, type LaunchPolicyKey, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type SessionStats, type ThinkingLevel, THINKING_LEVELS, type ToolInfo, gatewayAs, pickGatewayFormat } from "@bambao/protocol";
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
 import { buildHandoff, handoffBlock } from "../handoff.ts";
 import { withLoopbackNoProxy } from "../loopback-env.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
+import type { LaunchPolicy } from "../launch-policy.ts";
+import type { PolicyApplyResult } from "../policy-coordinator.ts";
+import { ABORTED, type CompactionReason, type CompactionTarget, assistantText, overThreshold, runCompaction } from "./acp-compaction.ts";
+import { type CompactionSettings, NO_COMPACTION, classifyPolicyKeys, compactionSettingsOf, modeContextBlock, needsRestart, systemPromptParam, systemPromptSupport } from "./acp-policy.ts";
 import type { GatewayChoice, PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
+import { readAcpMirror, writeAcpMirror } from "./acp-mirror.ts";
+import { ACP_CAPABILITIES, ACP_DEFAULT_MODEL, ACP_PROVIDER, type AcpAgentSpec, type AcpSessionOptions, MCP_NAME, PROTOCOL_VERSION } from "./acp-session-types.ts";
 import { AcpConnection, AcpError, resolveAcpCommand } from "./acp-connection.ts";
 import { acpGatewayAdapter } from "./acp-gateway.ts";
 import { AcpMapper, CONTEXT_TAG, canonicalAcpTool } from "./acp-mapper.ts";
 import { mcpBridgeScript } from "./mcp-bridge.ts";
 import { windowMemory } from "../context-windows.ts";
 
-export const ACP_CAPABILITIES: RuntimeCapabilities = {
-	steering: false,
-	followUpQueue: true,
-	compaction: "none",
-	fork: false,
-	treeNavigation: false,
-	rewind: false,
-	deleteMessage: false,
-	thinkingLevels: [],
-	images: true,
-	liveToolListChange: false,
-	systemPromptReplace: "none",
-	contextBreakdown: false,
-	permissionModes: ["default", "acceptEdits", "plan", "bypassPermissions", "auto"],
-	nativeTools: ["exec", "read", "edit", "write", "search", "fetch", "todo"],
-};
-
-/** The agent picks the model from its own configuration when none is named. */
-export const ACP_DEFAULT_MODEL = "default";
-/** Model provider of an ACP agent's own models (anything else is a gateway id). */
-export const ACP_PROVIDER = "acp";
-const PROTOCOL_VERSION = 1;
-const MCP_NAME = "bambao";
-
-/** What to run for one ACP agent, resolved from its profile or preset. */
-export interface AcpAgentSpec {
-	id: string;
-	name: string;
-	command: string;
-	args: string[];
-	/** Oldest CLI version that is supported; the probe reports an older one as unavailable. */
-	minVersion?: string;
-	/** Command that upgrades the CLI, for the hint. */
-	updateHint?: string;
-	/** Environment for the agent process (already includes the user's own and the profile's). */
-	env: Record<string, string | undefined>;
-}
-
-export interface AcpSessionOptions {
-	id: string;
-	cwd: string;
-	init: SessionInit;
-	services: RuntimeServices;
-	spec: AcpAgentSpec;
-	model: ModelRef;
-	/** The agent's session id, when resuming. */
-	sessionId?: string;
-	history?: ChatMessage[];
-	name?: string;
-	/** The agent reported the models it offers. */
-	onModels?(models: { id: string; name: string; contextWindow?: number }[]): void;
-}
+export { acpMirrorPath, deleteAcpMirror } from "./acp-mirror.ts";
+export { ACP_CAPABILITIES, ACP_DEFAULT_MODEL, ACP_PROVIDER, type AcpAgentSpec, type AcpSessionOptions } from "./acp-session-types.ts";
 
 const asObject = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Where Bambao keeps the transcript it showed for an ACP chat (agents differ in what they can replay). */
-export function acpMirrorPath(dataDir: string, id: string): string {
-	return join(dataDir, "sessions", "acp", `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
-}
-
 export class AcpSession implements RuntimeSession {
-	readonly capabilities = ACP_CAPABILITIES;
 	readonly id: string;
 	readonly cwd: string;
 	private nativeSessionId: string;
@@ -117,6 +65,19 @@ export class AcpSession implements RuntimeSession {
 	private saveTimer: ReturnType<typeof setTimeout> | undefined;
 	/** A session was opened by an earlier process of this object: its messages are current, not the saved ones. */
 	private opened = false;
+	/** Launch policy parts ACP uses (read at every process start, updated by `applyPolicy`). */
+	private compactSettings: CompactionSettings = NO_COMPACTION;
+	private mode: ModePolicy | null = null;
+	/** A policy change waits for the next prompt to restart the process and reopen the session. */
+	private restartPending = false;
+	/** The process restart in flight, shared by every caller that needs it finished. */
+	private restarting: Promise<void> | undefined;
+	/** A compaction runs: prompts queue, the session is not idle. */
+	private compacting = false;
+	/** Context size at which threshold compaction last failed: no automatic retry until the context grows past it. */
+	private compactFailedAt: number | undefined;
+	/** Turns being started (waiting for the process or the context): prompts arriving meanwhile queue. */
+	private launching = 0;
 
 	constructor(opts: AcpSessionOptions) {
 		this.opts = opts;
@@ -139,6 +100,11 @@ export class AcpSession implements RuntimeSession {
 		return this.nativeSessionId;
 	}
 
+	/** Compaction is offered once the agent reports its context usage; override once it takes a replacing system prompt. */
+	get capabilities(): RuntimeCapabilities {
+		return { ...ACP_CAPABILITIES, compaction: this.mapper.usageReported ? "manual+auto" : "none", systemPromptReplace: systemPromptSupport(this.agentCaps) === "override" ? "restart" : "none" };
+	}
+
 	get isStreaming(): boolean {
 		return this.mapper.running;
 	}
@@ -159,7 +125,7 @@ export class AcpSession implements RuntimeSession {
 		if (e.type === "agent_start") this.hooks?.sessionsChanged?.();
 		if (e.type === "agent_settled") {
 			this.scheduleSave();
-			if (!this.mapper.running && !this.queue.length) for (const w of this.idleWaiters.splice(0)) w();
+			if (this.idle()) this.wakeIdle();
 			this.hooks?.settled?.();
 			this.hooks?.sessionsChanged?.();
 		}
@@ -175,24 +141,15 @@ export class AcpSession implements RuntimeSession {
 	private async save(): Promise<void> {
 		clearTimeout(this.saveTimer);
 		this.saveTimer = undefined;
-		const file = acpMirrorPath(this.services.dataDir, this.id);
 		try {
-			await mkdir(dirname(file), { recursive: true });
-			const tmp = `${file}.tmp`;
-			await writeFile(tmp, JSON.stringify({ version: 1, agent: this.spec.id, nativeId: this.nativeSessionId, messages: this.mapper.messages }), "utf8");
-			await rename(tmp, file);
+			await writeAcpMirror(this.services.dataDir, this.id, { agent: this.spec.id, nativeId: this.nativeSessionId, messages: this.mapper.messages });
 		} catch (err) {
 			this.services.log.warn(`[acp ${this.id}] could not save the transcript: ${errText(err)}`);
 		}
 	}
 
-	private async loadMirror(): Promise<ChatMessage[] | undefined> {
-		try {
-			const data = JSON.parse(await readFile(acpMirrorPath(this.services.dataDir, this.id), "utf8"));
-			return Array.isArray(data?.messages) ? (data.messages as ChatMessage[]) : undefined;
-		} catch {
-			return undefined;
-		}
+	private loadMirror(): Promise<ChatMessage[] | undefined> {
+		return readAcpMirror(this.services.dataDir, this.id);
 	}
 
 	// ---------- context ----------
@@ -241,6 +198,7 @@ export class AcpSession implements RuntimeSession {
 	private async doStart(): Promise<void> {
 		const { services } = this;
 		const route = this.route(this.gatewayChoice);
+		await this.readPolicy();
 		this.busTools = await this.externalTools();
 		this.busSession?.close();
 		this.busSession = services.bus.open({
@@ -322,7 +280,7 @@ export class AcpSession implements RuntimeSession {
 				this.mapper.silent = true;
 				this.mapper.setMessages([]);
 				try {
-					result = await conn.request("session/load", { sessionId: this.nativeSessionId, cwd: this.cwd, mcpServers }, 120_000);
+					result = await conn.request("session/load", { sessionId: this.nativeSessionId, ...this.sessionParams(mcpServers) }, 120_000);
 					loaded = true;
 				} catch (err) {
 					this.services.log.warn(`[acp ${this.id}] session/load failed, starting a new session: ${errText(err)}`);
@@ -339,16 +297,36 @@ export class AcpSession implements RuntimeSession {
 				// The agent does not know the conversation any more: hand the transcript over as hidden context.
 				const handoff = buildHandoff(this.mapper.messages, this.spec.name);
 				if (handoff) this.handoff = handoff;
-				result = await conn.request("session/new", { cwd: this.cwd, mcpServers }, 120_000);
+				result = await conn.request("session/new", this.sessionParams(mcpServers), 120_000);
 				this.nativeSessionId = String(result?.sessionId ?? "");
 			}
 		} else {
-			result = await conn.request("session/new", { cwd: this.cwd, mcpServers }, 120_000);
+			result = await conn.request("session/new", this.sessionParams(mcpServers), 120_000);
 			this.nativeSessionId = String(result?.sessionId ?? "");
 		}
 		if (!this.nativeSessionId) throw new Error("the agent did not return a session id");
 		this.opened = true;
 		await this.adoptSession(asObject(result));
+	}
+
+	/** `session/new` and `session/load` fields; the mode goes as `systemPrompt` when the agent advertises it. */
+	private sessionParams(mcpServers: unknown[]): Record<string, unknown> {
+		const systemPrompt = systemPromptParam(this.mode, systemPromptSupport(this.agentCaps));
+		return { cwd: this.cwd, mcpServers, ...(systemPrompt ? { systemPrompt } : {}) };
+	}
+
+	/** Reads the launch policy for this process; a failing policy keeps the last one. */
+	private async readPolicy(): Promise<void> {
+		const policy = await this.initOpts.policy?.(this.id).catch((err) => {
+			this.services.log.warn(`[acp ${this.id}] launch policy: ${errText(err)}`);
+			return undefined;
+		});
+		if (policy) this.takePolicy(policy);
+	}
+
+	private takePolicy(policy: LaunchPolicy): void {
+		this.compactSettings = compactionSettingsOf(policy);
+		this.mode = policy.mode;
 	}
 
 	/** Models and modes the agent announced for the session: report the models, keep the agent asking before it acts. */
@@ -423,7 +401,10 @@ export class AcpSession implements RuntimeSession {
 	private onNotification(method: string, params: any): void {
 		if (method !== "session/update") return;
 		if (params?.sessionId && this.nativeSessionId && params.sessionId !== this.nativeSessionId) return;
+		const hadUsage = this.mapper.usageReported;
 		this.mapper.update(params?.update);
+		// The first usage report turns compaction on; clients only read capabilities from snapshots, so say so once.
+		if (!hadUsage && this.mapper.usageReported) this.emit({ type: "capabilities_changed", capabilities: this.capabilities });
 	}
 
 	private async onRequest(method: string, params: any): Promise<unknown> {
@@ -493,15 +474,39 @@ export class AcpSession implements RuntimeSession {
 
 	async prompt(input: UserInput, _delivery: PromptDelivery): Promise<PromptDisposition> {
 		if (this.closed) throw new AppError("sessionNotFound", { id: this.id });
-		if (this.mapper.running) {
+		if (this.busy()) {
 			// ACP has no way to add to a running turn: send it when this one ends.
 			this.queue.push(input);
 			this.emitQueue();
 			return "queued";
 		}
-		const conn = await this.ensureConnection();
-		await this.begin(conn, input);
+		this.launching += 1;
+		try {
+			await this.begin(await this.turnConnection(), input);
+		} finally {
+			this.launching -= 1;
+			// Prompts that queued behind one that failed to start go now.
+			if (!this.busy()) this.sendQueued();
+		}
 		return "started";
+	}
+
+	/** A turn runs, is being started, or a compaction runs: a new prompt queues. */
+	private busy(): boolean {
+		return this.mapper.running || this.compacting || this.launching > 0;
+	}
+
+	/** The connection a new turn uses: a pending policy restart (or the one in flight) finishes first. */
+	private async turnConnection(): Promise<AcpConnection> {
+		for (;;) {
+			if (this.restarting) {
+				await this.restarting;
+				continue;
+			}
+			if (!this.restartPending) break;
+			await this.restartProcess();
+		}
+		return this.ensureConnection();
 	}
 
 	/** Shows the user's message and sends the turn; the turn's end settles the run (and sends what was queued). */
@@ -515,6 +520,9 @@ export class AcpSession implements RuntimeSession {
 		if (!this.staticSent) {
 			const s = await this.staticContext().catch(() => "");
 			if (s) hidden.push(s);
+			// Without `systemPrompt` support the mode goes beside the first prompt of each session.
+			const mode = systemPromptSupport(this.agentCaps) === "none" ? modeContextBlock(this.mode) : "";
+			if (mode) hidden.push(mode);
 		}
 		const turn = await this.turnContext(input.text).catch(() => "");
 		if (turn) hidden.push(turn);
@@ -544,19 +552,54 @@ export class AcpSession implements RuntimeSession {
 		if (!this.mapper.running) return;
 		if (error && !aborted) this.pendingError = error;
 		this.abortRequested = false;
+		// Decided before the run ends, so the session does not look idle between the turn and its compaction.
+		const compact = !aborted && !error && !this.compactionBackedOff() && overThreshold(this.compactSettings, this.mapper.contextTokens, this.mapper.contextWindow);
+		if (compact) this.compacting = true;
 		this.mapper.finish(aborted, error);
+		if (compact) {
+			void this.compactNow("threshold");
+			return;
+		}
+		this.sendQueued();
+	}
+
+	/**
+	 * A threshold compaction failed at this context size: retrying after every turn would only fail again. Automatic
+	 * compaction waits until the context is smaller than that again, or a compaction succeeds or is asked for.
+	 */
+	private compactionBackedOff(): boolean {
+		return this.compactFailedAt !== undefined && this.mapper.contextTokens >= this.compactFailedAt;
+	}
+
+	private idle(): boolean {
+		return !this.busy() && !this.queue.length;
+	}
+
+	private wakeIdle(): void {
+		for (const w of this.idleWaiters.splice(0)) w();
+	}
+
+	/** Sends the first queued prompt, if any. */
+	private sendQueued(): void {
 		const next = this.queue.shift();
 		if (!next) return;
 		this.emitQueue();
-		void this.ensureConnection()
+		this.launching += 1;
+		void this.turnConnection()
 			.then((conn) => this.begin(conn, next))
-			.catch((err) => {
-				this.services.log.warn(`[acp ${this.id}] queued prompt failed: ${errText(err)}`);
-				this.pendingError = errText(err);
-				this.queue = [];
-				this.emitQueue();
-				for (const w of this.idleWaiters.splice(0)) w();
-			});
+			.then(
+				() => {
+					this.launching -= 1;
+				},
+				(err) => {
+					this.launching -= 1;
+					this.services.log.warn(`[acp ${this.id}] queued prompt failed: ${errText(err)}`);
+					this.pendingError = errText(err);
+					this.queue = [];
+					this.emitQueue();
+					this.wakeIdle();
+				},
+			);
 	}
 
 	async abort(): Promise<void> {
@@ -571,7 +614,7 @@ export class AcpSession implements RuntimeSession {
 	}
 
 	waitForIdle(): Promise<void> {
-		if (!this.mapper.running && !this.queue.length) return Promise.resolve();
+		if (this.idle()) return Promise.resolve();
 		return new Promise((resolve) => this.idleWaiters.push(resolve));
 	}
 
@@ -596,27 +639,141 @@ export class AcpSession implements RuntimeSession {
 		this.gatewayChoice = next;
 		if (changed) {
 			// Another endpoint means another process: replace it, reloading the same session.
-			this.rerouting = true;
 			try {
-				this.busSession?.close();
-				this.grant?.revoke();
-				this.grant = undefined;
-				const old = this.conn;
-				this.conn = undefined;
-				await old?.close();
-				await this.start();
+				await this.restartProcess();
 			} catch (err) {
 				this.model = before.model;
 				this.gatewayChoice = before.choice;
 				throw err;
-			} finally {
-				this.rerouting = false;
 			}
 		} else if (model.id !== ACP_DEFAULT_MODEL) {
 			await this.applyModel(model.id);
 		}
 		this.emit({ type: "model_changed", model });
 	}
+
+	/**
+	 * Stops the process and starts a new one that reloads the same session (`session/load`, else a new session with the
+	 * transcript as hidden context). One restart runs at a time; a policy applied while it runs stays pending.
+	 */
+	private async restartProcess(): Promise<void> {
+		while (this.restarting) await this.restarting.catch(() => undefined);
+		const run = this.replaceProcess().finally(() => {
+			this.restarting = undefined;
+		});
+		this.restarting = run;
+		return run;
+	}
+
+	private async replaceProcess(): Promise<void> {
+		this.restartPending = false;
+		this.rerouting = true;
+		try {
+			this.busSession?.close();
+			this.grant?.revoke();
+			this.grant = undefined;
+			const old = this.conn;
+			this.conn = undefined;
+			await old?.close();
+			await this.start();
+		} finally {
+			this.rerouting = false;
+		}
+	}
+
+	// ---------- launch policy and compaction ----------
+
+	applyPolicy(next: LaunchPolicy, changed: LaunchPolicyKey[]): PolicyApplyResult {
+		const support = systemPromptSupport(this.agentCaps);
+		this.takePolicy(next);
+		if (needsRestart(changed, support)) this.restartPending = true;
+		// A mode carried as hidden context goes again with the next prompt.
+		else if (changed.includes("mode")) this.staticSent = false;
+		return classifyPolicyKeys(changed);
+	}
+
+	setAutoCompaction(enabled: boolean): void {
+		this.compactSettings = { ...this.compactSettings, autoCompaction: enabled };
+	}
+
+	/** Never rejects: the outcome reaches the UI as `compaction_end`. */
+	async compact(instructions?: string): Promise<void> {
+		// One already runs (the user's or the threshold's): its own start and end events report it.
+		if (this.compacting) return;
+		if (this.busy()) {
+			this.emit({ type: "compaction_start", reason: "manual" });
+			this.emit({ type: "compaction_end", reason: "manual", aborted: false, errorMessage: "Compaction failed: wait for the reply to finish" });
+			return;
+		}
+		this.compacting = true;
+		await this.compactNow("manual", instructions);
+	}
+
+	/** Runs with `compacting` already set; afterwards sends what was queued or reports the session idle. */
+	private async compactNow(reason: CompactionReason, instructions?: string): Promise<void> {
+		// Asking for one lifts the automatic back-off; a failed automatic one sets it at the size that triggered it.
+		if (reason === "manual") this.compactFailedAt = undefined;
+		const tokens = this.mapper.contextTokens;
+		try {
+			if (await runCompaction(this.compactionTarget(), reason, instructions)) {
+				this.compactFailedAt = undefined;
+				this.hooks?.contextReplaced?.();
+				this.scheduleSave();
+			} else if (reason === "threshold") {
+				this.compactFailedAt = tokens;
+			}
+		} finally {
+			this.compacting = false;
+			if (this.queue.length) this.sendQueued();
+			else if (this.idle()) this.wakeIdle();
+		}
+	}
+
+	private compactionTarget(): CompactionTarget {
+		return {
+			agentName: this.spec.name,
+			summarize: (prompt) => this.summarizeHidden(prompt),
+			startFresh: (handoff) => this.startFresh(handoff),
+			messages: () => [...this.mapper.messages],
+			replaceMessages: (messages) => this.mapper.setMessages(messages),
+			contextTokens: () => this.mapper.contextTokens,
+			emit: (e) => this.emit(e),
+		};
+	}
+
+	/** A turn the user does not see: the mapper runs silently and the transcript is put back afterwards. */
+	private async summarizeHidden(prompt: string): Promise<string> {
+		const conn = await this.turnConnection();
+		const before = [...this.mapper.messages];
+		this.abortRequested = false;
+		this.mapper.silent = true;
+		this.mapper.user(prompt);
+		try {
+			const res: any = await conn.request("session/prompt", { sessionId: this.nativeSessionId, prompt: [{ type: "text", text: prompt }] });
+			if (this.abortRequested || res?.stopReason === "cancelled") throw new Error(ABORTED);
+			if (this.mapper.running) this.mapper.finish(false);
+			return assistantText(this.mapper.messages.slice(before.length));
+		} finally {
+			if (this.mapper.running) this.mapper.finish(true);
+			this.mapper.silent = false;
+			this.abortRequested = false;
+			this.mapper.setMessages(before);
+		}
+	}
+
+	/** A new agent session in the same process; its first prompt carries `handoff`. */
+	private async startFresh(handoff: string): Promise<void> {
+		const conn = await this.ensureConnection();
+		const result = await conn.request("session/new", this.sessionParams(await this.mcpServers()), 120_000);
+		const sessionId = String(result?.sessionId ?? "");
+		if (!sessionId) throw new Error("the agent did not return a session id");
+		this.nativeSessionId = sessionId;
+		this.handoff = handoff;
+		this.staticSent = false;
+		this.mapper.contextTokens = 0;
+		await this.adoptSession(asObject(result));
+	}
+
 	async setThinking(level: ThinkingLevel): Promise<void> {
 		const opt = this.thoughtOption;
 		const value = opt?.values.get(level);
@@ -711,10 +868,6 @@ export class AcpSession implements RuntimeSession {
 	}
 }
 
-/** Removes the transcript Bambao kept for an ACP chat. */
-export async function deleteAcpMirror(dataDir: string, id: string): Promise<void> {
-	await rm(acpMirrorPath(dataDir, id), { force: true });
-}
 
 /** The agent's error, with a pointer to logging in when that is what it is about. */
 function authHint(err: unknown): string {

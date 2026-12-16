@@ -11,7 +11,7 @@ export const SHARE_GLOBAL_READS: ReadonlySet<string> = new Set(["host.info", "se
 export const SHARE_SESSION_METHODS: Readonly<Record<ShareLevel, ReadonlySet<string>>> = {
 	view: new Set(["session.open", "session.messages", "session.toolResult", "session.stats", "file.stat", "file.read", "file.link", "commands.list", "tools.list", "subagent.detail"]),
 	chat: new Set(["chat.prompt", "chat.abort", "chat.unqueue"]),
-	operate: new Set(["ui.respond", "permission.set", "model.set", "thinking.set", "chat.compact", "subagent.stop", "session.switchRuntime"]),
+	operate: new Set(["ui.respond", "permission.set", "model.set", "thinking.set", "chat.compact", "subagent.stop", "session.switchRuntime", "session.setContextMode"]),
 };
 
 /** Starts a chat, so it needs `chat` and a workspace share; it carries a directory, not a session id. */

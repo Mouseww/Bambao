@@ -17,4 +17,6 @@ export const PI_CAPABILITIES: RuntimeCapabilities = {
 	contextBreakdown: true,
 	permissionModes: [...PERMISSION_MODES],
 	nativeTools: ["exec", "read", "edit", "write", "search"],
+	// PI owns its transcript, so the model can be handed its own context to edit (FreeHand).
+	contextModes: ["auto", "freehand"],
 };

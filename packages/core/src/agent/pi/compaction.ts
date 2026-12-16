@@ -15,7 +15,7 @@ export { DEFAULT_COMPACT_PERCENT, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT };
 /** SettingsManager surface this module needs; structural so the PI type is not imported here. */
 export interface CompactionAware {
 	getCompactionSettings(model?: { provider: string; id: string }): { enabled: boolean; reserveTokens: number; keepRecentTokens: number };
-	applyOverrides(overrides: { compaction: { reserveTokens: number } }): void;
+	applyOverrides(overrides: { compaction: { reserveTokens?: number; enabled?: boolean } }): void;
 }
 
 /** Percent → the `reserveTokens` PI compares against. Clamped so a bad config cannot disable compaction by accident. */
@@ -33,4 +33,13 @@ export function reserveForPercent(percent: number, contextWindow: number): numbe
 export function applyCompactPercent(settings: CompactionAware, percent: number, contextWindow: number): void {
 	if (!Number.isFinite(contextWindow) || contextWindow <= 0) return;
 	settings.applyOverrides({ compaction: { reserveTokens: reserveForPercent(percent, contextWindow) } });
+}
+
+/**
+ * Auto-compaction on or off plus the threshold, in one in-memory override (nothing is written to settings.json).
+ * `enabled` undefined leaves PI's own setting; the threshold follows the rules of `applyCompactPercent`.
+ */
+export function applyCompactionPolicy(settings: CompactionAware, policy: { enabled: boolean | undefined; percent: number; contextWindow: number }): void {
+	if (policy.enabled !== undefined) settings.applyOverrides({ compaction: { enabled: policy.enabled } });
+	applyCompactPercent(settings, policy.percent, policy.contextWindow);
 }

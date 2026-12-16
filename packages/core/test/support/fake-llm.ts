@@ -128,6 +128,15 @@ export type FakeResponsesBlock =
 	| { type: "mcp"; tool: string; input: unknown }
 	| { type: "function"; name: string; input: unknown };
 
+/**
+ * A shell call in whichever exec tool this Codex offers: 0.172 has `exec_command` (`{ cmd }`), older builds
+ * `shell_command` (`{ command }`). Falls back to `shell_command` when neither is listed.
+ */
+function shellCall(toolNames: readonly string[], command: string): { name: string; arguments: string } {
+	if (toolNames.includes("exec_command")) return { name: "exec_command", arguments: JSON.stringify({ cmd: command }) };
+	return { name: "shell_command", arguments: JSON.stringify({ command }) };
+}
+
 export interface FakeResponsesTurn {
 	blocks?: FakeResponsesBlock[] | ((req: RecordedResponsesRequest) => FakeResponsesBlock[]);
 	status?: number;
@@ -238,7 +247,7 @@ export class FakeResponsesLlm {
 				ev("response.output_item.done", { output_index: index, item: { ...base, content: [{ type: "output_text", text: block.text, annotations: [] }] } });
 			} else {
 				let item: any;
-				if (block.type === "shell") item = { type: "function_call", id, call_id: `call_${rid}_${index}`, name: "shell_command", arguments: JSON.stringify({ command: block.command }) };
+				if (block.type === "shell") item = { type: "function_call", id, call_id: `call_${rid}_${index}`, ...shellCall(recorded.toolNames, block.command) };
 				else if (block.type === "mcp") {
 					const found = this.findMcp(body.tools, block.tool) ?? { name: block.tool };
 					item = { type: "function_call", id, call_id: `call_${rid}_${index}`, ...found, arguments: JSON.stringify(block.input) };

@@ -41,6 +41,8 @@ export interface BambaoConfig {
 	goalTurns: number;
 	/** Context fill, in percent, at which a long conversation is auto-compacted; 0 means the built-in default. */
 	compactPercent: number;
+	/** Auto-compaction for every runtime; absent means not set yet (PI's own settings.json, else on). */
+	autoCompaction?: boolean;
 	/** Whether new chats get their own git worktree: "off", "ask" or "on"; "" means the built-in "ask". */
 	worktreeMode: string;
 	/** With "ask": whether the new-chat switch starts on. */
@@ -127,6 +129,7 @@ export class ConfigStore {
 					typeof raw.compactPercent === "number" && Number.isFinite(raw.compactPercent) && raw.compactPercent >= MIN_COMPACT_PERCENT && raw.compactPercent <= MAX_COMPACT_PERCENT
 						? Math.round(raw.compactPercent)
 						: 0,
+				...(typeof raw.autoCompaction === "boolean" ? { autoCompaction: raw.autoCompaction } : {}),
 			};
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
@@ -178,6 +181,12 @@ export class ConfigStore {
 	/** Compaction threshold in percent; 0 (or anything out of range) restores the built-in default. */
 	async setCompactPercent(percent: number): Promise<void> {
 		this.config.compactPercent = Number.isFinite(percent) && percent >= MIN_COMPACT_PERCENT && percent <= MAX_COMPACT_PERCENT ? Math.round(percent) : 0;
+		await this.persist();
+	}
+
+	/** Auto-compaction for every runtime (the host mirrors it to PI's settings.json). */
+	async setAutoCompaction(enabled: boolean): Promise<void> {
+		this.config = { ...this.config, autoCompaction: enabled };
 		await this.persist();
 	}
 

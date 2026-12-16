@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createJsonStore } from "@bambao/plugin-sdk";
+import { createJsonStore, type ModePolicy } from "@bambao/plugin-sdk";
 import { BUNDLED } from "./bundled.ts";
 
 /**
@@ -150,6 +150,17 @@ export function bodyOf(mode: AgentMode, bundled: Record<string, string> = BUNDLE
 	if (mode.body !== undefined) return mode.body;
 	if (mode.file) return bundled[mode.file];
 	return undefined;
+}
+
+/**
+ * The launch-policy form of a mode, for runtimes that compose it themselves. Null when there is no mode or its
+ * text is empty, the same cases in which PI's `before_agent_start` leaves the prompt alone.
+ */
+export function toPolicy(mode: AgentMode | undefined, bundled: Record<string, string> = BUNDLED): ModePolicy | null {
+	if (!mode) return null;
+	const prompt = bodyOf(mode, bundled)?.trim();
+	if (!prompt) return null;
+	return { id: mode.id, title: mode.title, compose: mode.compose, prompt, tools: [...mode.tools] };
 }
 
 /** Which mode applies to a session: its own pick, else the workspace default. */

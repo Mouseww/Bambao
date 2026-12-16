@@ -4,7 +4,7 @@ import type { MessageRef, SessionEvent } from "@bambao/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PendingForks } from "../src/agent/pi/forks.ts";
 import { PiRuntime } from "../src/agent/pi/pi-runtime.ts";
-import { PI_CAPABILITIES, PiRuntimeSession, type PiSessionOptions } from "../src/agent/pi/pi-session.ts";
+import { CONTEXT_MODE_ENTRY, PI_CAPABILITIES, PiRuntimeSession, type PiSessionOptions } from "../src/agent/pi/pi-session.ts";
 import type { SessionHooks } from "../src/agent/types.ts";
 import { PermissionGate } from "../src/permission-gate.ts";
 import { EXIT_PLAN_MODE } from "../src/permissions.ts";
@@ -419,6 +419,158 @@ describe("PiRuntimeSession lifecycle", () => {
 	it("exposes the working directory without building a snapshot", () => {
 		const { adapter } = make({ sessionManager: { getCwd: () => "/work" } });
 		expect(adapter.cwd).toBe("/work");
+	});
+});
+
+describe("PiRuntimeSession context mode and launch policy", () => {
+	type Overrides = { compaction: { enabled?: boolean; reserveTokens?: number } };
+
+	/** A real in-memory transcript plus a settings stub that records the in-memory compaction overrides. */
+	function moded(extra: Partial<PiSessionOptions> = {}, stubExtra: Record<string, unknown> = {}) {
+		const sessionManager = SessionManager.inMemory("/work");
+		const overrides: Overrides[] = [];
+		const settings = { getCompactionSettings: () => ({ enabled: false, reserveTokens: 16384, keepRecentTokens: 20000 }), applyOverrides: (o: Overrides) => void overrides.push(o) };
+		const stub = { isStreaming: false, model: { provider: "p", id: "m", contextWindow: 100_000 }, sessionManager, ...stubExtra };
+		const made = make(stub, undefined, { settingsManager: settings, compactPercent: 80, ...extra });
+		const last = () => {
+			const enabled = overrides.filter((o) => o.compaction.enabled !== undefined).at(-1)?.compaction.enabled;
+			const reserve = overrides.filter((o) => o.compaction.reserveTokens !== undefined).at(-1)?.compaction.reserveTokens;
+			return { enabled, reserve };
+		};
+		return { ...made, stub, sessionManager, overrides, last };
+	}
+
+	it("offers auto and freehand", () => {
+		expect(PI_CAPABILITIES.contextModes).toEqual(["auto", "freehand"]);
+	});
+
+	it("is auto until a mode entry is on the branch, and stores the switch in the transcript", async () => {
+		const { adapter, sessionManager } = moded();
+		expect(adapter.contextMode()).toBe("auto");
+		await adapter.setContextMode("freehand");
+		expect(adapter.contextMode()).toBe("freehand");
+		const entries = sessionManager.getBranch().filter((e) => e.type === "custom");
+		expect(entries).toEqual([expect.objectContaining({ customType: CONTEXT_MODE_ENTRY, data: { mode: "freehand" } })]);
+		// Setting the same mode again writes nothing.
+		await adapter.setContextMode("freehand");
+		expect(sessionManager.getBranch().filter((e) => e.type === "custom")).toHaveLength(1);
+		await adapter.setContextMode("auto");
+		expect(adapter.contextMode()).toBe("auto");
+	});
+
+	it("follows the branch: going back before the switch is auto again", async () => {
+		const { adapter, sessionManager } = moded();
+		const first = sessionManager.appendMessage({ role: "user", content: "hi", timestamp: 1 } as never);
+		await adapter.setContextMode("freehand");
+		sessionManager.branch(first);
+		expect(adapter.contextMode()).toBe("auto");
+	});
+
+	it("ignores malformed mode entries", () => {
+		const { adapter, sessionManager } = moded();
+		sessionManager.appendCustomEntry(CONTEXT_MODE_ENTRY, { mode: "freehand" });
+		sessionManager.appendCustomEntry(CONTEXT_MODE_ENTRY, { mode: "wild" });
+		expect(adapter.contextMode()).toBe("freehand");
+	});
+
+	it("refuses unknown modes and switching mid-reply", async () => {
+		const { adapter, stub } = moded();
+		await expect(adapter.setContextMode("nope" as never)).rejects.toMatchObject({ code: "contextModeUnsupported" });
+		stub.isStreaming = true;
+		await expect(adapter.setContextMode("freehand")).rejects.toMatchObject({ code: "waitForReply" });
+	});
+
+	it("FreeHand keeps compaction on for overflow recovery; leaving it restores the user's choice", async () => {
+		const { adapter, last } = moded({ autoCompaction: false });
+		adapter.syncCompaction();
+		expect(last()).toEqual({ enabled: false, reserve: 20_000 });
+		await adapter.setContextMode("freehand");
+		expect(last().enabled).toBe(true);
+		adapter.setAutoCompaction(false);
+		expect(last().enabled).toBe(true);
+		await adapter.setContextMode("auto");
+		expect(last().enabled).toBe(false);
+	});
+
+	it("takes PI's own setting when the policy gave none", () => {
+		const { adapter, last } = moded();
+		adapter.syncCompaction();
+		expect(last().enabled).toBe(false);
+	});
+
+	it("applyPolicy applies compaction live and reports every key live", () => {
+		const { adapter, last } = moded({ autoCompaction: true });
+		const policy = { autoCompaction: false, compactPercent: 50, mode: null, veil: { enabled: false, relayBaseUrl: null }, skillDirs: [], mcpServers: [] };
+		expect(adapter.applyPolicy(policy, ["autoCompaction", "compactPercent", "mode"])).toEqual({ live: ["autoCompaction", "compactPercent", "mode"], nextTurn: [], unsupported: [] });
+		expect(last()).toEqual({ enabled: false, reserve: 50_000 });
+	});
+
+	it("applyPolicy keeps compaction on while FreeHand is active", async () => {
+		const { adapter, last } = moded({ autoCompaction: true });
+		await adapter.setContextMode("freehand");
+		adapter.applyPolicy({ autoCompaction: false, compactPercent: 90, mode: null, veil: { enabled: false, relayBaseUrl: null }, skillDirs: [], mcpServers: [] }, ["autoCompaction", "compactPercent"]);
+		expect(last()).toEqual({ enabled: true, reserve: 10_000 });
+	});
+
+	it("re-asserts compaction at each run start", () => {
+		const { fire, overrides } = moded({ autoCompaction: true });
+		fire({ type: "agent_start" });
+		expect(overrides.length).toBeGreaterThan(0);
+	});
+
+	it("hides cancelled threshold compactions from clients while FreeHand is on", async () => {
+		const { adapter, fire } = moded();
+		const seen: string[] = [];
+		adapter.subscribe((e) => void seen.push(`${e.type}:${(e as { reason?: string }).reason}`));
+		fire({ type: "compaction_start", reason: "threshold" });
+		await adapter.setContextMode("freehand");
+		fire({ type: "compaction_start", reason: "threshold" });
+		fire({ type: "compaction_end", reason: "threshold", aborted: true });
+		fire({ type: "compaction_start", reason: "overflow" });
+		expect(seen).toEqual(["compaction_start:threshold", "compaction_start:overflow"]);
+	});
+
+	it("binds the FreeHand controller to the session's mode and usage", async () => {
+		const bind = vi.fn();
+		const { adapter } = moded({ freehand: { bind } as never });
+		const host = bind.mock.calls[0]?.[0] as { active: () => boolean };
+		expect(host.active()).toBe(false);
+		await adapter.setContextMode("freehand");
+		expect(host.active()).toBe(true);
+	});
+
+	it("grants the gate the context file only while FreeHand is the mode, following branch switches", async () => {
+		const gate = new PermissionGate();
+		const { adapter, sessionManager, fire } = moded({ gate, freehand: { bind: vi.fn(), file: "/data/ctx.md" } as never });
+		expect(gate.contextFile).toBeUndefined();
+		const first = sessionManager.appendMessage({ role: "user", content: "hi", timestamp: 1 } as never);
+		await adapter.setContextMode("freehand");
+		expect(gate.contextFile).toBe("/data/ctx.md");
+		await adapter.setContextMode("auto");
+		expect(gate.contextFile).toBeUndefined();
+		await adapter.setContextMode("freehand");
+		// Going back before the switch is auto again; the next run start drops the grant.
+		sessionManager.branch(first);
+		fire({ type: "agent_start" });
+		expect(gate.contextFile).toBeUndefined();
+	});
+
+	it("reports compaction failures through the injected log, not the console", () => {
+		const warn = vi.fn();
+		const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const { adapter } = moded({ log: { warn } }, { model: undefined });
+			(adapter as unknown as { settingsManager(): unknown }).settingsManager = () => ({
+				getCompactionSettings: () => {
+					throw new Error("boom");
+				},
+			});
+			adapter.syncCompaction();
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("boom"));
+			expect(spy).not.toHaveBeenCalled();
+		} finally {
+			spy.mockRestore();
+		}
 	});
 });
 

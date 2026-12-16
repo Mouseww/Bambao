@@ -3,14 +3,19 @@
 // remote MCP server), permission requests through the single PermissionGate (docs/agent-runtime.md §4, §6, §7, §12.3).
 import { withLoopbackNoProxy } from "../loopback-env.ts";
 import type { PluginTool, PluginToolContext } from "@bambao/plugin-sdk";
-import { AppError, type ChatMessage, type CommandInfo, type GatewayConfig, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type SessionStats, type ThinkingLevel, THINKING_LEVELS, type ToolInfo, gatewayAs, pickGatewayFormat } from "@bambao/protocol";
+import { AppError, type ChatMessage, type CommandInfo, type GatewayConfig, type LaunchPolicyKey, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type SessionStats, type ThinkingLevel, THINKING_LEVELS, type ToolInfo, gatewayAs, pickGatewayFormat } from "@bambao/protocol";
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
 import type { GatewayChoice, PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
+import type { LaunchPolicy } from "../launch-policy.ts";
+import type { PolicyApplyResult } from "../policy-coordinator.ts";
+import { userMcpServers } from "../user-mcp.ts";
 import { mcpPrefix, OpenCodeMapper, BAMBAO_MCP_SERVER, replaySession } from "./opencode-mapper.ts";
+import { classifyPolicy, defaultPolicy, deniedPermissions, denyRules, type PermissionAction, type PermissionRule, policyConfig, reservedTokens, systemText, type ToolSurface } from "./opencode-policy.ts";
 import { type OpenCodeEndpoint, OpenCodeServer } from "./opencode-server.ts";
+import { opencodeUserMcpNames } from "./opencode-user-config.ts";
 
 export const OPENCODE_CAPABILITIES: RuntimeCapabilities = {
 	steering: true,
@@ -37,6 +42,8 @@ const GATEWAY_PROVIDER = "bambao";
 export const OPENCODE_FORMATS = ["openai-completions", "openai-responses", "anthropic-messages"] as const;
 const SDK_PACKAGE = { "openai-completions": "@ai-sdk/openai-compatible", "openai-responses": "@ai-sdk/openai", "anthropic-messages": "@ai-sdk/anthropic" } as const;
 const CONTEXT_TAG = "bambao-context";
+/** Every action that changes something reaches the gate, which decides by Bambao's permission mode. */
+const BASE_PERMISSION: Readonly<Record<string, PermissionAction>> = { edit: "ask", bash: "ask", webfetch: "ask", external_directory: "ask", doom_loop: "ask" };
 
 export interface OpenCodeSessionOptions {
 	id: string;
@@ -64,10 +71,12 @@ export interface OpenCodeSessionOptions {
  * buses other chats registered on the server are switched off. opencode turns a tool off only for a rule naming its
  * exact id (`<server>_<tool>`) with pattern `*`, so `foreign` lists those ids.
  */
-export function sessionPermissions(foreign: string[] = []): { permission: string; pattern: string; action: "ask" | "allow" | "deny" }[] {
+export function sessionPermissions(foreign: string[] = [], modeDenied: readonly string[] = []): PermissionRule[] {
 	return [
 		...["edit", "bash", "webfetch", "external_directory", "doom_loop"].map((permission) => ({ permission, pattern: "*", action: "ask" as const })),
-		...foreign.map((permission) => ({ permission, pattern: "*", action: "deny" as const })),
+		...denyRules(foreign),
+		// The active mode's whitelist (docs/runtime-parity-impl-plan.md 2.C): everything outside it is switched off.
+		...denyRules(modeDenied),
 	];
 }
 
@@ -101,6 +110,14 @@ export class OpenCodeSession implements RuntimeSession {
 	private readonly opts: OpenCodeSessionOptions;
 	/** Name of this session's tool bus inside opencode: unique per chat on a shared server. */
 	private readonly mcpName: string;
+	/** The launch policy the running process was started with (server mode: the one in effect). */
+	private policy: LaunchPolicy = defaultPolicy();
+	/** A newer policy that needs a process restart; applied at the next turn boundary. */
+	private pendingPolicy: LaunchPolicy | undefined;
+	/** The policy restart in flight, shared by every caller that needs it finished. */
+	private restarting: Promise<void> | undefined;
+	/** MCP servers opencode loads on its own: from the user's opencode config, or (server mode) the shared server's. */
+	private nativeMcpServers: string[] = [];
 
 	constructor(opts: OpenCodeSessionOptions) {
 		this.opts = opts;
@@ -183,14 +200,18 @@ export class OpenCodeSession implements RuntimeSession {
 
 	/** What opencode reads as its configuration for this process (OPENCODE_CONFIG_CONTENT, on top of the user's own). */
 	private buildConfig(): Record<string, unknown> {
+		const route = this.gatewayFor(this.gatewayChoice);
+		const window = route ? (route.gateway.models.find((m) => m.id === this.model.id)?.contextWindow ?? 200_000) : null;
+		const policy = policyConfig({ policy: this.policy, gatewayWindow: window, surface: this.toolSurface(), basePermission: BASE_PERMISSION });
+		// Without `limit.input` opencode ignores `compaction.reserved` (session/overflow.ts).
+		const reserve = reservedTokens(this.policy.compactPercent, window) !== undefined && this.policy.autoCompaction;
 		const config: Record<string, unknown> = {
 			autoupdate: false,
 			share: "disabled",
-			// Every action that changes something reaches the gate, which decides by Bambao's permission mode.
-			permission: { edit: "ask", bash: "ask", webfetch: "ask", external_directory: "ask", doom_loop: "ask" },
-			mcp: { [BAMBAO_MCP_SERVER]: { type: "remote", url: this.busSession!.url, headers: { Authorization: "Bearer {env:BAMBAO_MCP_TOKEN}" }, enabled: true } },
+			...policy,
+			// The user's MCP servers (Settings -> MCP) and this chat's tool bus.
+			mcp: { ...(policy.mcp as Record<string, unknown>), [BAMBAO_MCP_SERVER]: { type: "remote", url: this.busSession!.url, headers: { Authorization: "Bearer {env:BAMBAO_MCP_TOKEN}" }, enabled: true } },
 		};
-		const route = this.gatewayFor(this.gatewayChoice);
 		if (route) {
 			const models = Object.fromEntries(
 				route.gateway.models.map((m) => [
@@ -200,7 +221,7 @@ export class OpenCodeSession implements RuntimeSession {
 						tool_call: true,
 						reasoning: m.reasoning ?? false,
 						attachment: m.vision ?? false,
-						limit: { context: m.contextWindow ?? 200_000, output: m.maxTokens ?? 16_384 },
+						limit: { context: m.contextWindow ?? 200_000, ...(reserve ? { input: m.contextWindow ?? 200_000 } : {}), output: m.maxTokens ?? 16_384 },
 						...(m.vision ? { modalities: { input: ["text", "image"], output: ["text"] } } : {}),
 					},
 				]),
@@ -211,9 +232,21 @@ export class OpenCodeSession implements RuntimeSession {
 			// Only the relay is reachable: the user's own providers must not be used for this chat.
 			config.enabled_providers = [GATEWAY_PROVIDER];
 			config.model = `${GATEWAY_PROVIDER}/${this.model.id}`;
-			this.contextWindow = route.gateway.models.find((m) => m.id === this.model.id)?.contextWindow ?? 200_000;
+			this.contextWindow = window ?? 200_000;
 		}
 		return config;
+	}
+
+	/** The tools opencode offers this chat, for the mode whitelist. */
+	private toolSurface(): ToolSurface {
+		const servers = [...this.policy.mcpServers.map((s) => s.name), ...this.nativeMcpServers];
+		return { busServer: this.mcpName, busTools: this.busTools.map((t) => t.name), userServers: [...new Set(servers)].filter((name) => name !== this.mcpName) };
+	}
+
+	/** The host's current policy for this chat; without a host, opencode's defaults plus the user's MCP servers. */
+	private async readPolicy(): Promise<LaunchPolicy> {
+		if (this.initOpts.policy) return this.initOpts.policy(this.id);
+		return defaultPolicy(await userMcpServers(this.services.plugins, [this.mcpName]).catch(() => []));
 	}
 
 	/** Starts the process and the session. Called by the runtime before the session is handed out. */
@@ -222,6 +255,9 @@ export class OpenCodeSession implements RuntimeSession {
 		const choice = this.gatewayChoice;
 		const route = this.gatewayFor(choice);
 
+		// Cleared before the read, so a change that arrives while it runs stays pending for the next turn.
+		this.pendingPolicy = undefined;
+		this.policy = await this.readPolicy();
 		this.busTools = await this.externalTools();
 		this.busSession?.close();
 		this.busSession = services.bus.open({
@@ -250,6 +286,8 @@ export class OpenCodeSession implements RuntimeSession {
 			return;
 		}
 
+		// The servers of the user's own opencode config come along too: the mode whitelist must be able to switch them off.
+		this.nativeMcpServers = opencodeUserMcpNames(this.cwd, { ...process.env, ...(this.opts.env ?? {}) });
 		this.server = new OpenCodeServer({
 			env: withLoopbackNoProxy({
 				...process.env,
@@ -300,7 +338,11 @@ export class OpenCodeSession implements RuntimeSession {
 
 	/** Server mode: (re)writes the session's rules, so that it asks before acting and sees only this chat's tool bus. */
 	private async lockTools(server: OpenCodeServer): Promise<void> {
-		const permission = sessionPermissions(await this.foreignTools(server));
+		const status = await server.request<Record<string, unknown>>("GET", "/mcp").catch(() => undefined);
+		// The server's own MCP servers (its config, or added by hand); Bambao tool buses are handled by name below.
+		this.nativeMcpServers = Object.keys(status ?? {}).filter((name) => name !== BAMBAO_MCP_SERVER && !name.startsWith(`${BAMBAO_MCP_SERVER}-`));
+		const modeDenied = deniedPermissions(this.policy.mode?.tools ?? [], { ...this.toolSurface(), userServers: this.nativeMcpServers });
+		const permission = sessionPermissions(this.foreignTools(status), modeDenied);
 		await server.request("PATCH", `/session/${this.sessionId}`, { permission }).catch((err) => this.services.log.warn(`[opencode ${this.id}] session permissions: ${err instanceof Error ? err.message : String(err)}`));
 	}
 
@@ -492,6 +534,7 @@ export class OpenCodeSession implements RuntimeSession {
 
 	async prompt(input: UserInput, _delivery: PromptDelivery): Promise<PromptDisposition> {
 		if (this.closed) throw new AppError("sessionNotFound", { id: this.id });
+		if (!this.mapper.running) await this.applyPendingPolicy();
 		const server = await this.ensureServer();
 		const wasRunning = this.mapper.running;
 		const parts: any[] = [];
@@ -500,7 +543,7 @@ export class OpenCodeSession implements RuntimeSession {
 		if (context) parts.push({ type: "text", text: `<${CONTEXT_TAG}>\n${context}\n</${CONTEXT_TAG}>`, synthetic: true });
 		if (input.text) parts.push({ type: "text", text: input.text });
 		for (const img of input.images ?? []) parts.push({ type: "file", mime: img.mimeType, url: `data:${img.mimeType};base64,${img.data}`, filename: "image" });
-		const system = await this.staticContext().catch(() => "");
+		const system = systemText(this.policy, await this.staticContext().catch(() => ""), !this.opts.endpoint);
 		this.mapper.user(input.images?.length ? [...(input.text ? [{ type: "text", text: input.text }] : []), ...input.images] : input.text);
 		this.pendingError = undefined;
 		const model = this.modelArg();
@@ -534,8 +577,7 @@ export class OpenCodeSession implements RuntimeSession {
 	 * On a shared server every chat's tool bus is registered, and opencode offers all MCP tools to every session. The
 	 * other chats' buses are listed by name; their tools (the same plugin tools as ours) by exact id.
 	 */
-	private async foreignTools(server: OpenCodeServer): Promise<string[]> {
-		const status = await server.request<Record<string, unknown>>("GET", "/mcp").catch(() => undefined);
+	private foreignTools(status: Record<string, unknown> | undefined): string[] {
 		const names = [...new Set([...this.busTools.map((t) => t.name), "exit_plan_mode"])];
 		const ids: string[] = [];
 		for (const other of Object.keys(status ?? {})) {
@@ -579,17 +621,7 @@ export class OpenCodeSession implements RuntimeSession {
 		if (changed && this.opts.endpoint) throw new Error("This OpenCode agent uses a server: pick one of the server's own models");
 		if (changed) {
 			// Another route means another provider config: replace the process, resuming the same session.
-			this.rerouting = true;
-			try {
-				this.busSession?.close();
-				this.grant?.revoke();
-				this.grant = undefined;
-				await this.server?.close();
-				this.server = undefined;
-				await this.start();
-			} finally {
-				this.rerouting = false;
-			}
+			await this.replaceProcess();
 		} else if (next.mode === "bambao") {
 			this.contextWindow = this.services.gateway(next.gatewayId)?.models.find((m) => m.id === model.id)?.contextWindow ?? this.contextWindow;
 		}
@@ -597,6 +629,50 @@ export class OpenCodeSession implements RuntimeSession {
 		this.emit({ type: "model_changed", model });
 		this.emit({ type: "thinking_level_changed", level: this.thinking });
 	}
+	/** Stops the process on purpose and starts a new one on the same opencode session (start() re-reads the policy). */
+	private async replaceProcess(): Promise<void> {
+		this.rerouting = true;
+		try {
+			this.busSession?.close();
+			this.grant?.revoke();
+			this.grant = undefined;
+			await this.server?.close();
+			this.server = undefined;
+			await this.start();
+		} finally {
+			this.rerouting = false;
+		}
+	}
+
+	/**
+	 * A new launch policy (docs/runtime-parity-impl-plan.md 1.5). A process of our own reads it at its next start, so it
+	 * is kept pending until the next turn; on a shared server only the mode applies, from the next turn on.
+	 */
+	applyPolicy(next: LaunchPolicy, changed: LaunchPolicyKey[]): PolicyApplyResult {
+		const attached = Boolean(this.opts.endpoint);
+		const result = classifyPolicy(changed, { attached, gateway: this.gatewayChoice?.mode === "bambao" });
+		if (attached) this.policy = { ...this.policy, mode: next.mode };
+		else if (result.nextTurn.length) this.pendingPolicy = next;
+		return result;
+	}
+
+	/**
+	 * At a turn boundary: restart a process of our own on the same session so it reads the newer policy. Concurrent
+	 * callers share one restart; the pending policy is taken when it begins, so a change applied meanwhile stays pending.
+	 */
+	private applyPendingPolicy(): Promise<void> {
+		if (this.restarting) return this.restarting;
+		if (!this.pendingPolicy || this.opts.endpoint) return Promise.resolve();
+		this.pendingPolicy = undefined;
+		// A process that is not running reads the policy when ensureServer() starts it.
+		if (!this.server?.running) return Promise.resolve();
+		const tracked: Promise<void> = this.replaceProcess().finally(() => {
+			if (this.restarting === tracked) this.restarting = undefined;
+		});
+		this.restarting = tracked;
+		return tracked;
+	}
+
 	async setThinking(level: ThinkingLevel): Promise<void> {
 		// Only levels the model's variants offer are sent; anything else leaves the current choice.
 		const name = this.variants.get(level);

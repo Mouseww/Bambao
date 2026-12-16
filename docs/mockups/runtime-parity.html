@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>各 Agent 功能对齐 · 界面草图</title>
+<style>
+	body { margin: 0; background: #f6f6f4; color: #1d1d1f; font: 15px/1.6 "Inter", "Microsoft YaHei", "PingFang SC", sans-serif; }
+	main { max-width: 1320px; margin: 0 auto; padding: 48px 32px 96px; }
+	h1 { font-size: 28px; margin: 0 0 8px; }
+	.lead { color: #666; margin: 0 0 40px; }
+	.lead span { display: inline-block; border: 2px dashed rgb(234 88 12); border-radius: 6px; padding: 0 6px; }
+	section { margin: 0 0 56px; }
+	h2 { font-size: 19px; margin: 0 0 4px; }
+	p { margin: 0 0 14px; color: #555; }
+	img { display: block; max-width: 100%; border: 1px solid #e2e2de; border-radius: 12px; background: #fff; box-shadow: 0 4px 18px rgb(0 0 0 / 0.06); }
+	.pair img + img { margin-top: 16px; }
+	.sub { font-size: 13px; color: #888; margin: 14px 0 6px; }
+</style>
+</head>
+<body>
+<main>
+	<h1>各 Agent 功能对齐 · 界面草图</h1>
+	<p class="lead">在真实界面上加了新内容，<span>橙色虚线框</span>里就是改动的地方。</p>
+
+	<section>
+		<h2>1. 自动压缩对所有 Agent 生效</h2>
+		<p>设置页说明这个开关现在对所有 Agent 都有用，并用"部分支持"提示哪些情况有限制。</p>
+		<img src="runtime-parity-01-compaction.png" alt="自动压缩设置">
+	</section>
+
+	<section>
+		<h2>2. 新的"上下文模式"选项</h2>
+		<p>在对话的运行设置里可以选 FreeHand，让模型自己整理上下文；只有 PI 对话能用。</p>
+		<div class="pair">
+			<div class="sub">a. PI 对话：可以选择</div>
+			<img src="runtime-parity-02-context-mode-a.png" alt="PI 对话中的上下文模式">
+			<div class="sub">b. Claude Code 对话：FreeHand 变灰，并说明原因</div>
+			<img src="runtime-parity-02-context-mode-b.png" alt="Claude Code 对话中的上下文模式">
+		</div>
+	</section>
+
+	<section>
+		<h2>3. 消息按钮说清楚哪些 Agent 支持</h2>
+		<p>不能用的按钮不再只说"不支持"，而是直接告诉你哪些 Agent 可以用。</p>
+		<img src="runtime-parity-03-message-actions.png" alt="消息操作按钮提示">
+	</section>
+
+	<section>
+		<h2>4. 上下文用量标明是估算</h2>
+		<p>非 PI 对话的用量明细标为"估算"，不支持手动压缩时按钮变灰并说明原因。</p>
+		<img src="runtime-parity-04-context-meter.png" alt="上下文用量弹层">
+	</section>
+
+	<section>
+		<h2>5. 模式的工具限制对所有 Agent 生效</h2>
+		<p>工具列表下方说明限制会作用到所有 Agent，以及哪些 Agent 只能部分限制。</p>
+		<img src="runtime-parity-05-modes.png" alt="模式设置">
+	</section>
+
+	<section>
+		<h2>6. 隐私面罩覆盖更多 Agent</h2>
+		<p>说明用订阅登录的 Claude Code、Codex 也会经过面罩，ACP 暂时不会。</p>
+		<img src="runtime-parity-06-veil.png" alt="隐私面罩设置">
+	</section>
+
+	<section>
+		<h2>7. 订阅登录标为仅 PI</h2>
+		<p>订阅登录只给 PI 用，标题旁加上"仅 PI"标签。</p>
+		<img src="runtime-parity-07-subscriptions.png" alt="订阅登录">
+	</section>
+
+	<section>
+		<h2>8. 从其他工具导入 MCP 服务器</h2>
+		<p>一键把 Claude Code、Codex 等已经配好的服务器搬过来，之后所有 Agent 都能用。</p>
+		<div class="pair">
+			<div class="sub">a. MCP 页新增"从其他工具导入"按钮</div>
+			<img src="runtime-parity-08-mcp-import-a.png" alt="导入按钮">
+			<div class="sub">b. 勾选要导入的服务器，已有的会变灰</div>
+			<img src="runtime-parity-08-mcp-import-b.png" alt="导入对话框">
+		</div>
+	</section>
+
+	<section>
+		<h2>9. Skills 装一次处处可用</h2>
+		<p>技能页顶部说明装好的技能各个 Agent 都能直接用。</p>
+		<img src="runtime-parity-09-skills.png" alt="技能页">
+	</section>
+
+	<section>
+		<h2>10. 改设置后告诉你何时生效</h2>
+		<p>在 Claude Code 对话里改了设置，会提示从下一轮开始生效。</p>
+		<img src="runtime-parity-10-applied-toast.png" alt="设置生效提示">
+	</section>
+</main>
+</body>
+</html>

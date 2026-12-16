@@ -8,6 +8,7 @@ import { OPEN_FILE_TOOL } from "@bambao/protocol";
 import type {
 	AssistantMessage,
 	ChatMessage,
+	ContextMode,
 	ToolResultMessage,
 	CommandInfo,
 	HostSettings,
@@ -47,6 +48,7 @@ import { useShallow } from "zustand/react/shallow";
 import { OfflineError, type ConnState, type BambaoClient } from "./client.ts";
 import { localizeError } from "./errors.ts";
 import { defineMessages, tr } from "./i18n.ts";
+import { appliesNextTurn } from "./parity.ts";
 import { noteToolResult } from "./runtimes.ts";
 import { noteUse } from "./star.ts";
 import { handleAskEvent } from "./ask.ts";
@@ -71,6 +73,7 @@ const M = defineMessages({
 		pkgInstall: "安装",
 		pkgRemove: "卸载",
 		pkgUpdate: "更新",
+		policyPending: "设置已更新，下一轮开始生效",
 	},
 	en: {
 		worktreeMerged: "Changes merged into the project folder",
@@ -89,6 +92,7 @@ const M = defineMessages({
 		pkgInstall: "Install",
 		pkgRemove: "Remove",
 		pkgUpdate: "Update",
+		policyPending: "Settings updated; they apply from the next turn",
 	},
 });
 
@@ -141,6 +145,8 @@ export interface ActiveSession {
 	subagents: SubagentRun[];
 	/** /goal the agent works toward on its own; null when there is none. */
 	goal: GoalState | null;
+	/** How the chat's context is handled; "freehand" only where the runtime offers it. */
+	contextMode: ContextMode;
 	banner: Banner | null;
 	stats: SessionStats | null;
 	/** Prompt just sent and not yet echoed by the server; shown at once so the UI reacts before the upstream does. */
@@ -254,6 +260,8 @@ interface State {
 	draftWorktree: boolean | null;
 	/** Agent runtime picked on the new-chat page; fixed once the session exists. */
 	draftRuntime: RuntimeKind;
+	/** Context mode picked on the new-chat page; sent with `session.create` when the agent offers it. */
+	draftContextMode: ContextMode | null;
 	/** Runtimes this host can offer, with health and capabilities. */
 	runtimes: RuntimeInfo[];
 	/** Agent (built-in id or custom profile id) picked on the new-chat page. */
@@ -299,6 +307,7 @@ export const useStore = create<State>(() => ({
 	draftMode: null,
 	draftWorktree: null,
 	draftRuntime: "pi",
+	draftContextMode: null,
 	runtimes: [],
 	draftAgentId: "pi",
 	gateways: [],
@@ -496,6 +505,14 @@ function reduce(session: ActiveSession, e: SessionEvent): ActiveSession {
 			return { ...session, subagents: e.runs };
 		case "goal_update":
 			return { ...session, goal: e.goal };
+		case "policy_pending":
+			// PI takes changed settings at once; the other agents only at their next turn, which is worth saying.
+			if (appliesNextTurn(session.runtime)) toast(tr(M, "policyPending"));
+			return session;
+		case "context_mode_changed":
+			return { ...session, contextMode: e.mode };
+		case "capabilities_changed":
+			return { ...session, capabilities: e.capabilities };
 		default:
 			return session;
 	}
@@ -644,6 +661,7 @@ function fromSnapshot(s: SessionSnapshot): ActiveSession {
 		gateway: s.gateway,
 		agent: s.agent,
 		goal: s.goal ?? null,
+		contextMode: s.contextMode ?? "auto",
 		banner: null,
 		stats: null,
 		pending: null,
@@ -1035,8 +1053,39 @@ function createParams(cwd?: string) {
 	const agent = customAgent({ id: draftAgentId, kind: runtime });
 	const { draftWorktree, hostSettings } = get();
 	const worktree = hostSettings?.worktreeMode === "ask" && draftWorktree !== null ? { worktree: draftWorktree } : {};
-	const params = runtime === "pi" ? { cwd, ...worktree } : { cwd, ...worktree, runtime, ...(agent ? { agent } : {}), ...(draftModel ? { model: draftModel } : {}) };
+	const contextMode = draftContextModeFor(get());
+	const mode = contextMode ? { contextMode } : {};
+	const params = runtime === "pi" ? { cwd, ...worktree, ...mode } : { cwd, ...worktree, ...mode, runtime, ...(agent ? { agent } : {}), ...(draftModel ? { model: draftModel } : {}) };
 	return { params, key: JSON.stringify(params) };
+}
+
+/** Stable "auto only" list: a fresh array per selector call would re-render forever. */
+export const AUTO_ONLY: readonly ContextMode[] = ["auto"];
+
+/** Context modes the agent picked on the new-chat page offers; absent means only "auto". */
+export function draftContextModes(s: Pick<State, "runtimes" | "draftAgentId" | "draftRuntime">): readonly ContextMode[] {
+	const info = s.runtimes.find((r) => r.id === s.draftAgentId) ?? s.runtimes.find((r) => r.kind === s.draftRuntime);
+	return info?.capabilities.contextModes ?? AUTO_ONLY;
+}
+
+/** The new-chat context mode to send, only when it is not the default and the chosen agent offers it. */
+function draftContextModeFor(s: State): ContextMode | undefined {
+	const mode = s.draftContextMode;
+	return mode && mode !== "auto" && draftContextModes(s).includes(mode) ? mode : undefined;
+}
+
+/**
+ * Context mode of the open chat, or of the new chat about to start. An empty chat on the new-chat page also keeps the
+ * choice as the draft, so picking another folder (which makes a new chat) does not lose it.
+ */
+export async function setContextMode(mode: ContextMode): Promise<void> {
+	const session = get().session;
+	if (!session || session.messages.length === 0) set({ draftContextMode: mode });
+	if (!session) return;
+	const ok = await call((c) => c.rpc("session.setContextMode", { sessionId: session.id, mode }));
+	const current = get().session;
+	// The server echoes context_mode_changed; setting it here too keeps the switch instant.
+	if (ok !== undefined && current?.id === session.id) set({ session: { ...current, contextMode: mode } });
 }
 
 /** `ready`: a chat already made in the background for exactly these choices (see `prepareWorkspace`). */
@@ -1082,7 +1131,7 @@ function takePrepared(path: string): Promise<SessionSnapshot | undefined> | unde
 /** The new-chat page changed agent or model (the worktree switch re-picks the folder itself): the chat made in the background no longer fits, make another. */
 function followDraft(s: State, prev: State): void {
 	if (s.session || !s.draftWorkspace || !prepared) return;
-	if (s.draftRuntime === prev.draftRuntime && s.draftAgentId === prev.draftAgentId && s.draftModel === prev.draftModel) return;
+	if (s.draftRuntime === prev.draftRuntime && s.draftAgentId === prev.draftAgentId && s.draftModel === prev.draftModel && s.draftContextMode === prev.draftContextMode) return;
 	prepareWorkspace(s.draftWorkspace);
 }
 
@@ -1279,7 +1328,7 @@ export function startNewChat(): void {
 	const draft = defaultDraft();
 	// A shared chat's model is the owner's: never carry it over to a chat on this machine.
 	const wasPi = draft.draftRuntime === "pi" && get().draftRuntime === "pi" && (current.runtime ?? "pi") === "pi" && !isSharedChat(current.id);
-	set({ session: null, commands: [], draftModel: wasPi ? current.model : null, draftPermission: defaultPermission(), draftWorktree: null, draftWorkspace: null, draftThinking: null, ...draft });
+	set({ session: null, commands: [], draftModel: wasPi ? current.model : null, draftPermission: defaultPermission(), draftWorktree: null, draftWorkspace: null, draftThinking: null, draftContextMode: null, ...draft });
 	dropPrepared();
 	if (!wasPi) void refreshDraftModels();
 }

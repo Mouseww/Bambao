@@ -35,8 +35,11 @@ import { VeilView } from "./VeilView.tsx";
 import { SkillsView } from "./SkillsView.tsx";
 import { DEFAULT_COMPACT_PERCENT, GOAL_DEFAULT_TURNS, GOAL_MAX_TURNS, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT, PERMISSION_MODES, type PermissionMode, THINKING_LEVELS, type ThinkingLevel, type WorktreeOverride, type WorktreeStrategy } from "@bambao/protocol";
 import { DefaultModelsSettings } from "./DefaultModelsSettings.tsx";
+import { PartialBadge } from "./ParityBadge.tsx";
+import { joinRuntimes, runtimesAt } from "../lib/parity.ts";
 import { SidebarSettings } from "./SidebarSettings.tsx";
 import { Button, PageHeader, Select } from "./ui.tsx";
+import { segmentClass } from "../lib/segmented.ts";
 import { UsageView } from "./UsageView.tsx";
 import { ChannelsSettings } from "./ChannelsSettings.tsx";
 import { PetSettings } from "./PetSettings.tsx";
@@ -143,7 +146,8 @@ const M = defineMessages({
 		closeToTray: "关闭时最小化到托盘",
 		closeToTrayHint: "关闭窗口后 Bambao 继续在后台运行，会话不会中断；点击托盘图标查看运行中的会话，右键可显示、隐藏或退出。",
 		autoCompact: "自动压缩上下文",
-		autoCompactHint: "上下文接近模型窗口上限时自动生成摘要并压缩。与 PI TUI 共享此设置。",
+		autoCompactHint: "对所有 Agent 生效。{list} 的对话从下一轮开始生效。",
+		compactLimits: "ACP：需要对方 Agent 报告上下文用量才能自动压缩。\n远程设备：跟随对方设备的设置。\nClaude Code 的阈值最高为上下文窗口减 13k。",
 		compactPercent: "压缩阈值",
 		reset: "恢复默认",
 		compactPercentHint: "上下文填到这个比例时开始压缩。越低越早压缩、越省上下文，但也更早丢掉细节。",
@@ -288,7 +292,8 @@ const M = defineMessages({
 		closeToTray: "Minimize to tray on close",
 		closeToTrayHint: "Closing the window keeps Bambao running in the background so sessions are not interrupted. Click the tray icon to see running sessions; right-click to show, hide or quit.",
 		autoCompact: "Auto-compact context",
-		autoCompactHint: "Summarise and compact automatically when the context nears the model's window. Shared with the PI TUI.",
+		autoCompactHint: "Applies to every agent. {list} chats pick it up from their next turn.",
+		compactLimits: "ACP: auto-compaction needs the agent to report its context usage.\nRemote devices: follow that device's settings.\nClaude Code's threshold is at most the context window minus 13k.",
 		compactPercent: "Compaction threshold",
 		reset: "Reset",
 		compactPercentHint: "Compact once the context is this full. Lower keeps the window roomier but drops detail sooner.",
@@ -344,11 +349,14 @@ export function Section({ title, children }: { title: string; children: ReactNod
 	);
 }
 
-export function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Row({ label, hint, badge, children }: { label: string; hint?: string; badge?: ReactNode; children: ReactNode }) {
 	return (
 		<div className="flex flex-wrap items-center gap-4 px-4 py-3.5">
 			<div className="min-w-48 flex-1">
-				<div className="text-sm text-ink-100">{label}</div>
+				<div className="flex items-center gap-2 text-sm text-ink-100">
+					{label}
+					{badge}
+				</div>
 				{hint && <div className="mt-0.5 text-xs text-ink-500">{hint}</div>}
 			</div>
 			{children}
@@ -460,18 +468,21 @@ function WorktreeSection() {
 	);
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string; icon?: ReactNode }[]; onChange: (v: T) => void }) {
+/** `disabled` options stay hoverable (aria-disabled, not disabled) so their `title` can say why. */
+export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string; icon?: ReactNode; disabled?: boolean; title?: string }[]; onChange: (v: T) => void }) {
 	return (
 		<div className="flex rounded-lg border border-ink-700 bg-ink-950/60 p-0.5">
 			{options.map((o) => (
 				<button
 					key={o.value}
 					type="button"
-					onClick={() => onChange(o.value)}
-					className={clsx(
-						"flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition-colors",
-						value === o.value ? "bg-ink-800 text-ink-100 shadow-sm" : "text-ink-400 hover:text-ink-200",
-					)}
+					title={o.title}
+					aria-pressed={value === o.value}
+					aria-disabled={o.disabled || undefined}
+					onClick={() => {
+						if (!o.disabled) onChange(o.value);
+					}}
+					className={segmentClass(value === o.value, Boolean(o.disabled))}
 				>
 					{o.icon}
 					{o.label}
@@ -654,7 +665,7 @@ function CompactPercentRow() {
 	// A threshold changed while auto-compaction is off still saves; it takes effect when the toggle comes back on.
 	useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 	return (
-		<Row label={t("compactPercent")} hint={on ? t("compactPercentHint") : t("compactPercentOff")}>
+		<Row label={t("compactPercent")} hint={on ? t("compactPercentHint") : t("compactPercentOff")} badge={<PartialBadge title={t("compactLimits")} />}>
 			<div className={clsx("flex items-center gap-3", !on && "opacity-50")}>
 				<input
 					type="range"
@@ -941,7 +952,11 @@ function ChatSettings() {
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				<div className="max-w-3xl space-y-8 p-4 md:p-8">
 					<Section title={t("session")}>
-						<Row label={t("autoCompact")} hint={t("autoCompactHint")}>
+						<Row
+							label={t("autoCompact")}
+							hint={t("autoCompactHint", { list: joinRuntimes(runtimesAt("autoCompaction", "full", ["pi"]), prefs.lang) })}
+							badge={<PartialBadge title={t("compactLimits")} />}
+						>
 							<Toggle checked={host?.autoCompaction ?? false} disabled={!host} onChange={(v) => void updateHostSettings({ autoCompaction: v })} />
 						</Row>
 						<CompactPercentRow />

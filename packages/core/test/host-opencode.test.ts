@@ -1,5 +1,5 @@
 // An opencode session driven through the host's RPC surface: create, chat, close, reopen (resume), delete.
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent } from "@bambao/protocol";
@@ -108,4 +108,33 @@ describe("opencode through the host", { timeout: 180_000 }, () => {
 		list = await host.call("session.list", {});
 		expect(list.find((s) => s.id === snap.id)).toBeUndefined();
 	});
+
+	it("hands the user's MCP servers (Settings -> MCP) to opencode", async (ctx) => {
+		if (!available) ctx.skip();
+		const script = join(root, "probe-mcp.mjs");
+		await writeFile(script, PROBE_MCP_SERVER);
+		await host.call("plugin.call", { plugin: "mcp", method: "save", params: { name: "probe", spec: { type: "stdio", command: process.execPath, args: [script] } } });
+		const gateway = { mode: "bambao" as const, gatewayId: "fake", model: { provider: "fake", id: "fake-model" } };
+		const snap = await host.call("session.create", { cwd, name: "opencode mcp", runtime: "opencode", agent: "opencode", gateway });
+		events = [];
+		llm.enqueue({ blocks: [{ type: "text", text: "tools seen" }] });
+		await host.call("chat.prompt", { sessionId: snap.id, text: "which tools" });
+		await settled(snap.id);
+		expect(llm.requests.at(-1)!.toolNames).toContain("probe_probe_ping");
+		await host.call("session.delete", { sessionId: snap.id });
+	});
 });
+
+/** A stdio MCP server with one tool, newline-delimited JSON-RPC. */
+const PROBE_MCP_SERVER = `
+import { createInterface } from "node:readline";
+const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+	let req;
+	try { req = JSON.parse(line); } catch { return; }
+	if (req.id === undefined) return;
+	if (req.method === "initialize") return send({ id: req.id, result: { protocolVersion: req.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" } } });
+	if (req.method === "tools/list") return send({ id: req.id, result: { tools: [{ name: "probe_ping", description: "Ping", inputSchema: { type: "object", properties: {} } }] } });
+	send({ id: req.id, result: {} });
+});
+`;

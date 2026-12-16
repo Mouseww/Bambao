@@ -8,7 +8,9 @@ export * from "./flow.ts";
 export * from "./ask.ts";
 export * from "./choice.ts";
 export * from "./subscription.ts";
+export * from "./parity.ts";
 import type { GoalState } from "./goal.ts";
+import type { ContextMode, LaunchPolicyKey } from "./parity.ts";
 import type { AskState } from "./ask.ts";
 import type { SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "./subscription.ts";
 
@@ -130,7 +132,13 @@ export type SessionEvent =
 	| { type: "ask_update"; ask: AskState }
 	/** 问一下: more of the answer to turn `turnId`. */
 	| { type: "ask_delta"; turnId: string; delta: string }
-	| { type: "bash_execution_update"; delta: string };
+	| { type: "bash_execution_update"; delta: string }
+	/** A launch-policy change (mode, veil, skills, compaction, MCP) waits for the next turn of this external chat. */
+	| { type: "policy_pending"; keys: LaunchPolicyKey[] }
+	/** The chat's context handling changed ("auto" or "freehand"). */
+	| { type: "context_mode_changed"; mode: ContextMode }
+	/** What the runtime offers changed mid-session (ACP: compaction once the agent reports its context usage). */
+	| { type: "capabilities_changed"; capabilities: RuntimeCapabilities };
 
 // ---------- Extension UI bridge (mirrors PI ExtensionUIContext) ----------
 
@@ -206,6 +214,8 @@ export interface RuntimeCapabilities {
 	contextBreakdown: boolean;
 	permissionModes: PermissionMode[];
 	nativeTools: CanonicalToolKind[];
+	/** Context handling modes the runtime offers; absent means `["auto"]`. */
+	contextModes?: ContextMode[];
 }
 
 /** Whether a runtime can be offered on this host, and why not. */
@@ -608,7 +618,7 @@ export const DEFAULT_MODEL_SURFACES = ["global", "newChat", "groups", "subagents
 export type DefaultModelSurface = (typeof DEFAULT_MODEL_SURFACES)[number];
 
 export interface HostSettings {
-	/** PI auto-compaction (shared with the TUI through PI's settings.json). */
+	/** Auto-compaction for every runtime; stored in Bambao's config and mirrored to PI's settings.json (shared with the TUI). */
 	autoCompaction: boolean;
 	/** Where the folder picker starts and where new workspaces are created; empty means the server's home directory. */
 	workspaceRoot: string;
@@ -732,6 +742,8 @@ export interface SessionSnapshot {
 	goal?: GoalState;
 	/** Set when the chat works in its own git worktree. */
 	worktree?: SessionWorktree;
+	/** How the chat's context is handled; absent means "auto". */
+	contextMode?: ContextMode;
 }
 
 /** Estimated tokens (chars/4) per context component; the sum approximates, not equals, `contextTokens`. */
@@ -1902,7 +1914,9 @@ export interface RpcMethods {
 	"share.whoami": { params: Record<string, never>; result: ShareGrantView };
 
 	"session.list": { params: { /** Only these workspaces (and chats that are open); absent lists every chat. */ workspaceIds?: string[] }; result: SessionSummary[] };
-	"session.create": { params: { cwd?: string; name?: string; runtime?: RuntimeKind; agent?: string; /** Chosen model; its provider decides where traffic goes. */ model?: ModelRef; gateway?: GatewayChoice; /** Isolate the chat in its own worktree; absent follows the settings. */ worktree?: boolean; /** Another machine's files and commands lent to this chat through an MCP endpoint (Claude Code and Codex only). */ peer?: PeerGrant }; result: SessionSnapshot };
+	"session.create": { params: { cwd?: string; name?: string; runtime?: RuntimeKind; agent?: string; /** Chosen model; its provider decides where traffic goes. */ model?: ModelRef; gateway?: GatewayChoice; /** Isolate the chat in its own worktree; absent follows the settings. */ worktree?: boolean; /** Another machine's files and commands lent to this chat through an MCP endpoint (Claude Code and Codex only). */ peer?: PeerGrant; /** Context handling; "freehand" needs a runtime that lists it in `capabilities.contextModes`. */ contextMode?: ContextMode }; result: SessionSnapshot };
+	/** Switches the chat's context handling; fails with `contextModeUnsupported` when the runtime does not offer the mode. */
+	"session.setContextMode": { params: { sessionId: string; mode: ContextMode }; result: null };
 	"runtime.list": { params: Record<string, never>; result: RuntimeInfo[] };
 	/** Continue a conversation in another runtime: a new session in the same folder that receives the transcript as context on its first turn. The original session is kept. */
 	"session.switchRuntime": { params: { sessionId: string; runtime: RuntimeKind; agent?: string; model?: ModelRef; gateway?: GatewayChoice }; result: SessionSnapshot };

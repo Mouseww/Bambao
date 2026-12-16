@@ -5,6 +5,23 @@ import { useEffect, useMemo, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Select, Textarea } from "./ui.tsx";
+import { PartialBadge } from "./ParityBadge.tsx";
+import { joinRuntimes, runtimesAt } from "../lib/parity.ts";
+import { usePrefs } from "../lib/prefs.ts";
+
+/** Which agents the veil covers when they sign in with their own subscription. */
+function VeilParity() {
+	const t = useT(M);
+	const lang = usePrefs((s) => s.lang);
+	const native = joinRuntimes(runtimesAt("veil", "full", ["pi"]), lang);
+	const none = joinRuntimes(runtimesAt("veil", "none"), lang);
+	return (
+		<span className="mt-1.5 flex items-center gap-2 text-xs text-ink-500">
+			<PartialBadge />
+			{t("redactionParity", { native, none })}
+		</span>
+	);
+}
 
 /** The plugin's own rule shape, mirrored here so the view does not import server code. */
 interface Rule {
@@ -65,6 +82,7 @@ const M = defineMessages({
 
 		redaction: "启用脱敏",
 		redactionHint: "关掉后请求原样发往上游，已保存的化名映射不会删除。",
+		redactionParity: "订阅登录的 {native} 也会经过隐私面罩。{none} 暂不支持。",
 		region: "区域中立化",
 		regionHint: "把 Accept-Language 换成下面的值，禁用压缩以免化名被压掉。",
 		acceptLanguage: "Accept-Language",
@@ -153,6 +171,7 @@ const M = defineMessages({
 
 		redaction: "Redact outbound requests",
 		redactionHint: "When off, requests go upstream untouched. Saved aliases are kept.",
+		redactionParity: "{native} signed in with a subscription also go through the Privacy Mask. {none} is not supported yet.",
 		region: "Neutralise region",
 		regionHint: "Rewrites Accept-Language and disables compression so aliases are not deflated.",
 		acceptLanguage: "Accept-Language",
@@ -329,11 +348,12 @@ export function VeilView() {
 				title={t("title")}
 				subtitle={t("subtitle")}
 				actions={
-					relay?.running ? (
+					// The relay also runs for redaction alone now; the header badge stays about the egress relay setting, as before.
+					!state?.config.relay ? undefined : relay?.running ? (
 						<Badge tone="moss">{t("relayRunning")}</Badge>
-					) : state?.config.relay ? (
+					) : (
 						<Badge tone="rose">{t("relayStopped")}</Badge>
-					) : undefined
+					)
 				}
 			/>
 
@@ -363,6 +383,7 @@ export function VeilView() {
 								<span className="min-w-0">
 									<span className="block text-sm text-ink-100">{t("redaction")}</span>
 									<span className="mt-0.5 block text-xs text-ink-500">{t("redactionHint")}</span>
+									<VeilParity />
 								</span>
 								<input
 									type="checkbox"

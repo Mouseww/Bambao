@@ -191,6 +191,27 @@ describe("OpenCode server mode", { timeout: 180_000 }, () => {
 		await rt.dispose();
 	});
 
+	it("applies a mode on a shared server from the next turn: prompt in the request, tools outside it switched off", async (ctx) => {
+		if (!available) ctx.skip();
+		const server: AgentServer = { url: external!.endpoint.url, password: SECRET };
+		const rt = new OpenCodeRuntime(async () => services, () => process.env.BAMBAO_TEST_OPENCODE || undefined, () => env, () => server);
+		const a = await open(rt);
+		const base = { autoCompaction: true, compactPercent: 100, mode: null, veil: { enabled: false, relayBaseUrl: null }, skillDirs: [], mcpServers: [] };
+		const next = { ...base, mode: { id: "m", title: "M", compose: "strict" as const, prompt: "MODE-MARKER-42", tools: ["read"] } };
+		expect(a.session.applyPolicy!(next, ["mode", "skills"])).toEqual({ live: [], nextTurn: ["mode"], unsupported: ["skills"] });
+		llm.reset();
+		llm.enqueue({ blocks: [{ type: "text", text: "in mode" }] });
+		await a.session.prompt({ text: "mode turn" }, "send");
+		await settle(a);
+		const req = llm.requests.find((r) => r.lastUser.includes("mode turn"))!;
+		expect(req.inputText).toContain("MODE-MARKER-42");
+		expect(req.toolNames).toContain("read");
+		expect(req.toolNames).not.toContain("bash");
+		expect(req.toolNames.some((n) => n.endsWith("_echo_tool"))).toBe(false);
+		await a.session.dispose();
+		await rt.dispose();
+	});
+
 	it("starts one server on a fixed port and shares it between chats", async (ctx) => {
 		if (!available) ctx.skip();
 		const port = await freePort();

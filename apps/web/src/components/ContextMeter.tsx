@@ -7,6 +7,8 @@ import { speedTracker } from "../lib/speed.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { call, refreshStats, toast, useSessionPick, useStore } from "../lib/store.ts";
 import { Button } from "./ui.tsx";
+import { EstimateBadge } from "./ParityBadge.tsx";
+import { contextIsEstimate, noCompactReason } from "../lib/parity.ts";
 import { usePopover } from "./TitleBar.tsx";
 
 const M = defineMessages({
@@ -25,6 +27,8 @@ const M = defineMessages({
 		compact: "压缩上下文",
 		compacting: "开始压缩上下文…",
 		busy: "对话进行中，无法压缩",
+		noCompact: "当前 Agent 不支持手动压缩",
+		noCompactUntilUsage: "当前 Agent 此时不支持手动压缩",
 		io: "累计输入 {i} · 输出 {o}",
 		cacheHit: "缓存命中率 {r}（读取 {c} / 写入 {w}）",
 		speed: "生成速度",
@@ -50,6 +54,8 @@ const M = defineMessages({
 		compact: "Compact context",
 		compacting: "Compacting context…",
 		busy: "Cannot compact while a run is in progress",
+		noCompact: "This agent cannot compact on request",
+		noCompactUntilUsage: "This agent cannot compact on request right now",
 		io: "Total input {i} · output {o}",
 		cacheHit: "Cache hit rate {r} (read {c} / write {w})",
 		speed: "Generation speed",
@@ -107,7 +113,7 @@ function Ring({ percent }: { percent: number | null }) {
 	);
 }
 
-const METER_FIELDS = ["id", "stats", "banner", "isStreaming"] as const;
+const METER_FIELDS = ["id", "stats", "banner", "isStreaming", "runtime", "capabilities"] as const;
 
 /** One line of the same numbers as the ring, for the phone's model sheet (the ring itself is not in the phone's row). */
 export function ContextLine() {
@@ -156,6 +162,8 @@ export function ContextMeter() {
 	const shown = parts.map((p) => (p.key === "unattributed" ? { ...p, tokens: gap } : p)).filter((p) => p.tokens > 0);
 	const total = used;
 	const compacting = starting || session.banner?.kind === "compaction";
+	const noCompact = session.capabilities.compaction === "none";
+	const compactWhy = noCompact ? t(noCompactReason(session.runtime)) : session.isStreaming ? t("busy") : compacting ? t("compacting") : undefined;
 	const width = (tokens: number) => (window_ > 0 ? Math.min(100, (tokens / window_) * 100) : 0);
 
 	const compact = async () => {
@@ -185,7 +193,10 @@ export function ContextMeter() {
 			{open && (
 				<div className="absolute right-3 left-3 bottom-full z-40 mb-2 md:left-auto md:right-0 md:w-80 animate-rise rounded-xl border border-ink-700 bg-pop p-3.5 sheen">
 					<div className="flex items-baseline justify-between">
-						<span className="text-sm font-medium text-ink-100">{t("title")}</span>
+						<span className="flex items-center gap-2 text-sm font-medium text-ink-100">
+							{t("title")}
+							{contextIsEstimate(session.runtime, stats.contextEstimated) && <EstimateBadge />}
+						</span>
 						<span className="font-mono text-xs text-ink-300">{stats.contextPercent != null ? `${stats.contextPercent.toFixed(1)}%` : "—"}</span>
 					</div>
 
@@ -240,7 +251,7 @@ export function ContextMeter() {
 						})}
 					</p>
 
-					<Button variant="outline" className="mt-3 w-full" disabled={session.isStreaming || compacting} title={session.isStreaming ? t("busy") : compacting ? t("compacting") : undefined} onClick={() => void compact()}>
+					<Button variant="outline" className="mt-3 w-full" disabled={noCompact || session.isStreaming || compacting} title={compactWhy} onClick={() => void compact()}>
 						<Minimize2 className="size-4" /> {t("compact")}
 					</Button>
 				</div>

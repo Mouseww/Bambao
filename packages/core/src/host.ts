@@ -54,8 +54,11 @@ import {
 	type RunAccess,
 	GOAL_DEFAULT_TURNS,
 	GOAL_MAX_TURNS,
+	CONTEXT_MODES,
+	type ContextMode,
 } from "@bambao/protocol";
 import { ToolBus } from "./agent/bus/tool-bus.ts";
+import { PolicyCoordinator } from "./agent/policy-coordinator.ts";
 import { isShareIdentity, ShareGuard } from "./share/guard.ts";
 import { modeWithin } from "./share/policy.ts";
 import { collectFiles, packBundle, saveSnapshotFile, SNAPSHOT_VERSION, snapshotSlug, unpackBundle, writeFiles } from "./share/snapshot.ts";
@@ -73,7 +76,7 @@ import type { SubscriptionLogins } from "./agent/pi/subscriptions.ts";
 import { piUpdateInfo } from "./agent/pi/pi-update.ts";
 import { PI_CAPABILITIES } from "./agent/pi/capabilities.ts";
 import { estimateTranscript } from "./agent/pi/tokens.ts";
-import { collectUsage } from "./usage.ts";
+import { collectUsage, UsageLedger } from "./usage.ts";
 import { cleanSyncSettings, emptyReport, pickSyncSettings, SyncLedger } from "./sync.ts";
 import { installOptionalPackage, isOptionalPackage, OPTIONAL_PACKAGES, type OptionalPackageId, optionalPackageStatus, uninstallOptionalPackage } from "./optional-packages.ts";
 import { isPiMissing, piAgentDir } from "./pi-paths.ts";
@@ -243,6 +246,8 @@ export class BambaoHost {
 	private readonly index: SessionIndex;
 	private readonly syncLedger: SyncLedger;
 	private readonly permissions: PermissionStore;
+	/** Launch policy (compaction, mode, veil, skills, MCP) of every live chat. */
+	private readonly policies: PolicyCoordinator;
 	/** Point-to-point sharing: grants, and the checks every guest call goes through. */
 	readonly shares: ShareGuard;
 	/** Other machines whose agents this one may use. */
@@ -285,12 +290,15 @@ export class BambaoHost {
 		return this.subagentLimits;
 	}
 
+	private readonly usageLedger: UsageLedger;
+
 	private constructor(runtime: Runtime, pi: PiRuntime | null, options: BambaoHostOptions) {
 		this.runtime = runtime;
 		this.pi = pi;
 		this.cwd = options.cwd ?? process.cwd();
 		this.listener = options.listener;
 		this.peers = options.peers;
+		this.usageLedger = new UsageLedger(join(runtime.dataDir, "usage-ledger.jsonl"));
 		this.devices = new Devices(join(runtime.dataDir, "devices.json"));
 		this.workspaces = new WorkspaceStore(join(runtime.dataDir, "workspaces.json"));
 		this.center = new CenterService({
@@ -315,6 +323,12 @@ export class BambaoHost {
 			modeOf: (id) => this.live.get(id)?.gate.mode,
 		});
 		void this.center.syncGateway().catch(() => {});
+		this.policies = new PolicyCoordinator({
+			settings: () => ({ autoCompaction: this.autoCompaction(), compactPercent: this.compactPercent() }),
+			plugins: runtime.plugins,
+			emit: (id, e) => this.listener.event(id, e),
+		});
+		runtime.plugins.onPolicyChanged = () => this.policies.invalidate();
 		runtime.plugins.reloadSessions = () => this.reloadSessions();
 		runtime.plugins.workspaces = async () => (await this.workspaces.list()).map((w) => ({ id: w.id, path: w.path, name: w.name }));
 		runtime.plugins.hostProviders.push(async (req) => {
@@ -698,7 +712,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	private async createExternal(kind: RuntimeKind, agent: string | undefined, dir: string, gateway: GatewayChoice | undefined, seed?: ChatMessage[], peer?: PeerAccess, model?: ModelRef): Promise<LiveSession> {
 		const rt = await this.runtimeFor(kind, agent);
 		const choice: GatewayChoice = gateway ?? { mode: "native" };
-		const live = await this.attach((init) => rt.create({ ...init, cwd: normalizeDir(dir), ...(seed ? { history: seed } : {}), ...(model ? { model } : {}) }), choice, peer);
+		const live = await this.attach((init) => rt.create({ ...init, cwd: normalizeDir(dir), ...(seed ? { history: seed } : {}), ...(model ? { model } : {}) }), choice, peer, kind);
 		const now = new Date().toISOString();
 		const ref = live.session.ref();
 		this.index.upsert({ id: ref.id, runtime: kind, nativeId: ref.nativeId, cwd: normalizeDir(dir), created: now, modified: now, messageCount: 0, firstMessage: "", gateway: choice, ...(agent && agent !== kind ? { agent } : {}), ...(seed ? { seed } : {}), ...(peer ? { peer: { name: peer.name } } : {}) });
@@ -712,6 +726,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	// ---------- sessions ----------
 
 	private async reloadSessions(): Promise<void> {
+		// Skills, MCP servers or plugins changed: live external chats need a fresh launch policy too.
+		this.policies.invalidate();
 		this.pi?.invalidateDiscovery();
 		await Promise.all(
 			[...this.live.entries()].map(async ([id, live]) => {
@@ -734,7 +750,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	/** Builds the per-session Bambao services, starts the session through `start`, and registers it as live. */
-	private async attach(start: (init: ResumeInit) => Promise<RuntimeSession>, gateway?: GatewayChoice, peer?: PeerAccess): Promise<LiveSession> {
+	private async attach(start: (init: ResumeInit) => Promise<RuntimeSession>, gateway?: GatewayChoice, peer?: PeerAccess, kind: RuntimeKind = "pi"): Promise<LiveSession> {
 		const gate = new PermissionGate();
 		let session: RuntimeSession | undefined;
 		let id = "";
@@ -755,6 +771,24 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			request: (r) => this.listener.uiRequest(id, r),
 			resolved: (rid) => this.listener.uiResolved(id, rid),
 		});
+		// Non-PI runtimes keep no transcript to read: each settled turn adds the growth of the session's totals to the ledger.
+		let seen = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+		let usedModel: { provider: string; model: string } | undefined;
+		const recordTurn = (): void => {
+			const kind = session?.ref().runtime;
+			if (!session || !kind || kind === "pi") return;
+			try {
+				const u = session.usage();
+				const now = { input: u.inputTokens, output: u.outputTokens, cacheRead: u.cacheReadTokens, cacheWrite: u.cacheWriteTokens, cost: u.totalCost };
+				// A total that went down (the runtime restarted its counters) restarts the baseline instead of going negative.
+				const grew = (k: keyof typeof now): number => (now[k] >= seen[k] ? now[k] - seen[k] : now[k]);
+				const delta = { input: grew("input"), output: grew("output"), cacheRead: grew("cacheRead"), cacheWrite: grew("cacheWrite"), cost: grew("cost") };
+				seen = now;
+				void this.usageLedger.record({ at: Date.now(), session: id, runtime: kind, provider: usedModel?.provider ?? kind, model: usedModel?.model ?? "unknown", ...delta }).catch(() => {});
+			} catch {
+				// Statistics never interrupt the chat.
+			}
+		};
 		const hooks: SessionHooks = {
 			created: (s) => {
 				session = s;
@@ -762,10 +796,15 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			},
 			event: (e) => {
 				this.listener.event(id, e.type === "message_start" || e.type === "message_end" ? { ...e, message: slimMessage(e.message) } : e);
-				if (e.type === "message_end") this.reportFailure(id, session, e.message);
+				if (e.type === "message_end") {
+					this.reportFailure(id, session, e.message);
+					const m = e.message as { role?: string; provider?: string; model?: string };
+					if (m.role === "assistant" && m.model) usedModel = { provider: m.provider || session?.ref().runtime || "unknown", model: m.model };
+				}
 				if (e.type === "agent_start") this.runtime.plugins.emitActivity({ sessionId: id, runtime: session?.ref().runtime ?? "pi", kind: "start", at: Date.now() });
 				else if (e.type === "tool_execution_start" && !e.parentToolCallId) this.runtime.plugins.emitActivity({ sessionId: id, runtime: session?.ref().runtime ?? "pi", kind: "tool", tool: e.toolName, args: e.args, at: Date.now() });
 				if (e.type === "agent_settled") {
+					recordTurn();
 					this.runtime.plugins.emitSettled({ sessionId: id, runtime: session?.ref().runtime ?? "pi", aborted: e.aborted });
 					this.goals.settled(id, e.aborted);
 					if (this.worktrees.get(id)) void this.worktrees.checkpoint(id).catch(() => {});
@@ -787,7 +826,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				if (current) void this.reloadOne(id, current);
 			},
 		};
-		const started = await start({ permission: gate, ui: bridge, subagents, hooks, ...(gateway ? { gateway } : {}), ...(peer ? { peer } : {}) });
+		// Asked by the runtime every time it (re)starts its process; the session may not exist yet on the first call.
+		const policy = (sid: string) => this.policies.current(sid, kind, session?.cwd ?? this.index.get(sid)?.cwd ?? this.cwd);
+		const started = await start({ permission: gate, ui: bridge, subagents, hooks, policy, ...(gateway ? { gateway } : {}), ...(peer ? { peer } : {}) });
 		// PI wires these itself while it builds the session; the other runtimes ask through the same bridge.
 		gate.ask ??= (prompt, signal) => bridge.askPermission(prompt, signal);
 		gate.onModeChange ??= (mode) => {
@@ -805,6 +846,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		bridge.auto = gate.mode === "auto";
 		const live = { session: started, bridge, gate, subagents };
 		this.live.set(started.id, live);
+		void this.policies.track(started.id, live);
 		const file = started.ref().path;
 		if (file) this.paths.set(started.id, file);
 		return live;
@@ -854,7 +896,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const entry = this.index.get(sessionId);
 		if (entry && entry.runtime !== "pi") {
 			const rt = await this.runtimeFor(entry.runtime, entry.agent);
-			return this.attach((init) => rt.resume({ runtime: entry.runtime, id: entry.id, nativeId: entry.nativeId, cwd: entry.cwd, name: entry.name }, entry.seed ? { ...init, history: entry.seed } : init), entry.gateway, entry.peer ? { name: entry.peer.name } : undefined);
+			return this.attach((init) => rt.resume({ runtime: entry.runtime, id: entry.id, nativeId: entry.nativeId, cwd: entry.cwd, name: entry.name }, entry.seed ? { ...init, history: entry.seed } : init), entry.gateway, entry.peer ? { name: entry.peer.name } : undefined, entry.runtime);
 		}
 		const path = await this.resolvePath(sessionId);
 		return this.attach((init) => this.needPi.resume({ runtime: "pi", id: sessionId, nativeId: sessionId, path }, init));
@@ -953,6 +995,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (live.session.isStreaming) await live.session.abort().catch(() => {});
 		live.subagents.dispose();
 		this.live.delete(sessionId);
+		this.policies.untrack(sessionId);
 		await live.session.dispose();
 	}
 
@@ -1146,6 +1189,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			...(this.gatewayOf(live.session.ref()) ? { gateway: this.gatewayOf(live.session.ref()) } : {}),
 			...(this.index.get(s.id)?.agent ? { agent: this.index.get(s.id)?.agent } : {}),
 			...(this.goals.get(s.id) ? { goal: this.goals.get(s.id) } : {}),
+			contextMode: live.session.contextMode?.() ?? "auto",
 		};
 	}
 
@@ -1328,7 +1372,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const source = this.index.get(sourceId);
 		if (!source) throw new AppError("sessionNotFound", { id: sourceId });
 		const rt = await this.runtimeFor(ref.runtime, source.agent);
-		const live = await this.attach((init) => rt.resume({ ...ref, cwd: source.cwd }, source.seed ? { ...init, history: source.seed } : init), source.gateway, source.peer ? { name: source.peer.name } : undefined);
+		const live = await this.attach((init) => rt.resume({ ...ref, cwd: source.cwd }, source.seed ? { ...init, history: source.seed } : init), source.gateway, source.peer ? { name: source.peer.name } : undefined, ref.runtime);
 		const now = new Date().toISOString();
 		this.index.upsert({ id: ref.id, runtime: ref.runtime, nativeId: ref.nativeId, cwd: source.cwd, created: now, modified: now, messageCount: 0, firstMessage: "", gateway: source.gateway ?? { mode: "native" }, ...(source.agent ? { agent: source.agent } : {}), ...(source.seed ? { seed: source.seed } : {}), ...(source.peer ? { peer: source.peer } : {}) });
 		return live;
@@ -1403,8 +1447,33 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return (await this.pi.listProviderModels(provider)).map((m) => ({ id: m.id, name: m.name, hidden: hidden.has(`${provider}/${m.id}`) }));
 	}
 
+	/** Switches a chat's context handling; refuses a mode its runtime does not offer. Announces the change to clients. */
+	private async setContextMode(live: LiveSession, mode: ContextMode): Promise<void> {
+		if (!CONTEXT_MODES.includes(mode)) throw new AppError("contextModeUnsupported");
+		if ((live.session.contextMode?.() ?? "auto") === mode) return;
+		const offered = live.session.capabilities.contextModes ?? ["auto"];
+		if (!offered.includes(mode) || !live.session.setContextMode) throw new AppError("contextModeUnsupported");
+		await live.session.setContextMode(mode);
+		this.listener.event(live.session.id, { type: "context_mode_changed", mode });
+	}
+
+	/** A new chat asked to start in a context mode: when its runtime cannot, the chat is removed again and the call fails. */
+	private async startInContextMode(live: LiveSession, mode: ContextMode): Promise<void> {
+		try {
+			await this.setContextMode(live, mode);
+		} catch (err) {
+			await this.deleteSession(live.session.id).catch(() => {});
+			throw err;
+		}
+	}
+
+	/** Auto-compaction for every runtime: Bambao's config first, else PI's settings.json, else on. */
+	private autoCompaction(): boolean {
+		return this.runtime.config.get().autoCompaction ?? this.pi?.autoCompaction() ?? true;
+	}
+
 	private hostSettings(): HostSettings {
-		return { autoCompaction: this.pi?.autoCompaction() ?? true, workspaceRoot: this.workspaceRoot(), defaultAgent: this.defaultAgent(), defaultPermission: this.defaultPermission(), defaultThinking: this.defaultThinking(), goalTurns: this.runtime.config.get().goalTurns || GOAL_DEFAULT_TURNS, compactPercent: this.compactPercent(), worktreeMode: this.worktreeMode(), worktreeDefault: this.runtime.config.get().worktreeDefault, worktreeStrategy: this.worktreeStrategy(), worktreeAutoPull: this.runtime.config.get().worktreeAutoPull, recycleDays: this.runtime.config.get().recycleDays, defaultModels: this.runtime.config.get().defaultModels };
+		return { autoCompaction: this.autoCompaction(), workspaceRoot: this.workspaceRoot(), defaultAgent: this.defaultAgent(), defaultPermission: this.defaultPermission(), defaultThinking: this.defaultThinking(), goalTurns: this.runtime.config.get().goalTurns || GOAL_DEFAULT_TURNS, compactPercent: this.compactPercent(), worktreeMode: this.worktreeMode(), worktreeDefault: this.runtime.config.get().worktreeDefault, worktreeStrategy: this.worktreeStrategy(), worktreeAutoPull: this.runtime.config.get().worktreeAutoPull, recycleDays: this.runtime.config.get().recycleDays, defaultModels: this.runtime.config.get().defaultModels };
 	}
 
 	/** The permission mode new chats start in; unknown values (a hand-edited config) fall back to asking first. */
@@ -1468,7 +1537,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		}),
 
 		"session.list": ({ workspaceIds }) => this.listSessions(workspaceIds),
-		"session.create": async ({ cwd, name, runtime: kind, agent, model, gateway, worktree, peer: peerGrant }, caller) => {
+		"session.create": async ({ cwd, name, runtime: kind, agent, model, gateway, worktree, peer: peerGrant, contextMode }, caller) => {
 			const peer = peerFromGrant(peerGrant, kind);
 			const dir = cwd?.trim() || this.cwd;
 			if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new AppError("workdirNotFound", { dir });
@@ -1486,6 +1555,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				await this.worktrees.bind(live.session.id, wt);
 				this.guardWorktree(live, live.session.id);
 			}
+			if (contextMode === "freehand") await this.startInContextMode(live, contextMode);
 			if (note) live.bridge.context().notify(note, "warning");
 			if (name?.trim()) live.session.setName(name.trim());
 			if (isShareIdentity(caller?.identity)) {
@@ -1505,6 +1575,10 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			if (wanted && live.session.snapshotState().availableThinkingLevels.includes(wanted)) await live.session.setThinking(wanted);
 			this.listener.sessionsChanged();
 			return this.snapshot(live);
+		},
+		"session.setContextMode": async ({ sessionId, mode }) => {
+			await this.setContextMode(await this.open(sessionId), mode);
+			return null;
 		},
 		"session.switchRuntime": async ({ sessionId, runtime: kind, agent, model, gateway }) => {
 			const source = await this.open(sessionId);
@@ -1710,6 +1784,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"settings.get": () => this.hostSettings(),
 		"settings.set": async ({ defaultModels, autoCompaction, workspaceRoot, defaultAgent, defaultPermission, defaultThinking, goalTurns, compactPercent, worktreeMode, worktreeDefault, worktreeStrategy, worktreeAutoPull, recycleDays }) => {
 			if (typeof autoCompaction === "boolean") {
+				// Bambao's config is the source for every runtime; PI's settings.json mirrors it for the TUI.
+				await this.runtime.config.setAutoCompaction(autoCompaction);
 				await this.pi?.setAutoCompaction(autoCompaction);
 				// Live sessions cache their own SettingsManager.
 				for (const { session } of this.live.values()) session.setAutoCompaction?.(autoCompaction);
@@ -1736,6 +1812,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			for (const [surface, model] of Object.entries(defaultModels ?? {})) await this.runtime.config.setDefaultModel(surface, model);
 			if (typeof recycleDays === "number") await this.runtime.config.setRecycleDays(recycleDays);
 			if (typeof compactPercent === "number") await this.runtime.config.setCompactPercent(compactPercent);
+			if (typeof autoCompaction === "boolean" || typeof compactPercent === "number") this.policies.invalidate();
 			if (typeof defaultThinking === "string") {
 				// An empty string clears it: new chats then keep whatever level their model starts at.
 				const next = defaultThinking.trim();
@@ -1747,7 +1824,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		},
 		"session.stats": ({ sessionId }) => this.sessionStats(sessionId),
 
-		"usage.stats": ({ days }) => (this.pi ? this.pi.collectUsage(days ?? 0) : collectUsage([], 0)),
+		"usage.stats": async ({ days }) => {
+			// PI's transcripts plus the ledger of the other runtimes' settled turns.
+			const extra = await this.usageLedger.groupsList();
+			return this.pi ? this.pi.collectUsage(days ?? 0, extra) : collectUsage([], days ?? 0, new Date(), extra);
+		},
 
 		"chat.prompt": async ({ sessionId, text: typed, images, files, delivery }, caller) => {
 			if (!typed.trim() && !images?.length && !files?.length) throw new AppError("messageEmpty");

@@ -7,6 +7,17 @@ const httpMcp = process.env.FAKE_ACP_HTTP !== "0";
 const thought = process.env.FAKE_ACP_THOUGHT === "1";
 const levelsFor = (model) => (model === "m2" ? ["low", "high"] : ["low", "medium", "high"]);
 const configOptions = (s) => ({ configOptions: [{ id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: s.thought, options: levelsFor(s.model).map((v) => ({ value: v, name: v })) }] });
+// FAKE_ACP_SYSPROMPT=append|override advertises `sessionCapabilities.systemPrompt` (override adds `mode.override`).
+const sysPrompt = process.env.FAKE_ACP_SYSPROMPT ?? "";
+const sessionCapabilities = sysPrompt ? { sessionCapabilities: { systemPrompt: sysPrompt === "override" ? { mode: { override: {} } } : {} } } : {};
+// FAKE_ACP_LOAD=0 turns off `loadSession`.
+const loadSession = process.env.FAKE_ACP_LOAD !== "0";
+// FAKE_ACP_USAGE=1 sends `usage_update` after each turn: every turn adds 300 tokens of a 1000-token window.
+const usage = process.env.FAKE_ACP_USAGE === "1";
+// FAKE_ACP_SUMMARY_FAIL=1 answers the compaction summary request with nothing (the compaction fails).
+const summaryFail = process.env.FAKE_ACP_SUMMARY_FAIL === "1";
+const SUMMARY_ASK = "Summarize the conversation so far";
+const counts = { new: 0, load: 0 };
 let seq = 0;
 const pending = new Map();
 const sessions = new Map();
@@ -57,8 +68,10 @@ async function prompt(id, params) {
 	const images = params.prompt.filter((b) => b.type === "image").length;
 	s.cancelled = false;
 	const sid = params.sessionId;
-	if (text.includes("echo context")) {
-		update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `PROMPT:${JSON.stringify(text)} IMAGES:${images} MODE:${s.mode} MODEL:${s.model}` } });
+	if (text.includes(SUMMARY_ASK)) {
+		if (!summaryFail) update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `SUMMARY-OF-WORK${text.includes("Also:") ? " WITH-INSTRUCTIONS" : ""}` } });
+	} else if (text.includes("echo context")) {
+		update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `PROMPT:${JSON.stringify(text)} IMAGES:${images} MODE:${s.mode} MODEL:${s.model} SYS:${JSON.stringify(s.systemPrompt ?? null)} SESSION:${sid} NEW:${counts.new} LOAD:${counts.load} PID:${process.pid}` } });
 	} else if (text.includes("run bash")) {
 		update(sid, { sessionUpdate: "tool_call", toolCallId: "t-bash", title: "touch made.txt", kind: "execute", status: "pending", rawInput: { command: "touch made.txt" } });
 		const answer = await request("session/request_permission", { sessionId: sid, toolCall: { toolCallId: "t-bash" }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
@@ -95,6 +108,10 @@ async function prompt(id, params) {
 		update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi " } });
 		update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "there" } });
 	}
+	if (usage) {
+		s.used = (s.used ?? 0) + 300;
+		update(sid, { sessionUpdate: "usage_update", used: s.used, size: 1000 });
+	}
 	send({ id, result: { stopReason: "end_turn" } });
 }
 
@@ -107,16 +124,18 @@ function handle(msg) {
 	const { id, method, params } = msg;
 	switch (method) {
 		case "initialize":
-			return send({ id, result: { protocolVersion: 1, agentInfo: { name: "fake", title: "Fake", version: "9.9.9" }, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, mcpCapabilities: { http: httpMcp, sse: false } }, authMethods: [] } });
+			return send({ id, result: { protocolVersion: 1, agentInfo: { name: "fake", title: "Fake", version: "9.9.9" }, agentCapabilities: { loadSession, ...sessionCapabilities, promptCapabilities: { image: true }, mcpCapabilities: { http: httpMcp, sse: false } }, authMethods: [] } });
 		case "session/new": {
+			counts.new += 1;
 			const sessionId = `s${sessions.size + 1}`;
-			sessions.set(sessionId, { mcpServers: params.mcpServers, mode: "auto", model: "m1", thought: "medium" });
+			sessions.set(sessionId, { mcpServers: params.mcpServers, systemPrompt: params.systemPrompt, mode: "auto", model: "m1", thought: "medium" });
 			send({ id, result: { sessionId, models: { currentModelId: "m1", availableModels: [{ modelId: "m1", name: "Model One" }, { modelId: "m2", name: "Model Two" }] }, modes: { currentModeId: "auto", availableModes: [{ id: "default", name: "Default" }, { id: "auto", name: "Auto" }] }, ...(thought ? configOptions(sessions.get(sessionId)) : {}) } });
 			update(sessionId, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "compress", description: "Compress the context" }] });
 			return;
 		}
 		case "session/load": {
-			sessions.set(params.sessionId, { mcpServers: params.mcpServers, mode: "auto", model: "m1" });
+			counts.load += 1;
+			sessions.set(params.sessionId, { mcpServers: params.mcpServers, systemPrompt: params.systemPrompt, mode: "auto", model: "m1" });
 			update(params.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "<bambao-context>\nhidden\n</bambao-context>\n\n" } });
 			update(params.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "earlier question" } });
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "earlier answer" } });

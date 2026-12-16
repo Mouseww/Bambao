@@ -8,7 +8,7 @@ import { withLoopbackNoProxy } from "../loopback-env.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PluginTool, PluginToolContext } from "@bambao/plugin-sdk";
-import { AppError, gatewayAs, type ChatMessage, type CommandInfo, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type SessionStats, type ThinkingLevel, type ToolInfo } from "@bambao/protocol";
+import { AppError, gatewayAs, type ChatMessage, type CommandInfo, type LaunchPolicyKey, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type SessionStats, type ThinkingLevel, type ToolInfo } from "@bambao/protocol";
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
@@ -18,6 +18,9 @@ import type { GatewayChoice, PeerAccess, PromptDelivery, RuntimeCapabilities, Ru
 import { AppServer } from "./app-server.ts";
 import { CodexMapper, replayThread } from "./codex-mapper.ts";
 import { windowMemory } from "../context-windows.ts";
+import type { LaunchPolicy, VeilUpstream } from "../launch-policy.ts";
+import type { PolicyApplyResult } from "../policy-coordinator.ts";
+import { policyKeys, syncSkillLinks, threadInstructions, veilUpstreamOf, withPolicyKeys } from "./codex-policy.ts";
 
 export const CODEX_CAPABILITIES: RuntimeCapabilities = {
 	steering: true,
@@ -30,7 +33,7 @@ export const CODEX_CAPABILITIES: RuntimeCapabilities = {
 	thinkingLevels: ["low", "medium", "high"],
 	images: true,
 	liveToolListChange: false,
-	systemPromptReplace: "none",
+	systemPromptReplace: "restart",
 	contextBreakdown: false,
 	permissionModes: ["default", "acceptEdits", "plan", "bypassPermissions", "auto"],
 	nativeTools: ["exec", "edit", "write", "fetch", "todo"],
@@ -103,6 +106,14 @@ export class CodexSession implements RuntimeSession {
 	private peer: PeerAccess | undefined;
 	private readonly fileItems = new Map<string, any[]>();
 	private readonly opts: CodexSessionOptions;
+	/** The launch policy the running process was started with. */
+	private launchPolicy: LaunchPolicy | undefined;
+	/** A newer policy that needs a restart; applied before the next turn starts. */
+	private pendingPolicy: LaunchPolicy | undefined;
+	/** The process restart in flight, shared by every caller that needs it finished. */
+	private restarting: Promise<void> | undefined;
+	/** Where Codex' own login sends its traffic (undefined on a Bambao gateway). */
+	private nativeUpstream: VeilUpstream | undefined;
 
 	constructor(opts: CodexSessionOptions) {
 		this.opts = opts;
@@ -209,6 +220,8 @@ export class CodexSession implements RuntimeSession {
 		const userHome = process.env.CODEX_HOME || join(homedir(), ".codex");
 		const userConfig = native ? decodeUserConfig(await readFile(join(userHome, "config.toml")).catch(() => Buffer.alloc(0))) : "";
 		if (native) await copyFile(join(userHome, "auth.json"), join(home, "auth.json")).catch(() => undefined);
+		this.nativeUpstream = native ? veilUpstreamOf(await readJson(join(home, "auth.json"))) : undefined;
+		await this.loadPolicy(home);
 		await this.launch(home, native, userConfig);
 
 		try {
@@ -223,13 +236,32 @@ export class CodexSession implements RuntimeSession {
 		}
 	}
 
+	/** Reads the launch policy for this (re)start and links its skills into the per-session home. */
+	private async loadPolicy(home: string): Promise<void> {
+		// Cleared before the read (which includes it); a change that arrives after the read stays pending for the next turn.
+		this.pendingPolicy = undefined;
+		this.launchPolicy = await this.initOpts.policy?.(this.id).catch((err: unknown) => {
+			this.services.log.warn(`[codex ${this.id}] policy: ${err instanceof Error ? err.message : String(err)}`);
+			return undefined;
+		});
+		await syncSkillLinks(home, this.launchPolicy?.skillDirs ?? []).catch((err: unknown) => this.services.log.warn(`[codex ${this.id}] skills links: ${err instanceof Error ? err.message : String(err)}`));
+	}
+
+	/** The model's context window: the gateway's figure, else the size remembered for it, else what Codex reported. */
+	private contextWindow(): number | undefined {
+		const configured = this.model.provider === "codex" ? undefined : this.services.gateway(this.model.provider)?.models.find((m) => m.id === this.model.id)?.contextWindow;
+		return configured || windowMemory(this.services.dataDir).get(this.model.provider, this.model.id) || this.mapper.contextWindow || undefined;
+	}
+
 	/** Writes the per-session config.toml and starts the app-server on it. */
 	private async launch(home: string, native: boolean, userConfig: string): Promise<void> {
 		const { services } = this;
 		const busSession = this.busSession;
 		if (!busSession) throw new Error("tool bus is not open");
+		const keys = policyKeys({ policy: this.launchPolicy, window: this.contextWindow(), nativeUpstream: this.nativeUpstream });
 		const toml = [
-			...(native ? [userConfig.trimEnd()] : [
+			...(native ? [withPolicyKeys(userConfig.trimEnd(), keys)] : [
+				withPolicyKeys("", keys),
 				`model = ${tomlString(this.model.id)}`,
 				`model_provider = "bambao"`,
 				`check_for_update_on_startup = false`,
@@ -275,16 +307,16 @@ export class CodexSession implements RuntimeSession {
 		const server = this.server;
 		if (!server) throw new Error("codex app-server is not running");
 		const policy = this.policy();
-		const developerInstructions = [await this.staticContext(), this.peer ? peerInstructions(this.peer) : ""].filter(Boolean).join("\n\n") || null;
+		const instructions = threadInstructions(this.launchPolicy?.mode, await this.staticContext(), this.peer ? peerInstructions(this.peer) : "");
 		if (this.threadId) {
-			await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, developerInstructions });
+			await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, ...instructions });
 			if (!this.mapper.messages.length) {
 				const read = await server.request("thread/read", { threadId: this.threadId, includeTurns: true }).catch(() => undefined);
 				const turns = read?.thread?.turns;
 				if (Array.isArray(turns)) this.mapper.setMessages(replayThread(turns, this.model.provider, this.model.id));
 			}
 		} else {
-			const res = await server.request("thread/start", { cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, sandbox: sandboxMode(policy.sandbox), developerInstructions });
+			const res = await server.request("thread/start", { cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, sandbox: sandboxMode(policy.sandbox), ...instructions });
 			this.threadId = String(res?.thread?.id ?? "");
 			if (!this.threadId) throw new Error("codex did not return a thread id");
 		}
@@ -308,7 +340,9 @@ export class CodexSession implements RuntimeSession {
 		const mode = this.gate.mode;
 		// Its own shell and file edits would hit this machine's disk, not the other machine's: leave it nothing to write with.
 		if (this.peer) return { approval: "untrusted", sandbox: { type: "readOnly", networkAccess: false } };
-		if (!this.gate.unattended && (mode === "bypassPermissions" || mode === "auto")) return { approval: "never", sandbox: { type: "dangerFullAccess" } };
+		// A mode's tool whitelist is enforced by the gate, so Codex must ask it even where the permission mode would not.
+		const whitelisted = Boolean(this.launchPolicy?.mode?.tools.length);
+		if (!this.gate.unattended && (mode === "bypassPermissions" || mode === "auto")) return { approval: whitelisted ? "untrusted" : "never", sandbox: { type: "dangerFullAccess" } };
 		// On Windows Codex' sandbox needs elevated setup; the gate is the guard there.
 		if (process.platform === "win32") return { approval: "untrusted", sandbox: { type: "dangerFullAccess" } };
 		// Plan mode needs no read-only sandbox: the gate refuses changes, and the sandbox cannot be widened once the plan is approved mid-turn.
@@ -381,6 +415,8 @@ export class CodexSession implements RuntimeSession {
 
 	async prompt(input: UserInput, _delivery: PromptDelivery): Promise<PromptDisposition> {
 		if (this.closed) throw new AppError("sessionNotFound", { id: this.id });
+		// Settings that Codex reads at launch: restart on the same thread before the turn, never for a steer.
+		await this.applyPendingPolicy();
 		const server = await this.ensureServer();
 		const wasRunning = this.mapper.running && Boolean(this.mapper.turnId);
 		const items: any[] = [];
@@ -451,19 +487,59 @@ export class CodexSession implements RuntimeSession {
 		if (changed) {
 			// Another route means another provider config: replace the process, resuming the same thread.
 			this.gatewayChoice = next;
-			this.rerouting = true;
-			try {
-				this.busSession?.close();
-				this.grant?.revoke();
-				this.grant = undefined;
-				await this.server?.close();
-				this.server = undefined;
-				await this.start();
-			} finally {
-				this.rerouting = false;
-			}
+			await this.restartProcess();
 		}
 		this.emit({ type: "model_changed", model });
+	}
+
+	/**
+	 * Restarts an idle process that runs on an outdated policy. Concurrent callers share one restart; while one is in
+	 * flight nothing else starts a process.
+	 */
+	private async applyPendingPolicy(): Promise<void> {
+		if (this.restarting) return this.restarting;
+		if (this.pendingPolicy && !this.mapper.running) await this.restartProcess();
+	}
+
+	/**
+	 * Replaces the process (new config, newest launch policy) and resumes the same thread. Restarts run one after another;
+	 * the pending policy is taken when a restart begins, so a change applied while it runs stays pending for the next turn.
+	 */
+	private restartProcess(): Promise<void> {
+		const previous = this.restarting ?? Promise.resolve();
+		const run = previous
+			.catch(() => undefined)
+			.then(() => {
+				this.pendingPolicy = undefined;
+				return this.replaceProcess();
+			});
+		const tracked: Promise<void> = run.finally(() => {
+			if (this.restarting === tracked) this.restarting = undefined;
+		});
+		this.restarting = tracked;
+		return tracked;
+	}
+
+	private async replaceProcess(): Promise<void> {
+		this.rerouting = true;
+		try {
+			this.busSession?.close();
+			this.grant?.revoke();
+			this.grant = undefined;
+			await this.server?.close();
+			this.server = undefined;
+			await this.start();
+		} finally {
+			this.rerouting = false;
+		}
+	}
+
+	/** MCP changes keep their live reload (`refreshTools`); every other key is read at launch and waits for the next turn. */
+	applyPolicy(next: LaunchPolicy, changed: LaunchPolicyKey[]): PolicyApplyResult {
+		const live = changed.filter((key) => key === "mcp");
+		const nextTurn = changed.filter((key) => key !== "mcp");
+		if (nextTurn.length && !this.closed) this.pendingPolicy = next;
+		return { live, nextTurn, unsupported: [] };
 	}
 	async setThinking(level: ThinkingLevel): Promise<void> {
 		const wantsMore = level === "xhigh" || level === "max";
@@ -580,6 +656,15 @@ export class CodexSession implements RuntimeSession {
 
 function sandboxMode(s: Sandbox): "danger-full-access" | "read-only" | "workspace-write" {
 	return s.type === "dangerFullAccess" ? "danger-full-access" : s.type === "readOnly" ? "read-only" : "workspace-write";
+}
+
+/** A JSON file's content, or undefined when it is missing or unreadable. */
+async function readJson(path: string): Promise<unknown> {
+	try {
+		return JSON.parse(await readFile(path, "utf8")) as unknown;
+	} catch {
+		return undefined;
+	}
 }
 
 function asObject(v: unknown): Record<string, unknown> {

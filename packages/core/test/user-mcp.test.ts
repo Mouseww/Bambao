@@ -20,4 +20,19 @@ describe("user MCP servers for non-PI runtimes", () => {
 			{ name: "web", type: "http", url: "https://x.test/mcp", headers: { Authorization: "Bearer t0k" } },
 		]);
 	});
+
+	it("keeps the first registration when a name repeats (Bambao's own list wins over forwarded PI servers)", async () => {
+		const out = await userMcpServers(
+			plugins([
+				{ name: "files", config: { type: "stdio", command: "own" } },
+				{ name: "files", config: { type: "stdio", command: "pi" } },
+			]),
+		);
+		expect(out).toEqual([{ name: "files", type: "stdio", command: "own", args: [], env: {} }]);
+	});
+
+	it("returns nothing when no plugin registers servers", async () => {
+		const none = { externalView: async () => ({}) } as never;
+		expect(await userMcpServers(none)).toEqual([]);
+	});
 });

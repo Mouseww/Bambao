@@ -22,6 +22,9 @@ import type {
 	SessionSettledInfo,
 	SessionSignal,
 	PluginToolContext,
+	PolicyContribution,
+	PolicyContributor,
+	PolicyRequest,
 	BambaoPlugin,
 	RouteHandler,
 	RpcHandler,
@@ -29,6 +32,7 @@ import type {
 	WorkspaceRef,
 } from "@bambao/plugin-sdk";
 import { AppError, type ChatMessage, type DefaultModelSurface, encodeError, type ModelRef, type GatewayConfig, type PanelInfo, type PluginFile, type PluginInfo, type PluginInstallResult, type RunAccess } from "@bambao/protocol";
+import { mergeContributions } from "./agent/launch-policy.ts";
 import { type Captured, type CapturedCommand, captureExtension, type Handler, HOOK_NAMES, type HookName } from "./agent/facade/pi-facade.ts";
 
 export interface PluginRoute {
@@ -127,6 +131,8 @@ interface Registration {
 	settled: ((info: SessionSettledInfo) => void)[];
 	/** `sessions.onActivity` listeners. */
 	activity: ((activity: SessionActivity) => void)[];
+	/** `policy.contribute` contributors (launch policy: mode, veil, skills). */
+	policies: PolicyContributor[];
 	/** PiFacade result for `factories`; lives and dies with this registration, so teardown/reload/install drop it. */
 	captured?: Promise<Captured>;
 }
@@ -230,6 +236,8 @@ export class PluginHost {
 		throw new AppError("pluginBackgroundUnsupported");
 	};
 	onChanged: () => void = () => {};
+	/** Wired by the session host: a plugin's launch-policy contribution may have changed (recompute for live chats). */
+	onPolicyChanged: () => void = () => {};
 	/** Wired by the server: pushes a `plugin.notify` frame for one plugin. */
 	notifyPlugin: (plugin: string) => void = () => {};
 	/** Wired by the server: pushes a `plugin.event` frame to the clients watching the topic. */
@@ -312,6 +320,42 @@ export class PluginHost {
 		const jobs = [...this.entries].flatMap((entry) => [...(entry.reg?.providers ?? [])].map((provider) => ({ plugin: entry.info.name, provider })));
 		for (const provider of this.hostProviders) jobs.push({ plugin: "bambao", provider });
 		return this.gather(jobs, req);
+	}
+
+	/**
+	 * Asks every active plugin's policy contributors at once and merges the answers in plugin order: a later `mode` or
+	 * `veil` wins, `skillDirs` are concatenated (de-duplicated by folder name). A contributor that throws or exceeds the
+	 * context timeout is skipped.
+	 */
+	async collectPolicy(req: PolicyRequest): Promise<PolicyContribution> {
+		const jobs = this.entries.flatMap((entry) => (entry.reg?.policies ?? []).map((fn) => ({ plugin: entry.info.name, fn })));
+		const answers = await Promise.all(jobs.map((job) => this.runPolicy(job.plugin, job.fn, req)));
+		return mergeContributions(answers);
+	}
+
+	/** One contributor call with a deadline; never throws. */
+	private async runPolicy(plugin: string, fn: PolicyContributor, req: PolicyRequest): Promise<unknown> {
+		const timeoutMs = this.options.contextTimeoutMs ?? CONTEXT_PROVIDER_TIMEOUT_MS;
+		const timedOut = Symbol("timeout");
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const deadline = new Promise<typeof timedOut>((resolve) => {
+			timer = setTimeout(() => resolve(timedOut), timeoutMs);
+		});
+		try {
+			const call = (async () => fn({ ...req }))();
+			call.catch(() => {}); // a rejection after the deadline must not surface as unhandled
+			const result = await Promise.race([call, deadline]);
+			if (result === timedOut) {
+				console.warn(`[plugin:${plugin}] 启动策略提供者超时`);
+				return undefined;
+			}
+			return result;
+		} catch (err) {
+			console.warn(`[plugin:${plugin}] 启动策略提供者失败：${errorText(err)}`);
+			return undefined;
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	/** Section-name warnings repeat on every prompt, so each distinct one is logged once. */
@@ -516,7 +560,7 @@ export class PluginHost {
 		info.status = "loaded";
 		info.error = undefined;
 		info.panels = [];
-		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [], signals: [], settled: [], activity: [] };
+		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [], signals: [], settled: [], activity: [], policies: [] };
 		entry.reg = reg;
 		try {
 			const plugin = await entry.fetch();
@@ -603,6 +647,8 @@ export class PluginHost {
 	}
 
 	private async applied(): Promise<void> {
+		// Enabling, disabling, reloading or installing a plugin can change what it contributes to the launch policy.
+		this.onPolicyChanged();
 		await this.reloadSessions().catch((err: unknown) => console.warn(`[plugins] 重新加载会话失败：${errorText(err)}`));
 		this.onChanged();
 	}
@@ -835,6 +881,16 @@ export class PluginHost {
 			hooks: {
 				gatewayTraffic: (hooks) => {
 					reg.traffic.push(hooks);
+				},
+			},
+			policy: {
+				contribute: (fn) => {
+					if (typeof fn !== "function") throw new AppError("pluginSetupShape");
+					reg.policies.push(fn);
+				},
+				// A torn-down registration has nothing left to change.
+				changed: () => {
+					if (entry.reg === reg) this.onPolicyChanged();
 				},
 			},
 			knowledgeStore: (id, factory) => {

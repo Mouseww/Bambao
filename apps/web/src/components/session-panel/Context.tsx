@@ -6,6 +6,7 @@ import { fmtTokens } from "../../lib/format.ts";
 import { defineMessages, useT } from "../../lib/i18n.ts";
 import { call, refreshStats, toast, useStore } from "../../lib/store.ts";
 import { PanelSection } from "./PanelSection.tsx";
+import { contextIsEstimate, noCompactReason } from "../../lib/parity.ts";
 
 const M = defineMessages({
 	zh: {
@@ -18,6 +19,8 @@ const M = defineMessages({
 		untilCompact: "距自动压缩还剩 {n}",
 		compact: "压缩会话",
 		compacting: "开始压缩上下文…",
+		noCompact: "当前 Agent 不支持手动压缩",
+		noCompactUntilUsage: "当前 Agent 此时不支持手动压缩",
 		usage: "累计用量",
 		input: "输入 {n}",
 		output: "输出 {n}",
@@ -57,6 +60,8 @@ const M = defineMessages({
 		untilCompact: "{n} left before auto-compact",
 		compact: "Compact",
 		compacting: "Compacting context…",
+		noCompact: "This agent cannot compact on request",
+		noCompactUntilUsage: "This agent cannot compact on request right now",
 		usage: "Usage so far",
 		input: "In {n}",
 		output: "Out {n}",
@@ -194,6 +199,8 @@ export function Context() {
 	const stats = useStore((s) => s.session?.stats);
 	const compacting = useStore((s) => s.session?.banner?.kind === "compaction");
 	const streaming = useStore((s) => s.session?.isStreaming ?? false);
+	const runtime = useStore((s) => s.session?.runtime ?? "pi");
+	const noCompact = useStore((s) => s.session?.capabilities.compaction === "none");
 	const [starting, setStarting] = useState(false);
 	if (!stats || !(stats.contextWindow > 0)) return null;
 	const label = (id: string, fallback: string) => {
@@ -227,7 +234,7 @@ export function Context() {
 			<div className="mb-2 flex items-baseline justify-between">
 				<span className="text-sm font-semibold text-ink-100">
 					{t("used", { p: usedPct })}
-					{stats.contextEstimated && <span className="ml-1.5 text-xs font-normal text-ink-500">{t("estimated")}</span>}
+					{contextIsEstimate(runtime, stats.contextEstimated) && <span className="ml-1.5 text-xs font-normal text-ink-500">{t("estimated")}</span>}
 				</span>
 				<span className="text-sm text-ink-400 tabular-nums">
 					{fmtTokens(used)} / {fmtTokens(window_)}
@@ -272,7 +279,8 @@ export function Context() {
 				<span className="min-w-0 truncate text-xs text-ink-500">{detail?.autoCompactAt ? t("untilCompact", { n: fmtTokens(Math.max(detail.autoCompactAt - used, 0)) }) : ""}</span>
 				<button
 					type="button"
-					disabled={streaming || starting || compacting}
+					disabled={noCompact || streaming || starting || compacting}
+					title={noCompact ? t(noCompactReason(runtime)) : undefined}
 					onClick={() => void compact()}
 					className="inline-flex shrink-0 items-center gap-0.5 text-xs text-ink-400 transition-colors enabled:hover:text-ink-200 disabled:opacity-40"
 				>

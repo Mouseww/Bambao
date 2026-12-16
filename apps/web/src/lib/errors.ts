@@ -116,6 +116,7 @@ const M = defineMessages({
 		embeddingFailed: "Embedding 请求失败：HTTP {status} {detail}",
 		transcribeUnsupported: "Anthropic 协议不支持语音转文字，请选择 OpenAI 或 Gemini 格式的网关",
 		transcribeFailed: "语音转写失败：HTTP {status} {detail}",
+		contextModeUnsupported: "当前 Agent 不支持这个上下文模式，FreeHand 仅 PI 支持",
 
 		kbNameEmpty: "知识库名称不能为空",
 		kbNotFound: "知识库不存在：{id}",
@@ -326,6 +327,7 @@ const M = defineMessages({
 		embeddingFailed: "The Embedding request failed: HTTP {status} {detail}",
 		transcribeUnsupported: "The Anthropic protocol cannot transcribe speech; choose an OpenAI or Gemini gateway",
 		transcribeFailed: "Transcription failed: HTTP {status} {detail}",
+		contextModeUnsupported: "This agent does not support that context mode; FreeHand is PI only",
 
 		kbNameEmpty: "The knowledge base name cannot be empty",
 		kbNotFound: "Knowledge base not found: {id}",

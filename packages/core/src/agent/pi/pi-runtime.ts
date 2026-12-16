@@ -26,7 +26,8 @@ import { UsageIndex } from "../../usage.ts";
 import type { AgentRuntime, GatewayChoice, NativeSessionInfo, ResumeInit, RuntimeHealth, RuntimeSession, SessionInit, SessionRef } from "../types.ts";
 import { PendingForks } from "./forks.ts";
 import { SessionScanner } from "./session-scan.ts";
-import { applyCompactPercent, DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
+import { DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
+import { FreehandController } from "./freehand-extension.ts";
 import { raiseRetryBudget } from "./retry.ts";
 import { PiRuntimeSession } from "./pi-session.ts";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
@@ -313,7 +314,7 @@ export class PiRuntime implements AgentRuntime {
 	}
 
 	/** One loader per session: its extension runtime is invalidated when that session is disposed or reloaded, so sharing it would break sibling sessions. */
-	private async loader(cwd: string, gate: PermissionGate, subagents: SubagentRuntime | undefined): Promise<DefaultResourceLoader> {
+	private async loader(cwd: string, gate: PermissionGate, subagents: SubagentRuntime | undefined, own: InlineExtension[] = []): Promise<DefaultResourceLoader> {
 		// Read the current caps first: the tool description states them, and it is built with the extension.
 		await subagents?.currentLimits();
 		await this.warming;
@@ -321,7 +322,7 @@ export class PiRuntime implements AgentRuntime {
 			cwd,
 			agentDir: this.agentDir,
 			// PI's own built-ins (MCP client, codemode, tool search) come first, as in the TUI.
-			extensionFactories: [...builtInExtensions, oversizedImageGuard as never, this.runtime.dynamicExtension(), pluginBuilderExtension(this.runtime.plugins), gate.extension(), ...(subagents ? [subagents.extension()] : [])],
+			extensionFactories: [...builtInExtensions, oversizedImageGuard as never, this.runtime.dynamicExtension(), pluginBuilderExtension(this.runtime.plugins), gate.extension(), ...(subagents ? [subagents.extension()] : []), ...own],
 			// The app has its own `subagent` tool; the pi-subagents package would register a second one under the same name.
 			extensionsOverride: (base) => ({ ...base, extensions: base.extensions.filter((x) => !/pi-subagents/i.test(`${x.path} ${x.resolvedPath}`)) }),
 		});
@@ -390,13 +391,18 @@ export class PiRuntime implements AgentRuntime {
 		// "Image omitted: could not be resized". The web UI already shrinks attachments.
 		skipPiImageAutoResize(settingsManager);
 		raiseRetryBudget(settingsManager);
+		const sessionId = sessionManager.getSessionId();
+		const policy = await init.policy?.(sessionId).catch(() => undefined);
+		// Built before the session (its extension goes into the loader); the session binds itself to it.
+		const freehand = new FreehandController({ file: join(this.runtime.dataDir, "runtimes", "pi", sessionId, "context.md") });
+		// The model edits that file with its file tools; while FreeHand is on (the session keeps gate.contextFile in step) no approval is asked.
 		const { session } = await createAgentSession({
 			cwd,
 			agentDir: this.agentDir,
 			modelRuntime: this.modelRuntime,
 			sessionManager,
 			settingsManager,
-			resourceLoader: await this.loader(cwd, gate, subagents),
+			resourceLoader: await this.loader(cwd, gate, subagents, [freehand.extension()]),
 		});
 		const adapter = new PiRuntimeSession({
 			session,
@@ -406,10 +412,13 @@ export class PiRuntime implements AgentRuntime {
 			notifyError: (message) => bridge.context().notify(message, "error"),
 			keepFork: (manager) => this.forks.keep(session.sessionId, manager),
 			onDispose: () => this.forks.dropFrom(session.sessionId),
-			onModelChanged: (window) => applyCompactPercent(settingsManager, this.compactPercent(), window),
+			settingsManager,
+			autoCompaction: policy?.autoCompaction,
+			compactPercent: policy?.compactPercent ?? this.compactPercent(),
+			freehand,
 		});
 		// The threshold is a share of this model's window, so it is set after the session knows its model.
-		applyCompactPercent(settingsManager, this.compactPercent(), session.model?.contextWindow ?? 0);
+		adapter.syncCompaction();
 		hooks?.created?.(adapter);
 		subagents?.restore(session.messages);
 		gate.ask = (prompt, signal) => bridge.askPermission(prompt, signal);
@@ -465,9 +474,9 @@ export class PiRuntime implements AgentRuntime {
 
 	private usageIndex: UsageIndex | undefined;
 
-	async collectUsage(days: number): Promise<UsageStats> {
+	async collectUsage(days: number, extra: Parameters<UsageIndex["collect"]>[3] = []): Promise<UsageStats> {
 		// PI's own listAll() parses every transcript just to name the files; the folder listing is enough, and the index reads only what changed.
 		this.usageIndex ??= new UsageIndex(join(this.runtime.dataDir, "cache", "pi-usage.json"));
-		return this.usageIndex.collect(await this.sessionScanner.listPaths(), Number.isInteger(days) && days > 0 ? days : 0);
+		return this.usageIndex.collect(await this.sessionScanner.listPaths(), Number.isInteger(days) && days > 0 ? days : 0, new Date(), extra);
 	}
 }

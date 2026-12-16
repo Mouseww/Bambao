@@ -5,7 +5,7 @@ import { Collapse } from "./ui.tsx";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, FileDiff, GitBranch, LoaderCircle, Pencil, RotateCcw, Square, Target, Trash2, Volume2 } from "lucide-react";
 import { type ReactNode, cloneElement, isValidElement, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote, CHOICE_TOOL, type ChoiceOutcome, parseChoiceResult } from "@bambao/protocol";
+import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote, CHOICE_TOOL, type ChoiceOutcome, type ParityFeature, parseChoiceResult } from "@bambao/protocol";
 import { FileText } from "lucide-react";
 import { DownloadButton } from "./FileDownloadButton.tsx";
 import { formatSize } from "../lib/attachments.ts";
@@ -18,6 +18,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { toolNote } from "../lib/toolNote.ts";
 import { imagesOf } from "../lib/images.ts";
 import { usePrefs } from "../lib/prefs.ts";
+import { onlySupported } from "../lib/parity.ts";
 import { deleteMessage, editMessage, fetchToolResult, forkMessage, openChangesTab, openFile, pluginActive, pluginCall, retryMessage, type ToolRun, toast, useStore } from "../lib/store.ts";
 import { advanceFreshTracker, createFreshTracker } from "../lib/freshMessages.ts";
 import { assistantTurnLive, ponderingGate, showsPondering, showsThinkingStatus, turnPresentation } from "../lib/turnLive.ts";
@@ -104,7 +105,6 @@ const M = defineMessages({
 		fork: "从此处 Fork 新会话",
 		delete: "删除",
 		edit: "编辑后重新发送",
-		notSupported: "当前 Agent 不支持",
 		cancel: "取消",
 		resend: "重新发送",
 		confirmDelete: "从上下文中删除这条消息？",
@@ -177,7 +177,6 @@ const M = defineMessages({
 		fork: "Fork a new chat from here",
 		delete: "Delete",
 		edit: "Edit and resend",
-		notSupported: "Not supported by this agent",
 		cancel: "Cancel",
 		resend: "Resend",
 		confirmDelete: "Remove this message from the context?",
@@ -894,8 +893,9 @@ function Actions({ index, indices, text, canRetry, align, onEdit }: { index: num
 	const canRewind = canRetry && caps?.rewind !== false;
 	const canFork = canRetry && caps?.fork !== false;
 	const canDelete = canRetry && caps?.deleteMessage !== false;
-	// A disabled button gets no pointer events, so the reason goes on a wrapper that does.
-	const reason = (supported: boolean | undefined, node: ReactNode) => (supported === false ? <span title={t("notSupported")}>{node}</span> : node);
+	const lang = usePrefs((s) => s.lang);
+	// A disabled button gets no pointer events, so the reason goes on a wrapper that does: which agents have the action.
+	const reason = (supported: boolean | undefined, feature: ParityFeature, node: ReactNode) => (supported === false ? <span title={onlySupported(feature, lang)}>{node}</span> : node);
 	const btn = "rounded-md p-1.5 text-ink-500 transition-[background-color,color,transform] duration-150 hover:bg-ink-800 hover:text-ink-100 active:scale-90 disabled:pointer-events-none disabled:opacity-30";
 	return (
 		<div className={clsx("mt-1 flex gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100 nohover:opacity-100", align === "end" && "justify-end")}>
@@ -932,24 +932,28 @@ function Actions({ index, indices, text, canRetry, align, onEdit }: { index: num
 			{onEdit &&
 				reason(
 					caps?.rewind,
+					"rewind",
 					<button type="button" className={btn} title={t("edit")} disabled={!canRewind} onClick={onEdit}>
 						<Pencil className="size-3.5" />
 					</button>,
 				)}
 			{reason(
 				caps?.rewind,
+				"rewind",
 				<button type="button" className={btn} title={t("retry")} disabled={!canRewind} onClick={() => void retryMessage(index)}>
 					<RotateCcw className="size-3.5" />
 				</button>,
 			)}
 			{reason(
 				caps?.fork,
+				"fork",
 				<button type="button" className={btn} title={t("fork")} disabled={!canFork} onClick={() => void forkMessage(index)}>
 					<GitBranch className="size-3.5" />
 				</button>,
 			)}
 			{reason(
 				caps?.deleteMessage,
+				"deleteMessage",
 				<button
 					type="button"
 					className={clsx(btn, "hover:text-rose-400")}

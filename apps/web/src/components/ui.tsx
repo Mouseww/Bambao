@@ -104,13 +104,15 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 	);
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+/** `note`: a line under the subtitle, such as a notice about which agents a page applies to. */
+export function PageHeader({ title, subtitle, actions, note }: { title: string; subtitle?: string; actions?: ReactNode; note?: ReactNode }) {
 	const onClose = useContext(ModalClose);
 	return (
 		<header className="flex flex-wrap items-end gap-x-4 gap-y-2 px-4 pt-5 pb-3 @3xl:px-8 @3xl:pt-8 @3xl:pb-4">
 			<div className="order-1 min-w-[min(100%,15rem)] flex-1">
 				<h1 className="font-display text-xl font-semibold tracking-[-0.012em] @3xl:text-2xl">{title}</h1>
 				{subtitle && <p className="mt-1 text-sm text-ink-400">{subtitle}</p>}
+				{note && <div className="mt-2">{note}</div>}
 			</div>
 			{actions && <div className="order-2 flex items-center gap-2 @max-3xl:order-3 @max-3xl:w-full @max-3xl:justify-end">{actions}</div>}
 			{onClose && <CloseButton onClose={onClose} className="order-3 self-start @max-3xl:order-2 @3xl:-mr-3" />}
@@ -118,9 +120,10 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 	);
 }
 
-export function Badge({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "ember" | "moss" | "rose" | "sky" }) {
+export function Badge({ children, tone = "muted", title }: { children: ReactNode; tone?: "muted" | "ember" | "moss" | "rose" | "sky"; title?: string }) {
 	return (
 		<span
+			title={title}
 			className={clsx(
 				"inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
 				tone === "muted" && "bg-ink-800 text-ink-300",

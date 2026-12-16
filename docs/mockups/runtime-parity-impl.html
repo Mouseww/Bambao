@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Runtime parity: mockup vs implementation</title>
+<style>
+	body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 24px; color: #1a1a1a; background: #fafafa; }
+	h1 { font-size: 22px; margin: 0 0 4px; }
+	p.lead { color: #666; margin: 0 0 24px; font-size: 13px; }
+	section { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 16px; margin-bottom: 24px; }
+	h2 { font-size: 16px; margin: 0 0 6px; }
+	.verdict { font-size: 13px; margin: 0 0 12px; }
+	.ok { color: #15803d; font-weight: 600; }
+	.diff { color: #b45309; font-weight: 600; }
+	.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+	figure { margin: 0; }
+	figcaption { font-size: 12px; color: #888; margin-bottom: 6px; }
+	img { width: 100%; border: 1px solid #eee; border-radius: 8px; background: #fff; }
+</style>
+</head>
+<body>
+<h1>Runtime parity: approved mockup vs real implementation</h1>
+<p class="lead">Rendered 2026-12-16 from the working tree (vite dev + local server, headless Edge 1600x1000, lang zh). Chat screens use an invented chat loaded into the web store; every pixel is drawn by the real components. Tooltips are native title attributes, checked by reading the attribute.</p>
+
+<section><h2>01 对话设置 · 自动压缩 / 压缩阈值</h2>
+<p class="verdict"><span class="ok">MATCH</span> Both 部分支持 badges (muted) present; hint text identical; title tooltip text identical (3 lines).</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-01-compaction.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-01.png"></figure></div></section>
+
+<section><h2>02-a 运行设置 · 上下文模式 (PI draft)</h2>
+<p class="verdict"><span class="ok">MATCH</span> 仅 PI badge (sky); 自动压缩 selected; FreeHand enabled; hint identical.</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-02-context-mode-a.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-02-a.png"></figure></div></section>
+
+<section><h2>02-b 运行设置 · 上下文模式 (Claude Code draft)</h2>
+<p class="verdict"><span class="ok">MATCH</span> FreeHand greyed (aria-disabled, cursor-not-allowed); title "仅 PI 支持，当前对话用的是 Claude Code".</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-02-context-mode-b.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-02-b.png"></figure></div></section>
+
+<section><h2>03 消息操作 (Codex chat)</h2>
+<p class="verdict"><span class="ok">MATCH</span> Retry/fork/delete disabled; wrapper titles: retry and fork "仅 PI、Claude Code 支持", delete "仅 PI 支持". Hover also shows 输入/输出 stats (data of the invented chat).</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-03-message-actions.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-03.png"></figure></div></section>
+
+<section><h2>04 上下文用量 (Qwen Code / ACP chat)</h2>
+<p class="verdict"><span class="ok">MATCH</span> 估算 badge (muted) after 上下文用量; 压缩上下文 disabled with title "当前 Agent 不支持手动压缩".</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-04-context-meter.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-04.png"></figure></div></section>
+
+<section><h2>05 模式 · 可用工具</h2>
+<p class="verdict"><span class="ok">MATCH</span> 部分支持 badge + text identical, placed under the tool hint.</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-05-modes.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-05.png"></figure></div></section>
+
+<section><h2>06 隐私面罩 · 启用脱敏</h2>
+<p class="verdict"><span class="ok">MATCH</span> (intended wording) text says 隐私面罩 instead of 遮罩; 转发中 status chip at right of the header is outside the mockup crop.</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-06-veil.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-06.png"></figure></div></section>
+
+<section><h2>07 AI 网关 · 订阅登录</h2>
+<p class="verdict"><span class="ok">MATCH</span> 仅 PI badge (sky) beside 订阅登录; no title, as in the mockup.</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-07-subscriptions.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-07.png"></figure></div></section>
+
+<section><h2>08-a MCP · 从其他工具导入 button</h2>
+<p class="verdict"><span class="ok">MATCH</span> Button between MCP 市场 and 添加服务器, outline style, download icon.</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-08-mcp-import-a.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-08-a.png"></figure></div></section>
+
+<section><h2>08-b MCP · 导入对话框 (fixture configs)</h2>
+<p class="verdict"><span class="diff">DIFFERENT</span> context7 (OpenCode) is checked by default, so the button first reads 导入 4 个; the shot shows it after unchecking context7 by click. OpenCode group shows its path (intended).</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-08-mcp-import-b.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-08-b.png"></figure></div></section>
+
+<section><h2>09 技能 · parity note</h2>
+<p class="verdict"><span class="ok">MATCH</span> Sky info strip with icon, text identical.</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-09-skills.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-09.png"></figure></div></section>
+
+<section><h2>10 设置已更新 toast (Claude Code chat)</h2>
+<p class="verdict"><span class="ok">MATCH</span> Real policy_pending event gives "设置已更新，下一轮开始生效" at bottom right; none for PI. Breadcrumb lacks project/branch only because the test home has no workspace.</p>
+<div class="pair"><figure><figcaption>Mockup</figcaption><img src="runtime-parity-10-applied-toast.png"></figure><figure><figcaption>Implementation</figcaption><img src="runtime-parity-impl-10.png"></figure></div></section>
+</body>
+</html>

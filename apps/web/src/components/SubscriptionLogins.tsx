@@ -10,6 +10,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { openExternal } from "../lib/links.ts";
 import { call, refreshModels, toast } from "../lib/store.ts";
 import { Badge, Button, Input } from "./ui.tsx";
+import { OnlyBadge } from "./ParityBadge.tsx";
 
 const POLL_MS = 1000;
 /** How often a signed-in plan's allowance is read again while the panel is open. */
@@ -148,7 +149,10 @@ export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
 			<div className="mx-auto max-w-2xl space-y-5 p-4 @3xl:p-6">
 				<div className="flex items-start justify-between gap-4">
 					<div>
-						<h2 className="font-display text-lg font-semibold">{t("title")}</h2>
+						<h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+							{t("title")}
+							<OnlyBadge feature="subscriptionLogin" />
+						</h2>
 						<p className="mt-1 text-sm text-ink-500">{t("hint")}</p>
 					</div>
 					<Button onClick={onClose}>{t("close")}</Button>

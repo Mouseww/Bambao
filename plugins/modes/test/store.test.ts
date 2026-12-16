@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BUNDLED } from "../src/bundled.ts";
-import { allowedTools, bodyOf, composeSystemPrompt, makeStore, modeFor, newMode, planTools, sanitizeMode, seedModes, stripHostPersona, type AgentMode, type ModesState } from "../src/store.ts";
+import { allowedTools, bodyOf, composeSystemPrompt, makeStore, modeFor, newMode, planTools, sanitizeMode, seedModes, stripHostPersona, toPolicy, type AgentMode, type ModesState } from "../src/store.ts";
 
 let dir: string;
 
@@ -310,5 +310,24 @@ describe("planTools", () => {
 
 	it("does nothing when PI reports no registered tools", () => {
 		expect(planTools(open, defaults, [])).toBeNull();
+	});
+});
+
+describe("toPolicy", () => {
+	it("is null without a mode or with an empty text", () => {
+		expect(toPolicy(undefined)).toBeNull();
+		expect(toPolicy({ ...newMode(), body: "   " })).toBeNull();
+	});
+
+	it("carries id, title, compose, the trimmed text and a copy of the tools", () => {
+		const mode: AgentMode = { ...newMode(), id: "m1", title: "Research", compose: "strict", body: "  Read only.  ", tools: ["read", "grep"] };
+		const policy = toPolicy(mode);
+		expect(policy).toEqual({ id: "m1", title: "Research", compose: "strict", prompt: "Read only.", tools: ["read", "grep"] });
+		expect(policy?.tools).not.toBe(mode.tools);
+	});
+
+	it("resolves bundled text", () => {
+		const research = seed().modes.find((m) => m.id === "builtin-research")!;
+		expect(toPolicy(research)?.prompt).toBe(BUNDLED[research.file!]!.trim());
 	});
 });

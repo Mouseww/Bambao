@@ -1,7 +1,8 @@
 import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { Cable, Plus, Store, Trash2, Zap } from "lucide-react";
+import { Cable, Download, Plus, Store, Trash2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
+import { McpImportDialog } from "./McpImportDialog.tsx";
 import { McpMarket } from "./McpMarket.tsx";
 import type { McpExposure, McpProbeResult, McpServerInfo, McpServerSpec } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -21,6 +22,7 @@ const M = defineMessages({
 		subtitle: "接入 Model Context Protocol 工具服务器：stdio 本地进程或 Streamable HTTP 远程服务",
 		addServer: "添加服务器",
 		market: "MCP 市场",
+		importOther: "从其他工具导入",
 		emptyTitle: "还没有 MCP 服务器",
 		emptyBody: "添加服务器后，其工具会在新会话及已打开的会话中可用。",
 		valuePlaceholder: "value 或 ${ENV_VAR}",
@@ -66,6 +68,7 @@ const M = defineMessages({
 		subtitle: "Connect Model Context Protocol tool servers: local stdio processes or remote Streamable HTTP services",
 		addServer: "Add server",
 		market: "MCP market",
+		importOther: "Import from other tools",
 		emptyTitle: "No MCP servers yet",
 		emptyBody: "Once added, a server's tools become available in new and open sessions.",
 		valuePlaceholder: "value or ${ENV_VAR}",
@@ -122,6 +125,7 @@ export function McpView() {
 	const [list, setList] = useState<McpServerInfo[]>([]);
 	const [editing, setEditing] = useState<{ info: McpServerInfo; isNew: boolean } | null>(null);
 	const [market, setMarket] = useState(false);
+	const [importing, setImporting] = useState(false);
 
 	const load = async () => {
 		const servers = await pluginCall<McpServerInfo[]>("mcp", "list");
@@ -132,7 +136,7 @@ export function McpView() {
 	}, []);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
+		<div className="relative flex min-h-0 flex-1 flex-col">
 			<PageHeader
 				title={t("title")}
 				subtitle={t("subtitle")}
@@ -146,6 +150,9 @@ export function McpView() {
 							}}
 						>
 							<Store className="size-4" /> {t("market")}
+						</Button>
+						<Button variant="outline" onClick={() => setImporting(true)}>
+							<Download className="size-4" /> {t("importOther")}
 						</Button>
 						<Button
 							variant="primary"
@@ -215,6 +222,7 @@ export function McpView() {
 					)}
 				</div>
 			)}
+			{importing && <McpImportDialog onClose={() => setImporting(false)} onImported={load} />}
 		</div>
 	);
 }

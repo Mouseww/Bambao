@@ -10,12 +10,15 @@ const expand = (v: string) => v.replace(/\$\{([A-Za-z_]\w*)\}/g, (_, n: string) 
 const record = (v: unknown): Record<string, string> =>
 	v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === "string").map(([k, x]) => [k, expand(x as string)])) : {};
 
-/** Enabled servers, minus names the tool bus already uses. */
+/**
+ * Enabled servers, minus names the tool bus already uses. The MCP plugin registers Bambao's own list plus PI's
+ * mcp.json, so this is the single source for every non-PI runtime; a name registered twice keeps the first.
+ */
 export async function userMcpServers(plugins: PluginHost, reserved: readonly string[] = ["bambao"]): Promise<UserMcpServer[]> {
 	const out: UserMcpServer[] = [];
 	for (const { name, config } of (await plugins.externalView()).mcpServers ?? []) {
 		const c = config as unknown as Record<string, unknown>;
-		if (!c || c.enabled === false || reserved.includes(name) || !/^[\w-]{1,64}$/.test(name)) continue;
+		if (!c || c.enabled === false || reserved.includes(name) || !/^[\w-]{1,64}$/.test(name) || out.some((s) => s.name === name)) continue;
 		if (c.type === "http" && typeof c.url === "string") out.push({ name, type: "http", url: expand(c.url), headers: record(c.headers) });
 		else if (typeof c.command === "string" && c.command) {
 			out.push({ name, type: "stdio", command: expand(c.command), args: Array.isArray(c.args) ? c.args.filter((a): a is string => typeof a === "string").map(expand) : [], env: record(c.env), ...(typeof c.cwd === "string" ? { cwd: c.cwd } : {}) });

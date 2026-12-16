@@ -1,8 +1,11 @@
+import { lstatSync } from "node:fs";
+import { resolve } from "node:path";
 import { Type } from "typebox";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import type { PluginTool } from "@bambao/plugin-sdk";
 import type { PermissionMode, PermissionPrompt, RunAccess } from "@bambao/protocol";
 import { escapesWorktree } from "./worktree.ts";
+import { modeAllows } from "./agent/launch-policy.ts";
 import { decide, EXIT_PLAN_MODE, INSTALL_PLUGIN_TOOL, isProjectPath, ruleKey, toolKind } from "./permissions.ts";
 
 const PLAN_PROMPT = `# Plan mode
@@ -16,6 +19,18 @@ const PLAN_GUIDELINES = [
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: {} });
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+/** Windows paths compare without regard to case; elsewhere exactly. */
+const samePath = (a: string, b: string) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+/** Tools that may touch the FreeHand context file without approval. */
+const CONTEXT_FILE_TOOLS: ReadonlySet<string> = new Set(["read", "grep", "edit"]);
+/** True when something exists at `path` and is a symlink or junction; a missing file is not a link. */
+function isLink(path: string): boolean {
+	try {
+		return lstatSync(path).isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
 
 function describe(toolName: string, input: Record<string, unknown>): Pick<Extract<PermissionPrompt, { kind: "tool" }>, "summary" | "detail"> {
 	if (toolName === INSTALL_PLUGIN_TOOL) {
@@ -105,6 +120,10 @@ export class PermissionGate {
 	readonly allowed = new Set<string>();
 	/** Set for a chat that works in its own worktree: writes into the repository outside it are refused. */
 	guard: { repo: string; keep: string } | undefined;
+	/** This session's own FreeHand context file: reading or editing exactly that file never needs approval. */
+	contextFile: string | undefined;
+	/** Canonical tool names the active mode allows (set by the PolicyCoordinator); undefined or empty means no restriction. Applies in every permission mode. */
+	modeTools: readonly string[] | undefined;
 	ask: ((prompt: PermissionPrompt, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
 	onModeChange: ((mode: PermissionMode) => void) | undefined;
 
@@ -119,6 +138,19 @@ export class PermissionGate {
 		const list = this.blocked;
 		this.blocked = [];
 		return list;
+	}
+
+	/**
+	 * A read, grep or edit aimed at exactly this session's FreeHand context file. Commands and whole-file writes never
+	 * count, and neither does a link (symlink or junction) sitting at that path, which could point anywhere.
+	 */
+	private isContextFileCall(toolName: string, input: Record<string, unknown>, cwd: string): boolean {
+		if (!this.contextFile || !CONTEXT_FILE_TOOLS.has(toolName)) return false;
+		const target = str(input.path).replace(/^@/, "");
+		if (!target) return false;
+		const full = resolve(cwd, target);
+		if (!samePath(full, resolve(this.contextFile))) return false;
+		return !isLink(full);
 	}
 
 	/** Why an unattended call was refused, in terms of the access level that would allow it. */
@@ -141,6 +173,9 @@ export class PermissionGate {
 		if (this.guard && toolKind(toolName) === "edit" && escapesWorktree(str(input.path), call.cwd, this.guard)) {
 			return { block: true, reason: `Blocked: this chat works in its own git worktree (${this.guard.keep}). Do not write the project folder directly; use a path inside the worktree.` };
 		}
+		if (this.modeTools?.length && !modeAllows(this.modeTools, toolName))
+			return { block: true, reason: `Blocked: the active mode only allows these tools: ${this.modeTools.join(", ")}. "${toolName}" is not one of them; do the task without it.` };
+		if (this.isContextFileCall(toolName, input, call.cwd)) return;
 		if (this.unattended) {
 			if (toolName !== INSTALL_PLUGIN_TOOL && this.unattendedAllow?.some((p) => (p.endsWith("*") ? toolName.startsWith(p.slice(0, -1)) : toolName === p))) return;
 			const v = decide(ACCESS_MODE[this.unattended], { toolName, input, readOnly }, { cwd: call.cwd, allowed: this.allowed });

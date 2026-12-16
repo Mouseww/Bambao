@@ -352,6 +352,41 @@ export interface SessionActivity {
 	at: number;
 }
 
+// ---------- Launch policy (docs/runtime-parity-impl-plan.md 1.2) ----------
+
+/** Asked of each policy contributor for one chat (or a chat about to start). */
+export interface PolicyRequest {
+	sessionId?: string;
+	runtime: RuntimeKind;
+	cwd: string;
+}
+
+export interface ModePolicy {
+	id: string;
+	title: string;
+	compose: "append" | "replace" | "strict";
+	/** Mode body (markdown). Runtimes compose it with their own host prompt. */
+	prompt: string;
+	/** Canonical PI tool names; empty = no restriction. */
+	tools: string[];
+}
+
+export interface VeilPolicy {
+	/** Redaction on (隐私面罩 启用脱敏). */
+	enabled: boolean;
+	/** `http://127.0.0.1:<port>` of the running VeilRelay, or null. */
+	relayBaseUrl: string | null;
+}
+
+export interface PolicyContribution {
+	mode?: ModePolicy | null;
+	veil?: VeilPolicy;
+	/** Absolute skill folders (each holds a SKILL.md). Concatenated across plugins, de-duplicated by folder name. */
+	skillDirs?: string[];
+}
+
+export type PolicyContributor = (req: PolicyRequest) => PolicyContribution | undefined | Promise<PolicyContribution | undefined>;
+
 /** Read-only view of chats, for plugins that learn from them. Nothing here can change a chat. */
 export interface PluginSessions {
 	/** Called when any chat's agent starts a turn or a tool. A throwing listener is ignored. */
@@ -411,6 +446,11 @@ export interface PluginContext {
 	context: { provide(provider: ContextProvider): void };
 	/** Hooks on gateway-relay traffic (see GatewayTrafficHooks). Removed when the plugin is disabled. */
 	hooks: { gatewayTraffic(hooks: GatewayTrafficHooks): void };
+	/**
+	 * Launch policy (mode, veil, skills) every runtime applies when it starts its process.
+	 * `contribute` adds this plugin's part; `changed` tells the host to recompute it for live chats.
+	 */
+	policy: { contribute(fn: PolicyContributor): void; changed(): void };
 	/** Register a knowledge store backend under an id (e.g. "qdrant"). */
 	knowledgeStore(id: string, factory: KnowledgeStoreFactory): void;
 	/** Mount an HTTP route at /plugins/<name><path>. Server host only. */

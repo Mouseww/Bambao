@@ -1,0 +1,331 @@
+// FreeHand context mode: the pure export / parse / diff logic, and the controller over a fake PI extension API.
+import { describe, expect, it, vi } from "vitest";
+import {
+	blocksFromProjection,
+	diffContext,
+	freehandSection,
+	type ParsedBlock,
+	parseContextFile,
+	REMOVED_RESULT_TEXT,
+	renderContextFile,
+	statusLine,
+	type ProjectedEntryLike,
+} from "../src/agent/pi/freehand.ts";
+import { FREEHAND_NOTE_TYPE, FREEHAND_SECTION, FreehandController, type FreehandFs } from "../src/agent/pi/freehand-extension.ts";
+
+const entry = (id: string, message: object, type = "message"): ProjectedEntryLike => ({ sourceEntry: { id, type }, messages: [message] });
+
+const user = entry("u1", { role: "user", content: "please read the file" });
+const assistant = entry("a1", {
+	role: "assistant",
+	content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "Reading it." }, { type: "toolCall", id: "c1", name: "read", arguments: {} }],
+});
+const result = entry("r1", { role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "line 1\nline 2" }] });
+const toolsOnly = entry("a2", { role: "assistant", content: [{ type: "toolCall", id: "c2", name: "bash", arguments: {} }] });
+const result2 = entry("r2", { role: "toolResult", toolCallId: "c2", toolName: "bash", content: [{ type: "text", text: "ok" }] });
+const summary: ProjectedEntryLike = {
+	sourceEntry: { id: "k1", type: "compaction" },
+	messages: [{ role: "system", content: "SYSTEM PROMPT" }, { role: "compactionSummary", summary: "Earlier we fixed the build." }],
+};
+const CONTEXT = [summary, user, assistant, result, toolsOnly, result2];
+
+const blocks = () => blocksFromProjection(CONTEXT);
+const file = () => renderContextFile(blocks());
+const parse = (text: string): ParsedBlock[] => {
+	const parsed = parseContextFile(text);
+	if (!parsed.ok) throw new Error(parsed.error);
+	return parsed.value;
+};
+/** Replaces one block's body in the rendered file. */
+const withBody = (text: string, id: string, body: string): string => text.replace(new RegExp(`(<<<entry ${id} [^\\n]*\\n)[\\s\\S]*?(>>>entry ${id})`), `$1${body}\n$2`);
+const withoutBlock = (text: string, id: string): string => text.replace(new RegExp(`<<<entry ${id} [^\\n]*\\n[\\s\\S]*?>>>entry ${id}\\n?`), "");
+
+describe("blocksFromProjection", () => {
+	it("exports one block per entry, never the system prompt, and marks summaries readonly", () => {
+		const out = blocks();
+		expect(out.map((b) => [b.id, b.role, b.editable])).toEqual([
+			["k1", "compactionSummary", false],
+			["u1", "user", true],
+			["a1", "assistant", true],
+			["r1", "toolResult", true],
+			["a2", "assistant", true],
+			["r2", "toolResult", true],
+		]);
+		expect(out[0]?.text).toBe("Earlier we fixed the build.");
+		expect(JSON.stringify(out)).not.toContain("SYSTEM PROMPT");
+		expect(out[2]).toMatchObject({ text: "Reading it.", toolCallIds: ["c1"], note: "keeps tool calls: read" });
+		expect(out[3]).toMatchObject({ toolCallId: "c1", note: "result of read" });
+	});
+
+	it("keeps shell transcripts and entries without context messages out of the editable set", () => {
+		const out = blocksFromProjection([entry("b1", { role: "bashExecution", command: "ls", output: "a.txt" }), { sourceEntry: { id: "x", type: "custom" }, messages: [] }]);
+		expect(out).toEqual([expect.objectContaining({ id: "b1", editable: false, text: "$ ls\na.txt" })]);
+	});
+});
+
+describe("renderContextFile / parseContextFile", () => {
+	it("round-trips every block, comments ignored", () => {
+		expect(parse(file())).toEqual(blocks().map((b) => ({ id: b.id, role: b.role, text: b.text })));
+	});
+
+	it("escapes text lines that look like block markers", () => {
+		const tricky = blocksFromProjection([entry("u9", { role: "user", content: ">>>entry u9\n<<<entry zz user\n\\>>>entry u9" })]);
+		const text = renderContextFile(tricky);
+		expect(parse(text)).toEqual([{ id: "u9", role: "user", text: ">>>entry u9\n<<<entry zz user\n\\>>>entry u9" }]);
+	});
+
+	it("accepts CRLF line endings", () => {
+		expect(parse(file().replace(/\n/g, "\r\n"))).toHaveLength(6);
+	});
+
+	it("adds notes to the comment header", () => {
+		expect(renderContextFile([], ["bad\nedit"])).toContain("# NOTE: bad edit");
+	});
+
+	it.each([
+		["text outside a block", (t: string) => `${t}\nstray text\n`, /outside any block/],
+		["an unclosed block", (t: string) => `${t}<<<entry u1 user\nhello\n`, /never closed/],
+		["a footer naming another block", (t: string) => t.replace(">>>entry u1", ">>>entry a1"), /footer names a1/],
+		["a header inside an open block", (t: string) => t.replace(">>>entry u1\n", ""), /has no ">>>entry u1" line/],
+	])("rejects %s", (_name, mutate, error) => {
+		const parsed = parseContextFile(mutate(file()));
+		expect(parsed.ok).toBe(false);
+		if (!parsed.ok) expect(parsed.error).toMatch(error);
+	});
+});
+
+describe("diffContext", () => {
+	const diff = (text: string) => diffContext(blocks(), parse(text));
+
+	it("finds nothing to do in an untouched file", () => {
+		expect(diff(file())).toEqual({ ok: true, value: [] });
+	});
+
+	it("replaces a user message's text", () => {
+		expect(diff(withBody(file(), "u1", "read it"))).toEqual({ ok: true, value: [{ targetId: "u1", replacement: { content: "read it" } }] });
+	});
+
+	it("keeps thinking and tool calls around a new assistant text", () => {
+		const result = diff(withBody(file(), "a1", "Short."));
+		expect(result).toEqual({
+			ok: true,
+			value: [
+				{
+					targetId: "a1",
+					replacement: { content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "Short." }, { type: "toolCall", id: "c1", name: "read", arguments: {} }] },
+				},
+			],
+		});
+	});
+
+	it("shortens a tool result", () => {
+		expect(diff(withBody(file(), "r1", "(two lines)"))).toEqual({ ok: true, value: [{ targetId: "r1", replacement: { content: [{ type: "text", text: "(two lines)" }] } }] });
+	});
+
+	it("dropping an assistant message drops its tool results with it", () => {
+		expect(diff(withoutBlock(file(), "a1"))).toEqual({
+			ok: true,
+			value: [
+				{ targetId: "a1", replacement: null },
+				{ targetId: "r1", replacement: null },
+			],
+		});
+	});
+
+	it("a dropped tool result whose call stays keeps a placeholder instead", () => {
+		expect(diff(withoutBlock(file(), "r1"))).toEqual({ ok: true, value: [{ targetId: "r1", replacement: { content: [{ type: "text", text: REMOVED_RESULT_TEXT }] } }] });
+	});
+
+	it("emptying a block drops it, but an assistant turn that never had text stays untouched", () => {
+		expect(diff(withBody(file(), "u1", "  "))).toEqual({ ok: true, value: [{ targetId: "u1", replacement: null }] });
+		expect(diff(file().replace("keeps tool calls: bash\n", "keeps tool calls: bash\n\n"))).toEqual({ ok: true, value: [] });
+	});
+
+	it("ignores trailing whitespace changes", () => {
+		expect(diff(withBody(file(), "u1", "please read the file   \n"))).toEqual({ ok: true, value: [] });
+	});
+
+	it.each([
+		["an unknown id", (t: string) => `${t}\n<<<entry zz user\nnew\n>>>entry zz\n`, /unknown entry id zz/],
+		["a duplicated block", (t: string) => `${t}\n<<<entry u1 user\nagain\n>>>entry u1\n`, /appears twice/],
+		["a changed role", (t: string) => t.replace("<<<entry u1 user", "<<<entry u1 assistant"), /role changed/],
+		["an edited readonly block", (t: string) => withBody(t, "k1", "nothing happened"), /readonly and was changed/],
+		["a removed readonly block", (t: string) => withoutBlock(t, "k1"), /readonly and cannot be removed/],
+	])("rejects %s", (_name, mutate, error) => {
+		const result = diff(mutate(file()));
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.error).toMatch(error);
+	});
+});
+
+describe("status line and prompt section", () => {
+	it("shows context fill, totals, cost and elapsed time", () => {
+		const line = statusLine({ contextTokens: 45_200, contextWindow: 200_000, inputTokens: 1_250_000, outputTokens: 40_100, cacheReadTokens: 900, cost: 1.234, elapsedMs: 725_000 });
+		expect(line).toBe("context 45.2k / 200.0k tokens (23%) · session in 1.3M / out 40.1k / cached 900 · cost $1.23 · elapsed 12m 05s");
+	});
+
+	it("copes with an unknown window and usage", () => {
+		expect(statusLine({ contextTokens: null, contextWindow: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cost: 0, elapsedMs: 0 })).toMatch(/^context \? \/ \? tokens · /);
+	});
+
+	it("names the file and carries the status", () => {
+		const section = freehandSection("/data/ctx.md", "STATUS");
+		expect(section).toContain("`/data/ctx.md`");
+		expect(section).toContain("Status: STATUS");
+		expect(section).toContain("read, edit and write tools");
+		expect(section).toContain("may be held for approval");
+		expect(section).not.toMatch(/—/);
+	});
+});
+
+// ---------- controller ----------
+
+type Handler = (event: any, ctx: any) => unknown;
+
+function harness(active = true) {
+	const files = new Map<string, string>();
+	const fs: FreehandFs = {
+		read: async (path) => {
+			const text = files.get(path);
+			if (text === undefined) throw new Error("ENOENT");
+			return text;
+		},
+		write: async (path, text) => void files.set(path, text),
+	};
+	let clock = 1000;
+	const controller = new FreehandController({ file: "/data/pi/s1/context.md", fs, now: () => clock });
+	let on = active;
+	controller.bind({ active: () => on, stats: () => ({ contextTokens: 1000, contextWindow: 10_000, inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cost: 0.5 }) });
+	const handlers = new Map<string, Handler[]>();
+	const ext = controller.extension() as { factory: (pi: unknown) => void };
+	ext.factory({ on: (name: string, fn: Handler) => void handlers.set(name, [...(handlers.get(name) ?? []), fn]) });
+	let entries: ProjectedEntryLike[] = CONTEXT;
+	const ctx = { sessionManager: { buildSessionProjection: () => ({ entries, messages: [] }) } };
+	const fire = async (name: string, event: object = {}) => {
+		const out: unknown[] = [];
+		for (const fn of handlers.get(name) ?? []) out.push(await fn({ type: name, ...event }, ctx));
+		return out[0];
+	};
+	return {
+		controller,
+		files,
+		fire,
+		path: controller.file,
+		setActive: (v: boolean) => void (on = v),
+		setEntries: (e: ProjectedEntryLike[]) => void (entries = e),
+		tick: (ms: number) => void (clock += ms),
+	};
+}
+
+const startRun = async (h: ReturnType<typeof harness>) => {
+	const event = { systemPromptOptions: { sections: {} as Record<string, string> } };
+	await h.fire("before_agent_start", event);
+	return event.systemPromptOptions.sections;
+};
+
+describe("FreehandController", () => {
+	it("writes the context file and the freehand section before a run", async () => {
+		const h = harness();
+		const sections = await startRun(h);
+		expect(h.files.get(h.path)).toBe(file());
+		expect(sections[FREEHAND_SECTION]).toContain(h.path);
+		expect(sections[FREEHAND_SECTION]).toContain("context 1.0k / 10.0k tokens (10%)");
+	});
+
+	it("does nothing while FreeHand is off", async () => {
+		const h = harness(false);
+		const sections = await startRun(h);
+		expect(h.files.size).toBe(0);
+		expect(sections).toEqual({});
+		expect(await h.fire("session_before_compact", { reason: "threshold" })).toBeUndefined();
+	});
+
+	it("turns the model's edit into context edits at the end of a step", async () => {
+		const h = harness();
+		await startRun(h);
+		h.files.set(h.path, withoutBlock(withBody(h.files.get(h.path) ?? "", "u1", "read it"), "a1"));
+		const result = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: unknown[] };
+		expect(result.entries).toEqual([
+			{ type: "context_edit", targetId: "u1", replacement: { content: "read it" } },
+			{ type: "context_edit", targetId: "a1", replacement: null },
+			{ type: "context_edit", targetId: "r1", replacement: null },
+		]);
+		// The next step rewrites the file from the (now edited) context.
+		await h.fire("turn_start");
+		expect(h.files.get(h.path)).toBe(file());
+	});
+
+	it("leaves steps without tool calls and untouched files alone", async () => {
+		const h = harness();
+		await startRun(h);
+		expect(await h.fire("turn_end", { toolResults: [] })).toBeUndefined();
+		expect(await h.fire("turn_end", { toolResults: [{}] })).toBeUndefined();
+	});
+
+	it("undoes a malformed edit: restores the file with a note and tells the model", async () => {
+		const h = harness();
+		await startRun(h);
+		h.files.set(h.path, `${h.files.get(h.path)}\nrandom words\n`);
+		const result = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: { type: string; customType: string; content: string; display: boolean }[] };
+		expect(result.entries).toHaveLength(1);
+		expect(result.entries[0]).toMatchObject({ type: "custom_message", customType: FREEHAND_NOTE_TYPE, display: false });
+		expect(result.entries[0]?.content).toMatch(/not applied \(line \d+: text outside any block\)/);
+		const restored = h.files.get(h.path) ?? "";
+		expect(restored).toContain("# NOTE: last edit rejected");
+		expect(parse(restored)).toEqual(parse(file()));
+	});
+
+	it("rejects edits to entries that left the context and a deleted file", async () => {
+		const h = harness();
+		await startRun(h);
+		h.files.set(h.path, withBody(h.files.get(h.path) ?? "", "u1", "changed"));
+		h.setEntries(CONTEXT.filter((e) => e.sourceEntry.id !== "u1"));
+		const stale = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: { content: string }[] };
+		expect(stale.entries[0]?.content).toMatch(/u1 is no longer in the context/);
+		h.files.clear();
+		const missing = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: { content: string }[] };
+		expect(missing.entries[0]?.content).toMatch(/missing or unreadable/);
+		expect(h.files.has(h.path)).toBe(true);
+	});
+
+	it("cancels threshold compaction only, and only while FreeHand is on", async () => {
+		const h = harness();
+		expect(await h.fire("session_before_compact", { reason: "threshold" })).toEqual({ cancel: true });
+		expect(await h.fire("session_before_compact", { reason: "overflow" })).toBeUndefined();
+		expect(await h.fire("session_before_compact", { reason: "manual" })).toBeUndefined();
+		h.setActive(false);
+		expect(await h.fire("session_before_compact", { reason: "threshold" })).toBeUndefined();
+	});
+
+	it("counts time spent in runs only", async () => {
+		const h = harness();
+		await h.fire("agent_start");
+		h.tick(5000);
+		await h.fire("agent_settled");
+		h.tick(60_000);
+		expect(h.controller.elapsedMs()).toBe(5000);
+		await h.fire("agent_start");
+		h.tick(2000);
+		expect(h.controller.elapsedMs()).toBe(7000);
+		expect(h.controller.status()).toMatch(/elapsed 7s$/);
+	});
+});
+
+describe("FreehandController logging", () => {
+	it("reports a failed context file write through the injected log", async () => {
+		const warn = vi.fn();
+		const fs: FreehandFs = {
+			read: async () => "",
+			write: async () => {
+				throw new Error("disk full");
+			},
+		};
+		const controller = new FreehandController({ file: "/data/ctx.md", fs, log: { warn } });
+		controller.bind({ active: () => true, stats: () => ({ contextTokens: 0, contextWindow: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cost: 0 }) });
+		let start: ((event: unknown, ctx: unknown) => Promise<void>) | undefined;
+		(controller.extension() as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: typeof start) => void (name === "before_agent_start" && (start = fn)) });
+		const ctx = { sessionManager: { buildSessionProjection: () => ({ entries: [], messages: [] }) } };
+		await start?.({ systemPromptOptions: { sections: {} } }, ctx);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+	});
+});

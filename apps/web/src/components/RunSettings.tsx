@@ -6,6 +6,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { ModePicker } from "./ModePicker.tsx";
 import { chooseWorkspace, draftWorktreeOn, pluginActive, useStore } from "../lib/store.ts";
 import { BranchPicker } from "./BranchPicker.tsx";
+import { ContextModeRow } from "./ContextModeRow.tsx";
 import { RuntimeMenu, useSelectedRuntime } from "./RuntimeMenu.tsx";
 import { usePopover } from "./TitleBar.tsx";
 import { WorkspaceFolders } from "./WorkspaceFolders.tsx";
@@ -166,6 +167,7 @@ export function RunSettings({ newChat, personal, compact = false }: { newChat: b
 					<Row label={t("engine")}>
 						<RuntimeMenu mode={newChat ? "draft" : "session"} />
 					</Row>
+					<ContextModeRow agentName={runtime?.name} />
 					{/* The desktop composer row carries the mode itself; this is the phone's way to it. */}
 					{hasModes && (
 						<div className={compact ? undefined : "hidden"}>

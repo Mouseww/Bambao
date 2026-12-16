@@ -8,7 +8,9 @@ import type {
 	RuntimeHealth,
 	RuntimeKind,
 	CommandInfo,
+	ContextMode,
 	ImageContent,
+	LaunchPolicyKey,
 	MessageRef,
 	ModelInfo,
 	ModelRef,
@@ -25,6 +27,8 @@ import type { GatewayConfig } from "@bambao/protocol";
 import type { SubagentRuntime } from "@bambao/subagents";
 import type { PermissionGate } from "../permission-gate.ts";
 import type { UIBridge } from "../ui-bridge.ts";
+import type { LaunchPolicy } from "./launch-policy.ts";
+import type { PolicyApplyResult } from "./policy-coordinator.ts";
 
 export type { CanonicalToolKind, GatewayChoice, RuntimeCapabilities, RuntimeHealth, RuntimeKind };
 
@@ -111,6 +115,11 @@ export interface SessionInit {
 	peer?: PeerAccess;
 	/** The model the chat starts with, for runtimes that take it at creation (an agent on another machine). */
 	model?: ModelRef;
+	/**
+	 * The launch policy (compaction, mode, veil, skills, MCP) for this session id. Call it every time the runtime (re)starts
+	 * its process; absent means the runtime keeps its built-in defaults.
+	 */
+	policy?: (sessionId: string) => Promise<LaunchPolicy>;
 	// Not yet modelled: the tool bus endpoint (§4) and the context composer (§5).
 }
 
@@ -180,6 +189,17 @@ export interface RuntimeSession {
 	setPermissionMode(mode: PermissionMode): Promise<void>;
 	setName(name: string): void;
 	setAutoCompaction?(enabled: boolean): void;
+	/**
+	 * A new launch policy for a live session; `changed` lists the keys that differ from the last one. Returns which keys
+	 * took effect now, which wait for the next turn (the process restarts and resumes then), and which the runtime cannot
+	 * apply. Absent means every key is unsupported. External runtimes store `next` as a pending policy and restart at the
+	 * top of the next `prompt()` when not streaming; a steer never restarts.
+	 */
+	applyPolicy?(next: LaunchPolicy, changed: LaunchPolicyKey[]): PolicyApplyResult;
+	/** How the context is handled right now; absent means "auto". */
+	contextMode?(): ContextMode;
+	/** Switches the context handling; only runtimes that list the mode in `capabilities.contextModes` implement it. */
+	setContextMode?(mode: ContextMode): Promise<void>;
 	/** Re-read tools and extensions after a plugin install or mode change. */
 	refreshTools(): Promise<void>;
 

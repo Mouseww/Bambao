@@ -33,3 +33,17 @@ describe("workspaceRoot", () => {
 		await rm(dataDir, { recursive: true, force: true });
 	});
 });
+
+describe("autoCompaction", () => {
+	it("is unset until chosen, then survives a reload", async () => {
+		const { dataDir, config } = await store();
+		expect(config.get().autoCompaction).toBeUndefined();
+		await config.setAutoCompaction(false);
+		expect(config.get().autoCompaction).toBe(false);
+
+		const reopened = new ConfigStore(dataDir);
+		await reopened.load();
+		expect(reopened.get().autoCompaction).toBe(false);
+		await rm(dataDir, { recursive: true, force: true });
+	});
+});

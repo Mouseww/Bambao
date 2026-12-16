@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
 import type { SkillDocument, SkillExternal, SkillImportResult, SkillInfo, SkillMarketPage, SkillPublicHit, SkillRepo, SkillTrashItem, SkillUpdatePreview } from "@bambao/protocol";
+import { paritySupport } from "@bambao/protocol";
 import { loadSkillsFromDir, type Skill } from "./loader.ts";
 import { checkSkillDocument, renderSkill, requireSkillName } from "./skill-file.ts";
 import { BUILTIN_SKILLS, installBuiltinSkills } from "./builtin-skills.ts";
@@ -82,18 +83,26 @@ export default definePlugin({
 			await setMeta(name, { origin: { repo: `${src.owner}/${src.repo}`, ref: src.ref, path, installedAt: Date.now() }, hashes: hashDir(skillDir(name)) });
 		};
 
+		/** Folders of the enabled shipped and library skills: what PI discovers and what other runtimes link natively. */
+		const enabledSkillDirs = async (): Promise<string[]> => {
+			const disabled = new Set((await state.read()).disabled);
+			return [...shippedSkills(), ...ownSkills()].filter((s) => !disabled.has(s.name)).map((s) => s.baseDir);
+		};
+
 		// Enabled library skills join PI's own discovery (~/.pi/agent/skills, <project>/.pi/skills).
 		ctx.extension((pi) => {
-			pi.on("resources_discover", async () => {
-				const disabled = new Set((await state.read()).disabled);
-				return { skillPaths: [...shippedSkills(), ...ownSkills()].filter((s) => !disabled.has(s.name)).map((s) => s.baseDir) };
-			});
+			pi.on("resources_discover", async () => ({ skillPaths: await enabledSkillDirs() }));
 		});
 
-		// PI loads skills itself (above). The other agents get the same list as a short index in their system prompt and read
-		// the SKILL.md they need with their own file tools, so skills work without the PI agent.
+		// The same list as launch policy, for runtimes that load skills from folders of their own. Changes reach live chats
+		// through ctx.reloadSessions(), which recomputes the policy.
+		ctx.policy.contribute(async () => ({ skillDirs: await enabledSkillDirs() }));
+
+		// PI loads skills itself (above), and runtimes with native skill folders load them from the launch policy. The rest
+		// (ACP) get the same list as a short index in their system prompt and read the SKILL.md they need with their own
+		// file tools, so skills work there too.
 		ctx.context.provide(async (req) => {
-			if (req.runtime === "pi") return undefined;
+			if (paritySupport(req.runtime, "skillsNative") === "full") return undefined;
 			const disabled = new Set((await state.read()).disabled);
 			const all = [
 				...[...shippedSkills(), ...ownSkills()].filter((s) => !disabled.has(s.name)),

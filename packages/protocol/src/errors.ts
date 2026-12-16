@@ -118,6 +118,8 @@ export const ERROR_PARAMS = {
 	embeddingFailed: ["status", "detail"],
 	transcribeUnsupported: [],
 	transcribeFailed: ["status", "detail"],
+	/** The chat's runtime does not offer the requested context mode (FreeHand is PI only). */
+	contextModeUnsupported: [],
 
 	// 知识库
 	kbNameEmpty: [],

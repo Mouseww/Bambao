@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { SettingsManager, shouldCompact } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_COMPACT_PERCENT, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT } from "@bambao/protocol";
-import { applyCompactPercent, reserveForPercent } from "../src/agent/pi/compaction.ts";
+import { applyCompactionPolicy, applyCompactPercent, reserveForPercent } from "../src/agent/pi/compaction.ts";
 
 const MODEL = { provider: "test", id: "m" } as never;
 const WINDOW = 200_000;
@@ -42,6 +42,27 @@ test("the threshold really moves when PI decides to compact", () => {
 
 	// Somewhere between the two thresholds the answers must differ, which is what the slider buys.
 	expect(early.reserveTokens).toBeGreaterThan(late.reserveTokens);
+});
+
+test("applyCompactionPolicy switches auto-compaction and the threshold in memory", () => {
+	const sm = SettingsManager.inMemory({ compaction: { enabled: true } });
+	applyCompactionPolicy(sm, { enabled: false, percent: 75, contextWindow: WINDOW });
+	expect(sm.getCompactionSettings(MODEL)).toMatchObject({ enabled: false, reserveTokens: 50_000 });
+	applyCompactionPolicy(sm, { enabled: true, percent: 90, contextWindow: WINDOW });
+	expect(sm.getCompactionSettings(MODEL)).toMatchObject({ enabled: true, reserveTokens: 20_000 });
+});
+
+test("applyCompactionPolicy leaves PI's on/off setting alone when no choice is given", () => {
+	const sm = SettingsManager.inMemory({ compaction: { enabled: false } });
+	applyCompactionPolicy(sm, { enabled: undefined, percent: 80, contextWindow: 0 });
+	expect(sm.getCompactionSettings(MODEL).enabled).toBe(false);
+});
+
+test("FreeHand's setting (on, so overflow recovery runs) still compacts only when the window is nearly full", () => {
+	const sm = SettingsManager.inMemory({ compaction: { enabled: false } });
+	applyCompactionPolicy(sm, { enabled: true, percent: 80, contextWindow: WINDOW });
+	expect(shouldCompact(150_000, WINDOW, sm.getCompactionSettings(MODEL))).toBe(false);
+	expect(shouldCompact(170_000, WINDOW, sm.getCompactionSettings(MODEL))).toBe(true);
 });
 
 test("the default keeps PI's own behaviour available", () => {

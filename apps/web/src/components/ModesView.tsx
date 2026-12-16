@@ -6,6 +6,7 @@ import type { ModeSummary } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Textarea } from "./ui.tsx";
+import { PartialBadge } from "./ParityBadge.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -35,6 +36,7 @@ const M = defineMessages({
 		toolsAll: "全部工具",
 		toolsSome: "仅限 {n} 个",
 		toolsHint: "留空表示开放所有工具（含 powershell、grep、find、ls 等默认关闭的）；勾选后只开放所选工具。",
+		toolsParity: "工具限制对所有 Agent 生效。Codex 只能按类别限制；ACP 只能拦截需要授权的操作。",
 		toolSearch: "筛选工具…",
 		noToolMatch: "没有匹配的工具",
 		addTool: "添加工具名",
@@ -81,6 +83,7 @@ const M = defineMessages({
 		toolsAll: "All tools",
 		toolsSome: "{n} selected",
 		toolsHint: "Empty opens every tool, including the ones off by default (powershell, grep, find, ls). Select some and only those are opened.",
+		toolsParity: "Tool limits apply to every agent. Codex can only limit by category; ACP can only block actions that ask for approval.",
 		toolSearch: "Filter tools…",
 		noToolMatch: "No matching tool",
 		addTool: "Add a tool name",
@@ -341,7 +344,16 @@ function ModeEditor({ mode, isCurrent, onChanged, onToggleDefault }: { mode: Mod
 				</div>
 			</div>
 
-			<Field label={`${t("tools")} · ${draft?.tools.length ? t("toolsSome", { n: draft.tools.length }) : t("toolsAll")}`} hint={t("toolsHint")}>
+			<Field label={`${t("tools")} · ${draft?.tools.length ? t("toolsSome", { n: draft.tools.length }) : t("toolsAll")}`} hint={
+					<>
+						{t("toolsHint")}
+						<span className="mt-1.5 flex items-center gap-2">
+							<PartialBadge />
+							{t("toolsParity")}
+						</span>
+					</>
+				}
+			>
 				<div className="space-y-2">
 					<div className="flex flex-wrap gap-1.5">
 						{(draft?.tools ?? []).map((name) => (

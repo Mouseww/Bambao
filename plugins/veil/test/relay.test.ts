@@ -1,6 +1,6 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,6 +9,9 @@ import { RestoreWindow } from "../src/engine/sliding.ts";
 import { MappingStore } from "../src/engine/store.ts";
 import { VeilRelay, restoreEventStream } from "../src/proxy/relay.ts";
 import { formatProxyUrl, parseProxyUrl } from "../src/proxy/transport.ts";
+import { VEIL_UPSTREAMS, matchVeilRoute } from "../src/proxy/veil-routes.ts";
+import { relayWanted, veilPolicy } from "../src/policy.ts";
+import { VEIL_UPSTREAMS as CORE_VEIL_UPSTREAMS } from "../../../packages/core/src/agent/launch-policy.ts";
 
 describe("parseProxyUrl", () => {
 	it("parses http with credentials", () => {
@@ -115,6 +118,7 @@ describe("VeilRelay", () => {
 		dir = await mkdtemp(join(tmpdir(), "veil-relay-"));
 		store = new MappingStore({ path: join(dir, "m.json"), key: KEY, ttlDays: 0 });
 		seen = [];
+		egress = true;
 		upstream = createServer((req, res) => {
 			const chunks: Buffer[] = [];
 			req.on("data", (c: Buffer) => chunks.push(c));
@@ -138,6 +142,7 @@ describe("VeilRelay", () => {
 			bodyLimitBytes: () => 1024 * 1024,
 			routes: () => ({}),
 			defaultUpstream: () => "",
+			egress: () => egress,
 			log: { info: () => {}, warn: () => {}, error: () => {} },
 		});
 		// Point the relay at the upstream by giving every request an absolute URL.
@@ -153,6 +158,42 @@ describe("VeilRelay", () => {
 	});
 
 	let relayPortUpstream = 0;
+	let egress = true;
+
+	/** Raw HTTP request so the Host header and request line can be anything. */
+	const rawRequest = (port: number, lines: string[]): Promise<number> =>
+		new Promise((resolve, reject) => {
+			const socket = connect(port, "127.0.0.1", () => socket.write(`${lines.join("\r\n")}\r\n\r\n`));
+			let data = "";
+			socket.on("data", (c: Buffer) => {
+				data += c.toString("utf8");
+				const m = /^HTTP\/1\.1 (\d{3})/.exec(data);
+				if (m) {
+					socket.destroy();
+					resolve(Number(m[1]));
+				}
+			});
+			socket.on("error", reject);
+		});
+
+	it("rejects a request whose Host is not this loopback listener (DNS rebinding)", async () => {
+		const port = relay.status().port;
+		const status = await rawRequest(port, ["POST /v1/x HTTP/1.1", "Host: evil.example:80", `x-veil-upstream: http://127.0.0.1:${relayPortUpstream}`, "Content-Length: 0", "Connection: close"]);
+		expect(status).toBe(403);
+		expect(seen).toHaveLength(0);
+		const ok = await rawRequest(port, ["GET /v1/x HTTP/1.1", `Host: localhost:${port}`, `x-veil-upstream: http://127.0.0.1:${relayPortUpstream}`, "Connection: close"]);
+		expect(ok).toBe(200);
+	});
+
+	it("refuses x-veil-upstream, absolute URLs and routes when the egress relay is off", async () => {
+		egress = false;
+		const port = relay.status().port;
+		const viaHeader = await rawRequest(port, ["GET /v1/x HTTP/1.1", `Host: 127.0.0.1:${port}`, `x-veil-upstream: http://127.0.0.1:${relayPortUpstream}`, "Connection: close"]);
+		const absolute = await rawRequest(port, [`GET http://127.0.0.1:${relayPortUpstream}/v1/x HTTP/1.1`, `Host: 127.0.0.1:${port}`, "Connection: close"]);
+		expect(viaHeader).toBe(403);
+		expect(absolute).toBe(403);
+		expect(seen).toHaveLength(0);
+	});
 
 	it("starts listening and reports a base url", () => {
 		const status = relay.status();
@@ -202,6 +243,12 @@ describe("VeilRelay", () => {
 		expect(res.status).toBe(500);
 	});
 
+	it("answers 404 for an unknown /__veil key without forwarding", async () => {
+		const res = await fetch(`${relay.status().baseUrl}/__veil/nope/v1/x`, { method: "POST", body: "{}" });
+		expect(res.status).toBe(404);
+		expect(seen).toHaveLength(0);
+	});
+
 	it("forwards a bare SDK path to the route's real upstream", async () => {
 		// The SDK sends /v1/x with no host hint; the route table supplies the destination.
 		const routed = new VeilRelay({
@@ -215,6 +262,7 @@ describe("VeilRelay", () => {
 			bodyLimitBytes: () => 1024 * 1024,
 			routes: () => ({ gw: `http://127.0.0.1:${relayPortUpstream}` }),
 			defaultUpstream: () => "",
+			egress: () => true,
 			log: { info: () => {}, warn: () => {}, error: () => {} },
 		});
 		const started = await routed.start();
@@ -230,5 +278,169 @@ describe("VeilRelay", () => {
 		} finally {
 			await routed.stop();
 		}
+	});
+});
+
+describe("matchVeilRoute", () => {
+	it("keeps the upstream table in step with core's VEIL_UPSTREAMS", () => {
+		expect(VEIL_UPSTREAMS).toEqual(CORE_VEIL_UPSTREAMS);
+	});
+
+	it("strips the prefix and maps each key to its upstream", () => {
+		expect(matchVeilRoute("/__veil/anthropic/v1/messages")).toEqual({ key: "anthropic", upstream: "https://api.anthropic.com", rest: "/v1/messages" });
+		expect(matchVeilRoute("/__veil/openai/responses")?.upstream).toBe("https://api.openai.com/v1");
+		expect(matchVeilRoute("/__veil/chatgpt-codex")).toEqual({ key: "chatgpt-codex", upstream: "https://chatgpt.com/backend-api/codex", rest: "/" });
+	});
+
+	it("reports an unknown key and ignores other paths", () => {
+		expect(matchVeilRoute("/__veil/toString/x")?.upstream).toBeNull();
+		expect(matchVeilRoute("/v1/messages")).toBeUndefined();
+	});
+
+	it("prefers an override", () => {
+		expect(matchVeilRoute("/__veil/openai/x", { openai: "http://127.0.0.1:1/v1" })?.upstream).toBe("http://127.0.0.1:1/v1");
+	});
+});
+
+describe("veil launch policy", () => {
+	it("runs the relay when either redaction or the exit relay is on", () => {
+		expect(relayWanted({ redaction: true, relay: false })).toBe(true);
+		expect(relayWanted({ redaction: false, relay: true })).toBe(true);
+		expect(relayWanted({ redaction: false, relay: false })).toBe(false);
+	});
+
+	it("publishes the relay address only while it listens", () => {
+		expect(veilPolicy(true, { running: true, baseUrl: "http://127.0.0.1:18787" })).toEqual({ enabled: true, relayBaseUrl: "http://127.0.0.1:18787" });
+		expect(veilPolicy(true, { running: false, baseUrl: "http://127.0.0.1:18787" })).toEqual({ enabled: true, relayBaseUrl: null });
+		expect(veilPolicy(false, { running: true, baseUrl: "http://127.0.0.1:1" })).toEqual({ enabled: false, relayBaseUrl: "http://127.0.0.1:1" });
+	});
+});
+
+interface SeenRequest {
+	method: string;
+	url: string;
+	body: string;
+	headers: Record<string, string | string[] | undefined>;
+}
+
+describe("VeilRelay native /__veil routes", () => {
+	let upstream: Server;
+	let relay: VeilRelay;
+	let dir: string;
+	let store: MappingStore;
+	let seen: SeenRequest[] = [];
+	let base = "";
+
+	/** JSON echo by default; `/sse` paths answer with an Anthropic-style event stream echoing the request text. */
+	const answer = (req: SeenRequest, res: ServerResponse): void => {
+		const echo = req.body ? ((JSON.parse(req.body) as { echo?: string }).echo ?? "") : "";
+		if (req.url.includes("sse")) {
+			const token = echo.slice(5);
+			const mid = Math.floor(token.length / 2);
+			const delta = (text: string) => `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text } })}\n\n`;
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			res.write(delta(`call ${token.slice(0, mid)}`));
+			setTimeout(() => res.end(`${delta(token.slice(mid))}data: [DONE]\n\n`), 10);
+			return;
+		}
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(JSON.stringify({ echo }));
+	};
+
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), "veil-native-"));
+		store = new MappingStore({ path: join(dir, "m.json"), key: KEY, ttlDays: 0 });
+		seen = [];
+		upstream = createServer((req, res) => {
+			const chunks: Buffer[] = [];
+			req.on("data", (c: Buffer) => chunks.push(c));
+			req.on("end", () => {
+				const entry = { method: req.method ?? "", url: req.url ?? "", body: Buffer.concat(chunks).toString("utf8"), headers: req.headers };
+				seen.push(entry);
+				answer(entry, res);
+			});
+		});
+		const port = await new Promise<number>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve((upstream.address() as AddressInfo).port)));
+		const local = `http://127.0.0.1:${port}`;
+		relay = new VeilRelay({
+			host: "127.0.0.1",
+			port: 0,
+			rules: () => new RuleSet({ rules: builtinRules(), allowlist: DEFAULT_ALLOWLIST }),
+			store,
+			proxy: () => ({ kind: "none", server: "" }),
+			acceptLanguage: () => "en-US,en;q=0.9",
+			regionNeutral: () => false,
+			bodyLimitBytes: () => 1024 * 1024,
+			// A gateway route and a default upstream must not capture native routes.
+			routes: () => ({ gw: `http://127.0.0.1:1/__veil` }),
+			defaultUpstream: () => "http://127.0.0.1:1",
+			egress: () => false,
+			upstreamOverride: { anthropic: local, openai: `${local}/v1`, "chatgpt-codex": `${local}/backend-api/codex` },
+			log: { info: () => {}, warn: () => {}, error: () => {} },
+		});
+		base = (await relay.start()).baseUrl;
+	});
+
+	afterEach(async () => {
+		await relay.stop();
+		await new Promise<void>((resolve) => upstream.close(() => resolve()));
+		await store.flush();
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	it("strips the prefix, keeps the query and passes auth headers through", async () => {
+		const res = await fetch(`${base}/__veil/anthropic/v1/messages?beta=true`, {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				authorization: "Bearer oauth-token",
+				"x-api-key": "sk-ant-test",
+				"anthropic-beta": "oauth-2025-04-20",
+				"chatgpt-account-id": "acct-1",
+				"openai-beta": "responses=experimental",
+			},
+			body: JSON.stringify({ echo: "call 13800138000" }),
+		});
+		expect(res.status).toBe(200);
+		const got = seen[0];
+		expect(got?.url).toBe("/v1/messages?beta=true");
+		expect(got?.headers.authorization).toBe("Bearer oauth-token");
+		expect(got?.headers["x-api-key"]).toBe("sk-ant-test");
+		expect(got?.headers["anthropic-beta"]).toBe("oauth-2025-04-20");
+		expect(got?.headers["chatgpt-account-id"]).toBe("acct-1");
+		expect(got?.headers["openai-beta"]).toBe("responses=experimental");
+		expect(got?.headers.host).toMatch(/^127\.0\.0\.1:\d+$/);
+		expect(got?.body).not.toContain("13800138000");
+		expect(got?.body).toContain("{{PHONE_");
+		expect(((await res.json()) as { echo: string }).echo).toBe("call 13800138000");
+	});
+
+	it("joins the upstream base path for openai and chatgpt-codex", async () => {
+		await fetch(`${base}/__veil/openai/responses`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+		await fetch(`${base}/__veil/chatgpt-codex/responses`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+		expect(seen.map((s) => s.url)).toEqual(["/v1/responses", "/backend-api/codex/responses"]);
+	});
+
+	it("restores a placeholder split across streamed SSE events", async () => {
+		const res = await fetch(`${base}/__veil/anthropic/v1/sse`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ echo: "call 13800138000" }),
+		});
+		expect(res.headers.get("content-type")).toContain("text/event-stream");
+		const text = await res.text();
+		expect(seen[0]?.body).not.toContain("13800138000");
+		const deltas = text
+			.split("\n")
+			.filter((l) => l.startsWith("data: {"))
+			.map((l) => (JSON.parse(l.slice(6)) as { delta: { text: string } }).delta.text)
+			.join("");
+		expect(deltas).toBe("call 13800138000");
+		expect(text).toContain("data: [DONE]");
+	});
+
+	it("records hits for native routes", async () => {
+		await fetch(`${base}/__veil/anthropic/v1/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ echo: "13800138000" }) });
+		expect(relay.recentHits()[0]?.types).toContain("PHONE");
 	});
 });

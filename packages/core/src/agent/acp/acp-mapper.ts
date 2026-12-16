@@ -134,6 +134,8 @@ export class AcpMapper {
 	readonly total = zeroUsage();
 	contextTokens = 0;
 	contextWindow = 0;
+	/** The agent has sent a `usage_update` (Bambao-driven compaction needs its figures). */
+	usageReported = false;
 	totalCost = 0;
 	/** The agent's slash commands (`available_commands_update`). */
 	commands: { name: string; description?: string }[] = [];
@@ -215,6 +217,7 @@ export class AcpMapper {
 				this.commands = (Array.isArray(u.availableCommands) ? u.availableCommands : []).filter((c: any) => c?.name).map((c: any) => ({ name: String(c.name), ...(c.description ? { description: String(c.description) } : {}) }));
 				return;
 			case "usage_update": {
+				this.usageReported = true;
 				if (typeof u.used === "number") this.contextTokens = u.used;
 				if (typeof u.size === "number") this.contextWindow = u.size;
 				const cost = obj(u.cost);

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { definePlugin } from "@bambao/plugin-sdk";
 import type { AgentMode, LastCut, ModesState } from "./store.ts";
-import { bodyOf, composeSystemPrompt, makeStore, modeFor, newMode, planTools, sanitizeMode, seedModes } from "./store.ts";
+import { bodyOf, composeSystemPrompt, makeStore, modeFor, newMode, planTools, sanitizeMode, seedModes, toPolicy } from "./store.ts";
 import { knownTools } from "./tools.ts";
 
 type Params = Record<string, unknown>;
@@ -39,6 +39,9 @@ export default definePlugin({
 		const applied = new Map<string, { modeId: string | null; cut: LastCut }>();
 
 		ctx.extension((pi) => {
+			// Runtimes other than PI already get the mode through the launch policy below; running here too would
+			// deliver the mode text twice.
+			if ((pi as unknown as { bambaoExternal?: boolean }).bambaoExternal === true) return;
 			/** The mode decides the tools every turn: other extensions switch tools during a chat, so nothing is remembered. */
 			const applyTools = (mode: AgentMode | undefined) => {
 				const next = planTools(mode, pi.getActiveTools(), pi.getAllTools().map((t) => t.name));
@@ -78,8 +81,14 @@ export default definePlugin({
 
 		// ---------- api ----------
 
-		/** Nothing to reload: every chat reads this state at the start of its next run. */
-		const changed = (): void => ctx.notifyChanged();
+		// Runtimes other than PI take the mode as launch policy (prompt composition and tool whitelist).
+		ctx.policy.contribute(async (req) => ({ mode: toPolicy(modeFor(await read(), req.sessionId)) }));
+
+		/** Nothing to reload: PI reads this state at the start of its next run; other runtimes get a fresh launch policy. */
+		const changed = (): void => {
+			ctx.notifyChanged();
+			ctx.policy.changed();
+		};
 
 		ctx.rpc("list", async () => {
 			const state = await read();

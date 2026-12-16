@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { HttpTransport, McpClient, StdioTransport, type Transport } from "./client.ts";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
 import type { McpMarketPage, McpProbeResult, McpServerInfo, McpServerSpec } from "@bambao/protocol";
+import { parseImportKeys, publicCandidates, scanImports, selectImports } from "./import.ts";
 import { resolveRegistry, searchRegistry } from "./market.ts";
 import { fromPiConfig, mergeSpec, NAME_PATTERN, parseSpec, redactSpec, toPiConfig } from "./spec.ts";
 
@@ -62,6 +64,12 @@ function readPiServers(agentDir: string): Record<string, McpServerSpec> {
 	}
 }
 
+/** Enabled servers to register: Bambao's own, plus PI's mcp.json ones it does not shadow (non-PI runtimes only). */
+export function forwardedServers(own: Record<string, McpServerSpec>, pi: Record<string, McpServerSpec>): Record<string, McpServerSpec> {
+	const merged = { ...pi, ...own };
+	return Object.fromEntries(Object.entries(merged).filter(([, spec]) => spec.enabled !== false));
+}
+
 function requireName(value: unknown): string {
 	if (typeof value !== "string" || !NAME_PATTERN.test(value)) throw new Error("服务器名只能包含字母、数字、- 和 _，且不超过 48 个字符");
 	return value;
@@ -77,10 +85,33 @@ export default definePlugin({
 		// Servers are handed to PI's MCP extension, which owns connections, OAuth and tool exposure.
 		ctx.extension(async (pi) => {
 			const { servers } = await store.read();
-			for (const [name, spec] of Object.entries(servers)) {
-				if (spec.enabled === false) continue;
+			// Real PI reads its own mcp.json; other runtimes only see what is registered here, so forward those too.
+			const external = (pi as unknown as { bambaoExternal?: boolean }).bambaoExternal === true;
+			for (const [name, spec] of Object.entries(forwardedServers(servers, external ? readPiServers(ctx.agentDir) : {}))) {
 				pi.registerMcpServer(name, toPiConfig(spec) as unknown as Parameters<typeof pi.registerMcpServer>[1]);
 			}
+		});
+
+		const scan = async () => {
+			const existing = new Set(Object.keys((await store.read()).servers));
+			const workspaces = [ctx.cwd, ...(await ctx.workspaces().catch(() => [])).map((w) => w.path)];
+			return scanImports({ home: homedir(), agentDir: ctx.agentDir, codexHome: process.env.CODEX_HOME || undefined, workspaces, existing });
+		};
+
+		// Servers configured in Claude Code, Codex, OpenCode and PI on this machine; secrets masked.
+		ctx.rpc("importScan", async () => publicCandidates(await scan()));
+
+		// Re-reads the sources (the client only sends keys), so secrets never round-trip through the UI.
+		ctx.rpc("importApply", async (params) => {
+			const { picked, skipped } = selectImports(await scan(), parseImportKeys(params.items));
+			const imported: string[] = [];
+			await store.update((state) => {
+				const fresh = picked.filter((p) => !state.servers[p.name]);
+				imported.push(...fresh.map((p) => p.name));
+				return { ...state, servers: { ...state.servers, ...Object.fromEntries(fresh.map((p) => [p.name, p.spec])) } };
+			});
+			if (imported.length) await ctx.reloadSessions();
+			return { imported, skipped: [...skipped, ...picked.map((p) => p.name).filter((n) => !imported.includes(n))] };
 		});
 
 		ctx.rpc("list", async (): Promise<McpServerInfo[]> => {
