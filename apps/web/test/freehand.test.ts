@@ -1,6 +1,6 @@
 import type { ChatMessage, FreehandReport, FreehandTidy, Usage } from "@bambao/protocol";
 import { describe, expect, it } from "vitest";
-import { blockOwners, buildMarks, changePercent, clip, fmtChange, fmtItemK, fmtK, fmtUsd, freehandOffered, NO_MARKS, paidBack, parseToolExcerpt, placeTidies, refKey, sparkline, storeReport, stripMarkdown, withTidy } from "../src/lib/freehand.ts";
+import { blockOwners, buildMarks, byFreed, changePercent, clip, fmtChange, fmtItemK, fmtK, fmtUsd, freehandOffered, NO_MARKS, paidBack, parseToolExcerpt, placeTidies, refKey, shownItems, sparkline, storeReport, stripMarkdown, TIDY_ITEMS_SHOWN, withTidy } from "../src/lib/freehand.ts";
 
 const user = (timestamp: number): ChatMessage => ({ role: "user", content: "hi", timestamp });
 const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -212,5 +212,20 @@ describe("stripMarkdown", () => {
 		expect(stripMarkdown("  a \n\n  b  ")).toBe("a b");
 		expect(stripMarkdown("my_var_name and 2 * 3 * 4")).toBe("my_var_name and 2 * 3 * 4");
 		expect(stripMarkdown("```ts\nconst a = 1\n```")).toBe("const a = 1");
+	});
+});
+
+describe("compact tidy card (mockup freehand-tidy-compact)", () => {
+	it("sorts by tokens freed, largest first, ties in original order", () => {
+		const items = [{ id: "a", n: 2 }, { id: "b", n: 9 }, { id: "c", n: 2 }, { id: "d", n: 5 }];
+		expect(byFreed(items, (x) => x.n).map((x) => x.id)).toEqual(["b", "d", "a", "c"]);
+		expect(items.map((x) => x.id)).toEqual(["a", "b", "c", "d"]);
+	});
+	it("shows the first few and counts the rest", () => {
+		const many = Array.from({ length: 40 }, (_, i) => i);
+		expect(shownItems(many, false)).toEqual({ shown: many.slice(0, TIDY_ITEMS_SHOWN), hidden: 40 - TIDY_ITEMS_SHOWN });
+		expect(shownItems(many, true)).toEqual({ shown: many, hidden: 0 });
+		expect(shownItems([1, 2, 3], false)).toEqual({ shown: [1, 2, 3], hidden: 0 });
+		expect(shownItems(many.slice(0, TIDY_ITEMS_SHOWN), false).hidden).toBe(0);
 	});
 });

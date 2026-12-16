@@ -44,6 +44,23 @@ export function paidBack(savedUsd: number): boolean {
 	return savedUsd >= 0;
 }
 
+/** Items a tidy card shows before "N more". */
+export const TIDY_ITEMS_SHOWN = 5;
+
+/** A copy sorted by the tokens each item freed, largest first; ties keep their order. */
+export function byFreed<T>(items: readonly T[], freed: (item: T) => number): T[] {
+	return items
+		.map((item, i) => ({ item, i, n: freed(item) }))
+		.sort((a, b) => b.n - a.n || a.i - b.i)
+		.map((x) => x.item);
+}
+
+/** The items to list and how many stay hidden: all when `all`, else the first `TIDY_ITEMS_SHOWN`. */
+export function shownItems<T>(items: readonly T[], all: boolean): { shown: T[]; hidden: number } {
+	if (all || items.length <= TIDY_ITEMS_SHOWN) return { shown: [...items], hidden: 0 };
+	return { shown: items.slice(0, TIDY_ITEMS_SHOWN), hidden: items.length - TIDY_ITEMS_SHOWN };
+}
+
 /** Cut to `max` characters with an ellipsis. */
 export function clip(text: string, max: number): string {
 	const t = text.trim();
