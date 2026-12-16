@@ -1,0 +1,440 @@
+// FreeHand tidy schedule: when Bambao asks for a tidy, which edits it lets through, and the controller wiring of both.
+import { describe, expect, it } from "vitest";
+import type { ProjectedEntryLike } from "../src/agent/pi/freehand.ts";
+import { FREEHAND_NOTE_TYPE, FreehandController, type FreehandFs } from "../src/agent/pi/freehand-extension.ts";
+import { FREEHAND_NUDGE_ENTRY, type PrunableBlock } from "../src/agent/pi/freehand-nudge.ts";
+import {
+	cooldownLeft,
+	askDetails,
+	DEFAULT_TIDY_LIMITS,
+	editableBulkiest,
+	lastBulkyReplyId,
+	editsAllowed,
+	FREEHAND_SCHEDULE_ENTRY,
+	FREEHAND_TIDY_ASK_TYPE,
+	freedTokens,
+	isTidyDue,
+	minFreedOk,
+	PROTECTED_STEPS,
+	protectedEntryIds,
+	type ScheduleState,
+	type TidyAskDetails,
+	scheduleStateOf,
+	TIDY_BULKY_STEP,
+	TIDY_COLD_MS,
+	TIDY_COOLDOWN_CALLS,
+	TIDY_LEVEL,
+	TIDY_MIN_FREED,
+	TIDY_MIN_GROWTH,
+	tidyAskText,
+	tidyLevel,
+	tidyPassProtectedIds,
+} from "../src/agent/pi/freehand-schedule.ts";
+import { FREEHAND_TIDY_ENTRY } from "../src/agent/pi/freehand-tidy.ts";
+import { estimateTranscript } from "../src/agent/pi/tokens.ts";
+
+const FILE = "/data/pi/s1/context.md";
+const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
+const words = (n: number) => [{ type: "text", text: "word ".repeat(n) }];
+const iso = (ms: number) => new Date(ms).toISOString();
+
+// ---------- branch builders ----------
+const reply = (at: number, content: unknown[] = []) => ({ type: "message", timestamp: iso(at), message: { role: "assistant", content } });
+const replies = (n: number, at: number) => Array.from({ length: n }, () => reply(at));
+const toolResult = (callId: string, n: number, at = NOW) => ({ type: "message", timestamp: iso(at), message: { role: "toolResult", toolCallId: callId, content: words(n) } });
+const userMsg = (at = NOW) => ({ type: "message", timestamp: iso(at), message: { role: "user", content: "go on" } });
+const tidyEntry = { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: {} };
+const scheduleEntry = (level: number, baseline: number) => ({ type: "custom", customType: FREEHAND_SCHEDULE_ENTRY, data: { level, baseline } });
+const askEntry = (level: number, extra: object = {}) => ({ type: "custom_message", customType: FREEHAND_TIDY_ASK_TYPE, content: "tidy", display: false, details: { level, ...extra } });
+const call = (id: string, args: object = {}) => ({ type: "toolCall", id, name: "bash", arguments: args });
+
+const state = (over: Partial<ScheduleState> = {}): ScheduleState => ({
+	callsSinceTidy: TIDY_COOLDOWN_CALLS,
+	callsSinceAsk: TIDY_COOLDOWN_CALLS,
+	lastAssistantAt: NOW,
+	level: 0,
+	baseline: 0,
+	bulkiestStep: 0,
+	steps: [],
+	...over,
+});
+
+// ---------- projection builders ----------
+const entry = (id: string, message: object): ProjectedEntryLike => ({ sourceEntry: { id, type: "message" }, messages: [message] });
+const assistantE = (id: string, callId?: string, text = "") =>
+	entry(id, { role: "assistant", content: [...(text ? [{ type: "text", text }] : []), ...(callId ? [call(callId)] : [])] });
+const resultE = (id: string, callId: string, n: number) => entry(id, { role: "toolResult", toolCallId: callId, toolName: "bash", content: words(n) });
+
+/** A chat: one user message, a step with a big result (r1, editable), then three more steps (protected). */
+const chat = (bigWords = 30_000): ProjectedEntryLike[] => [
+	entry("u0", { role: "user", content: "build it" }),
+	assistantE("a1", "c1"),
+	resultE("r1", "c1", bigWords),
+	assistantE("a2", "c2"),
+	resultE("r2", "c2", 10),
+	assistantE("a3", "c3", "running tests"),
+	resultE("r3", "c3", 10),
+	assistantE("a4", undefined, "done"),
+];
+
+describe("tidy constants", () => {
+	it("are the decided values", () => {
+		expect([TIDY_COLD_MS, TIDY_MIN_GROWTH, TIDY_LEVEL, TIDY_BULKY_STEP, TIDY_COOLDOWN_CALLS, TIDY_MIN_FREED, PROTECTED_STEPS]).toEqual([300_000, 20_000, 100_000, 20_000, 20, 2_000, 3]);
+		expect(tidyLevel(99_999)).toBe(0);
+		expect(tidyLevel(100_000)).toBe(1);
+		expect(tidyLevel(250_000)).toBe(2);
+	});
+});
+
+describe("scheduleStateOf", () => {
+	it("is empty for an empty branch", () => {
+		expect(scheduleStateOf([], FILE)).toEqual({ callsSinceTidy: 0, callsSinceAsk: 0, lastAssistantAt: undefined, level: 0, baseline: 0, bulkiestStep: 0, steps: [] });
+	});
+
+	it("counts model calls since the last tidy and the last instruction, and keeps the last reply time", () => {
+		const branch = [...replies(7, NOW - 1000), tidyEntry, scheduleEntry(1, 40_000), ...replies(3, NOW - 500), askEntry(2), userMsg(), reply(NOW)];
+		expect(scheduleStateOf(branch, FILE)).toMatchObject({ callsSinceTidy: 4, callsSinceAsk: 1, lastAssistantAt: NOW, level: 2, baseline: 40_000 });
+	});
+
+	it("reads the legacy nudge level, and a schedule entry after it wins", () => {
+		const nudge = (level: unknown) => ({ type: "custom", customType: FREEHAND_NUDGE_ENTRY, data: { level } });
+		expect(scheduleStateOf([nudge(2)], FILE).level).toBe(2);
+		expect(scheduleStateOf([nudge(3), nudge("x"), { type: "custom", customType: "other", data: { level: 9 } }], FILE).level).toBe(3);
+		expect(scheduleStateOf([nudge(3), scheduleEntry(0, 10)], FILE)).toMatchObject({ level: 0, baseline: 10 });
+	});
+
+	it("lists the steps since the last tidy by entry id, leaving context file reads out of their results", () => {
+		const withId = <T extends object>(id: string, e: T) => ({ ...e, id });
+		const branch = [
+			withId("a1", reply(NOW, [call("c1"), call("cf", { path: FILE })])),
+			withId("r1", toolResult("c1", 10)),
+			withId("rf", toolResult("cf", 10)),
+			withId("a2", reply(NOW)),
+		];
+		expect(scheduleStateOf(branch, FILE).steps).toEqual([{ replyId: "a1", resultIds: ["r1"] }]);
+		expect(scheduleStateOf([...branch, tidyEntry], FILE).steps).toEqual([]);
+	});
+
+	it("starts sizes over at a compaction but keeps the call counters", () => {
+		const branch = [scheduleEntry(2, 150_000), reply(NOW, [call("b")]), { ...toolResult("b", 20_000), id: "rb" }, { type: "compaction", id: "k" }, reply(NOW)];
+		expect(scheduleStateOf(branch, FILE)).toMatchObject({ callsSinceTidy: 2, callsSinceAsk: 2, level: 0, baseline: 0, bulkiestStep: 0, steps: [] });
+	});
+
+	it("an instruction covers the bulky steps up to its reply id and moves the cold baseline", () => {
+		const step = (id: string) => [{ ...reply(NOW, [call(`c${id}`)]), id: `a${id}` }, { ...toolResult(`c${id}`, 20_000), id: `r${id}` }];
+		const branch = [...step("1"), ...step("2"), askEntry(0, { bulkyReplyId: "a1", baseline: 33_000 })];
+		const s = scheduleStateOf(branch, FILE);
+		expect(s.steps.map((x) => x.replyId)).toEqual(["a2"]);
+		expect(s.baseline).toBe(33_000);
+		expect(s.bulkiestStep).toBeGreaterThan(TIDY_BULKY_STEP);
+		expect(scheduleStateOf([...branch, askEntry(0, { bulkyReplyId: "a2" })], FILE)).toMatchObject({ steps: [], bulkiestStep: 0 });
+		// An unknown id drops nothing.
+		expect(scheduleStateOf([...step("1"), askEntry(0, { bulkyReplyId: "zz" })], FILE).steps).toHaveLength(1);
+	});
+
+	it("reads a long transcript in linear time", () => {
+		const long = Array.from({ length: 20_000 }, (_, i) => (i % 2 ? { ...toolResult(`c${i}`, 1), id: `r${i}` } : { ...reply(NOW, [call(`c${i + 1}`)]), id: `a${i}` }));
+		const started = performance.now();
+		expect(scheduleStateOf(long, FILE).steps).toHaveLength(10_000);
+		expect(performance.now() - started).toBeLessThan(2_000);
+	});
+
+	it("finds the bulkiest step since the last tidy, leaving out reads of the context file", () => {
+		const big = [reply(NOW, [call("b1")]), toolResult("b1", 20_000)];
+		const tokens = estimateTranscript([big[1]?.message]);
+		expect(scheduleStateOf(big, FILE).bulkiestStep).toBe(tokens);
+		expect(scheduleStateOf([...big, tidyEntry, ...replies(2, NOW)], FILE).bulkiestStep).toBe(0);
+		const read = [reply(NOW, [call("r", { path: FILE })]), toolResult("r", 20_000)];
+		expect(scheduleStateOf(read, FILE).bulkiestStep).toBe(0);
+	});
+});
+
+describe("isTidyDue", () => {
+	const due = (s: ScheduleState, editable: number, now = NOW) => isTidyDue({ state: s, editable, now });
+
+	it("is held back by the cooldown, counted from the last tidy or the last instruction", () => {
+		const cold = { lastAssistantAt: NOW - TIDY_COLD_MS - 1 };
+		expect(due(state(cold), 300_000)).toBe("level");
+		expect(due(state({ ...cold, callsSinceTidy: 19 }), 300_000)).toBeNull();
+		expect(due(state({ ...cold, callsSinceAsk: 19 }), 300_000)).toBeNull();
+	});
+
+	it("is due on a cold cache only with 20k of growth since the last tidy", () => {
+		const cold = state({ lastAssistantAt: NOW - TIDY_COLD_MS - 1, baseline: 50_000 });
+		expect(due(cold, 70_000)).toBe("cold");
+		expect(due(cold, 69_999)).toBeNull();
+		expect(due(state({ lastAssistantAt: NOW - TIDY_COLD_MS, baseline: 0 }), 50_000)).toBeNull();
+		expect(due(state({ lastAssistantAt: undefined }), 50_000)).toBeNull();
+	});
+
+	it("is due once per new 100k level", () => {
+		expect(due(state(), 120_000)).toBe("level");
+		expect(due(state({ level: 1 }), 199_999)).toBeNull();
+		expect(due(state({ level: 1 }), 200_000)).toBe("level");
+	});
+
+	it("is due after a step with over 20k of tool output", () => {
+		expect(due(state({ bulkiestStep: TIDY_BULKY_STEP + 1 }), 30_000)).toBe("bulky");
+		expect(due(state({ bulkiestStep: TIDY_BULKY_STEP }), 30_000)).toBeNull();
+	});
+});
+
+describe("edit limits", () => {
+	it("cooldownLeft, editsAllowed and minFreedOk", () => {
+		expect(cooldownLeft(5)).toBe(15);
+		expect(cooldownLeft(25)).toBe(0);
+		expect(editsAllowed(true, 0)).toBe(true);
+		expect(editsAllowed(false, 19)).toBe(false);
+		expect(editsAllowed(false, 20)).toBe(true);
+		expect(minFreedOk(1_999)).toBe(false);
+		expect(minFreedOk(2_000)).toBe(true);
+		expect(minFreedOk(10, { ...DEFAULT_TIDY_LIMITS, minFreed: 0 })).toBe(true);
+	});
+
+	it("freedTokens: a dropped entry frees all of it, a rewrite the difference", () => {
+		const entries = chat(1_000);
+		const r1 = estimateTranscript(entries[2]?.messages ?? []);
+		expect(freedTokens(entries, [{ targetId: "r1", replacement: null }])).toBe(r1);
+		const short = { content: [{ type: "text", text: "built ok" }] };
+		const after = estimateTranscript([{ role: "toolResult", toolCallId: "c1", toolName: "bash", content: short.content }]);
+		expect(freedTokens(entries, [{ targetId: "r1", replacement: short }, { targetId: "gone", replacement: null }])).toBe(r1 - after);
+	});
+
+	it("protects the last three steps and the newest user message with the custom messages after it", () => {
+		expect([...protectedEntryIds(chat())].sort()).toEqual(["a2", "a3", "a4", "r2", "r3", "u0"]);
+		const withAsk = [...chat(), entry("u9", { role: "user", content: "next" }), entry("n1", { role: "custom", customType: "x", content: "ask" })];
+		expect(protectedEntryIds(withAsk).has("n1")).toBe(true);
+		expect(protectedEntryIds(withAsk).has("u0")).toBe(false);
+		expect(protectedEntryIds(chat(), 0).size).toBe(0);
+		expect(protectedEntryIds([entry("u1", { role: "user", content: "hi" })])).toEqual(new Set(["u1"]));
+	});
+
+	it("during a tidy pass protects only the newest user message, the instruction after it and the previous final text reply", () => {
+		const next = [...chat(), entry("u9", { role: "user", content: "next" }), entry("n1", { role: "custom", customType: FREEHAND_TIDY_ASK_TYPE, content: "tidy" })];
+		expect([...tidyPassProtectedIds(next)].sort()).toEqual(["a4", "n1", "u9"]);
+		// While the run is starting the new user message is not in the context yet: only the last text reply is.
+		expect([...tidyPassProtectedIds(chat(), true)]).toEqual(["a4"]);
+		expect(tidyPassProtectedIds([entry("u1", { role: "user", content: "hi" })])).toEqual(new Set(["u1"]));
+		expect(tidyPassProtectedIds([], true).size).toBe(0);
+	});
+
+	it("lastBulkyReplyId and askDetails", () => {
+		const blocks: PrunableBlock[] = [
+			{ id: "r1", label: "", tokens: 25_000, recent: false },
+			{ id: "r2", label: "", tokens: 3_000, recent: false },
+			{ id: "r3", label: "", tokens: 21_000, recent: false },
+		];
+		const steps = [{ replyId: "a1", resultIds: ["r1"] }, { replyId: "a3", resultIds: ["r3"] }, { replyId: "a2", resultIds: ["r2"] }];
+		expect(lastBulkyReplyId(steps, blocks)).toBe("a3");
+		expect(lastBulkyReplyId(steps.slice(2), blocks)).toBeUndefined();
+		expect(askDetails("cold", 1, 50_000, "a3")).toEqual({ level: 1, bulkyReplyId: "a3", baseline: 50_000 });
+		expect(askDetails("level", 2, 250_000, undefined)).toEqual({ level: 2 });
+	});
+
+	it("editableBulkiest sums each step's results that are still editable, at their current size", () => {
+		const blocks: PrunableBlock[] = [
+			{ id: "r1", label: "", tokens: 25_000, recent: false },
+			{ id: "r2", label: "", tokens: 3_000, recent: false },
+		];
+		expect(editableBulkiest([{ replyId: "a1", resultIds: ["r1", "r2"] }, { replyId: "a3", resultIds: ["gone"] }], blocks)).toBe(28_000);
+		expect(editableBulkiest([{ replyId: "a3", resultIds: ["gone"] }], blocks)).toBe(0);
+		expect(editableBulkiest([], blocks)).toBe(0);
+	});
+
+	it("tidyAskText asks for one pass first, lists the largest blocks and the limits", () => {
+		const blocks: PrunableBlock[] = [{ id: "r1", label: "bash: npm i", tokens: 37_000, recent: false }];
+		const text = tidyAskText({ file: FILE, status: "STATUS", blocks });
+		expect(text).toContain("tidy your context FIRST");
+		expect(text).toContain(`edit ${FILE} once`);
+		expect(text).toContain("r1 bash: npm i 37k (older)");
+		expect(text).toContain("only the newest user message, this note and your previous final reply are readonly");
+		expect(text).toContain("at least about 2k tokens");
+		expect(text).toContain("continue with it directly");
+		expect(text).not.toContain(String.fromCharCode(0x2014));
+	});
+});
+
+// ---------- controller ----------
+
+type Handler = (event: any, ctx: any) => unknown;
+type Out = { entries: { type: string; customType?: string; content?: string; data?: any; targetId?: string }[] } | undefined;
+
+function setup(opts: { branch?: unknown[]; entries?: ProjectedEntryLike[]; now?: number } = {}) {
+	const files = new Map<string, string>();
+	const fs: FreehandFs = {
+		read: async (path) => {
+			const text = files.get(path);
+			if (text === undefined) throw new Error("ENOENT");
+			return text;
+		},
+		write: async (path, text) => void files.set(path, text),
+	};
+	const controller = new FreehandController({ file: FILE, fs, now: () => opts.now ?? NOW, log: { warn: () => undefined } });
+	const branch = opts.branch;
+	controller.bind({
+		active: () => true,
+		stats: () => ({ contextTokens: 50_000, contextWindow: 200_000, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cost: 0 }),
+		...(branch ? { branch: () => branch as never } : {}),
+	});
+	const handlers = new Map<string, Handler[]>();
+	(controller.extension() as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: Handler) => void handlers.set(name, [...(handlers.get(name) ?? []), fn]) });
+	let entries = opts.entries ?? chat();
+	const setEntries = (next: ProjectedEntryLike[]) => void (entries = next);
+	const ctx = { sessionManager: { buildSessionProjection: () => ({ entries, messages: [] }) } };
+	const fire = async (name: string, event: object = {}) => (await Promise.all((handlers.get(name) ?? []).map((fn) => fn({ type: name, ...event }, ctx))))[0];
+	const start = async () => {
+		const event = { messageType: "user", prompt: "next task", systemPromptOptions: { sections: {} as Record<string, string> } };
+		return (await fire("before_agent_start", event)) as { message: { customType: string; content: string; display: boolean; details: TidyAskDetails } } | undefined;
+	};
+	const edit = (fn: (text: string) => string) => files.set(FILE, fn(files.get(FILE) ?? ""));
+	const endStep = async () => (await fire("turn_end", { message: { role: "assistant", content: [] }, toolResults: [{ role: "toolResult", toolCallId: "t" }], messageEntryId: "a9" })) as Out;
+	return { controller, files, fire, start, edit, endStep, setEntries };
+}
+
+const withoutBlock = (text: string, id: string): string => text.replace(new RegExp(`<<<entry ${id} [^\\n]*\\n[\\s\\S]*?>>>entry ${id}\\n?`), "");
+const withBody = (text: string, id: string, body: string): string => text.replace(new RegExp(`(<<<entry ${id} [^\\n]*\\n)[\\s\\S]*?(>>>entry ${id})`), `$1${body}\n$2`);
+const coldBranch = () => replies(20, NOW - TIDY_COLD_MS - 1);
+
+describe("FreehandController tidy schedule", () => {
+	it("asks for a tidy pass first, as a hidden message, when the cache went cold and the context grew", async () => {
+		const h = setup({ branch: coldBranch() });
+		const out = await h.start();
+		expect(out?.message).toMatchObject({ customType: FREEHAND_TIDY_ASK_TYPE, display: false, details: { level: 0 } });
+		expect(out?.message.content).toContain("tidy your context FIRST");
+		expect(out?.message.content).toMatch(/Largest: r1 bash: word word.* 38k \(/);
+		// The previous final reply stays readonly in the pass, so it is not listed; the earlier steps are.
+		expect(out?.message.content).not.toMatch(/\ba4 /);
+		expect(out?.message.content).toMatch(/\ba3 running tests/);
+	});
+
+	it("asks on a new 100k level and after a bulky step, without a cold cache", async () => {
+		const level = await setup({ branch: replies(20, NOW), entries: chat(100_000) }).start();
+		expect(level?.message.details).toEqual({ level: 1 });
+		// The branch step that produced r1 (37k tokens, editable in the pass) is bulky.
+		const step = (resultId: string) => [{ ...reply(NOW, [call("c1")]), id: "a1" }, { ...toolResult("c1", 10), id: resultId }];
+		const bulky = await setup({ branch: [...step("r1"), ...replies(20, NOW)] }).start();
+		expect(bulky?.message.customType).toBe(FREEHAND_TIDY_ASK_TYPE);
+		expect(await setup({ branch: replies(20, NOW) }).start()).toBeUndefined();
+	});
+
+	it("counts a bulky step only by output the pass can still edit, at its current size", async () => {
+		// The step's result is no longer in the context (or was already shortened): nothing to tidy, no ask.
+		const step = [{ ...reply(NOW, [call("c1")]), id: "a1" }, { ...toolResult("c1", 20_000), id: "gone" }];
+		expect(await setup({ branch: [...step, ...replies(20, NOW)] }).start()).toBeUndefined();
+		const short = [{ ...reply(NOW, [call("c1")]), id: "a1" }, { ...toolResult("c1", 20_000), id: "r1" }];
+		expect(await setup({ branch: [...short, ...replies(20, NOW)], entries: chat(1_000) }).start()).toBeUndefined();
+	});
+
+	it("does not ask while the cooldown holds", async () => {
+		expect(await setup({ branch: replies(19, NOW - TIDY_COLD_MS - 1) }).start()).toBeUndefined();
+		expect(await setup({ branch: [...replies(30, NOW - TIDY_COLD_MS - 1), askEntry(0), ...replies(5, NOW - TIDY_COLD_MS - 1)] }).start()).toBeUndefined();
+	});
+
+	it("does not repeat a declined instruction for the same bulky step or the same cold growth, also after a restart", async () => {
+		const step = [{ ...reply(NOW, [call("c1")]), id: "a1" }, { ...toolResult("c1", 10), id: "r1" }];
+		const first = [...step, ...replies(20, NOW)];
+		const bulky = await setup({ branch: first }).start();
+		expect(bulky?.message.details).toEqual({ level: 0, bulkyReplyId: "a1" });
+		// The model declined; 20 calls later the same step does not earn another instruction.
+		expect(await setup({ branch: [...first, askEntry(0, bulky?.message.details), ...replies(20, NOW)] }).start()).toBeUndefined();
+
+		const old = NOW - TIDY_COLD_MS - 1;
+		const cold = await setup({ branch: coldBranch() }).start();
+		const seen = cold?.message.details.baseline;
+		expect(seen).toBe(estimateTranscript(chat().flatMap((e) => e.messages)));
+		expect(await setup({ branch: [...coldBranch(), askEntry(0, cold?.message.details), ...replies(20, old)] }).start()).toBeUndefined();
+		// New growth past the seen size asks again.
+		expect(await setup({ branch: [...coldBranch(), askEntry(0, { baseline: (seen ?? 0) - TIDY_MIN_GROWTH }), ...replies(20, old)] }).start()).toBeDefined();
+	});
+
+	it("applies the scheduled tidy and records it with the new level and baseline", async () => {
+		const h = setup({ branch: coldBranch() });
+		await h.start();
+		h.edit((t) => withoutBlock(t, "r1"));
+		const out = await h.endStep();
+		expect(out?.entries.map((e) => e.type)).toEqual(["context_edit", "custom", "custom"]);
+		expect(out?.entries[0]?.targetId).toBe("r1");
+		expect(out?.entries[1]?.customType).toBe(FREEHAND_TIDY_ENTRY);
+		expect(out?.entries[2]).toMatchObject({ customType: FREEHAND_SCHEDULE_ENTRY, data: { level: 0 } });
+		expect(out?.entries[2]?.data.baseline).toBeLessThan(1_000);
+	});
+
+	it("undoes an edit outside a scheduled tidy with a note saying how many calls remain", async () => {
+		const h = setup({ branch: [tidyEntry, ...replies(5, NOW)] });
+		expect(await h.start()).toBeUndefined();
+		h.edit((t) => withoutBlock(t, "r1"));
+		const out = await h.endStep();
+		expect(out?.entries).toEqual([expect.objectContaining({ type: "custom_message", customType: FREEHAND_NOTE_TYPE, display: false })]);
+		expect(out?.entries[0]?.content).toMatch(/scheduled by Bambao.*15 more to go/);
+		expect(out?.entries[0]?.content).toContain("tell the user you cannot tidy yet and when you can (after 15 more model calls)");
+		expect(h.files.get(FILE)).toContain("# NOTE: last edit rejected: tidies are scheduled by Bambao");
+		expect(h.files.get(FILE)).toContain("<<<entry r1 toolResult");
+	});
+
+	it("lets an unscheduled edit through once 20 calls passed since the last tidy (a tidy the user asked for)", async () => {
+		const h = setup({ branch: [tidyEntry, ...replies(20, NOW)] });
+		expect(await h.start()).toBeUndefined();
+		h.edit((t) => withoutBlock(t, "r1"));
+		expect((await h.endStep())?.entries[0]).toMatchObject({ type: "context_edit", targetId: "r1" });
+	});
+
+	it("undoes an edit that frees under 2k tokens, even in the window", async () => {
+		const h = setup({ branch: coldBranch() });
+		await h.start();
+		h.edit((t) => withBody(t, "r1", "word ".repeat(29_000)));
+		const out = await h.endStep();
+		expect(out?.entries[0]?.content).toMatch(/free only about \d+ tokens; an edit must free at least 2000/);
+	});
+
+	it("outside a tidy pass exports the last three steps and the newest user message readonly, and rejects edits to them", async () => {
+		const h = setup({ branch: replies(20, NOW) });
+		expect(await h.start()).toBeUndefined();
+		const text = h.files.get(FILE) ?? "";
+		for (const id of ["u0", "a2", "r2", "a3", "r3", "a4"]) expect(text).toMatch(new RegExp(`<<<entry ${id} \\S+ readonly \\(recent\\)`));
+		expect(text).toMatch(/<<<entry r1 toolResult result of bash\n/);
+		h.edit((t) => withBody(t, "a3", "shorter"));
+		expect((await h.endStep())?.entries[0]?.content).toMatch(/entry a3 is readonly and was changed/);
+	});
+
+	it("during a tidy pass leaves only the new user message, the instruction and the previous final reply readonly", async () => {
+		const h = setup({ branch: coldBranch() });
+		expect(await h.start()).toBeDefined();
+		const readonly = (text: string) => [...text.matchAll(/<<<entry (\S+) \S+ readonly \(recent\)/g)].map((m) => m[1]);
+		expect(readonly(h.files.get(FILE) ?? "")).toEqual(["a4"]);
+		// PI adds the user's message and the instruction; the next step's export protects them too.
+		h.setEntries([...chat(), entry("u9", { role: "user", content: "next task" }), entry("n1", { role: "custom", customType: FREEHAND_TIDY_ASK_TYPE, content: "tidy" })]);
+		await h.fire("turn_start");
+		expect(readonly(h.files.get(FILE) ?? "")).toEqual(["a4", "u9", "n1"]);
+		// Recent bulky work of the previous run is editable now: shortening a3 and dropping r1 applies.
+		h.edit((t) => withoutBlock(withBody(t, "a3", "ran tests"), "r1"));
+		const out = await h.endStep();
+		expect(out?.entries.filter((e) => e.type === "context_edit").map((e) => e.targetId)).toEqual(["r1", "a3"]);
+		// Once the tidy applied the window closes and the last-three-steps rule is back.
+		await h.fire("turn_start");
+		expect(readonly(h.files.get(FILE) ?? "")).toContain("a2");
+	});
+
+	it("derives its state from the transcript after a restart", async () => {
+		const editable = estimateTranscript(chat().slice(1, 3).flatMap((e) => e.messages));
+		const old = NOW - TIDY_COLD_MS - 1;
+		// Tidied recently enough that the context has not grown 20k since: no ask, even with a cold cache.
+		expect(await setup({ branch: [...replies(20, old), tidyEntry, scheduleEntry(0, editable - 5_000), ...replies(20, old)] }).start()).toBeUndefined();
+		// Same, but the baseline is from before the growth: ask.
+		expect(await setup({ branch: [...replies(20, old), tidyEntry, scheduleEntry(0, editable - 25_000), ...replies(20, old)] }).start()).toBeDefined();
+		// A level already asked for is not asked again.
+		expect(await setup({ branch: [askEntry(1), ...replies(20, NOW)], entries: chat(100_000) }).start()).toBeUndefined();
+		// The cooldown for out-of-window edits counts from the stored tidy.
+		const h = setup({ branch: [...replies(40, NOW), tidyEntry, ...replies(19, NOW)] });
+		await h.start();
+		h.edit((t) => withoutBlock(t, "r1"));
+		expect((await h.endStep())?.entries[0]?.content).toMatch(/1 more to go/);
+	});
+
+	it("without a transcript keeps the state in memory: a tidy starts the cooldown", async () => {
+		const h = setup();
+		await h.start();
+		h.edit((t) => withoutBlock(t, "r1"));
+		// No transcript, so only this process's calls count: one call, 19 to go.
+		expect((await h.endStep())?.entries[0]?.content).toMatch(/19 more to go/);
+	});
+});

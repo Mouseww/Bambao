@@ -9,11 +9,19 @@ import type { Runner } from "./types.ts";
 export const SUBAGENT_TOOL = "subagent";
 const RESULT_TYPE = "subagent-result";
 const DEFAULT_TIMEOUT_MS = 30 * 60_000;
-/** A run that reports nothing (no step, tool call or tool result) for this long is considered stuck and is aborted. */
-const IDLE_TIMEOUT_MS = 2 * 60_000;
+/**
+ * A run that reports nothing (no step, streamed delta or tool result) for this long is considered stuck and is aborted.
+ * Not counted while a tool is still running: a build or a test suite may print nothing for minutes, and the run's overall
+ * timeout bounds it. 5 minutes leaves room for a model that thinks long without streaming (Claude Code's CLI reports a
+ * reply only when it is complete, some gateways buffer hidden reasoning).
+ */
+const IDLE_TIMEOUT_MS = 5 * 60_000;
+/** A tool that prints nothing for this long is taken as hung (waiting on an interactive prompt, a dead server). */
+const TOOL_IDLE_TIMEOUT_MS = 10 * 60_000;
 const IDLE_CHECK_MS = 15_000;
 const MAX_STEPS = 400;
 const MAX_OUTPUT = 20_000;
+const PARTIAL_OUTPUT = 4_000;
 const EMIT_MS = 150;
 
 type Rec = Record<string, unknown>;
@@ -47,6 +55,19 @@ export interface SubagentRuntimeOptions {
 	maxParallel?: number;
 	/** Shared slots for the whole app, so three chats do not each start their own batch. */
 	capacity?: Capacity;
+	/** Overrides of the stall watchdog (tests). */
+	idleTimeoutMs?: number;
+	toolIdleTimeoutMs?: number;
+	idleCheckMs?: number;
+}
+
+/** Whether the run is inside a tool call: its last tool step has no result yet. */
+function inTool(steps: readonly SubagentStep[]): boolean {
+	for (let i = steps.length - 1; i >= 0; i--) {
+		const s = steps[i];
+		if (s?.kind === "tool") return s.result === undefined;
+	}
+	return false;
 }
 
 /** A counting semaphore; the runtime takes a slot before a run starts and gives it back when it ends. */
@@ -233,6 +254,7 @@ export class SubagentRuntime {
 						"Set background:true to return immediately; you are notified when background runs finish. " +
 						'Other actions: {action:"list"} shows the available agents and runs, {action:"status", id}, {action:"wait", id}, {action:"stop", id}. ' +
 						"A subagent sees only the task text, so write a self-contained brief. " +
+						"Parallel runs share one working folder: give writing agents disjoint files, or they overwrite each other's edits. " +
 						this.limitsNote(),
 					promptSnippet: `${SUBAGENT_TOOL}: delegate bounded work to subagents (parallel and background supported)`,
 					parameters: Type.Object({
@@ -279,6 +301,14 @@ export class SubagentRuntime {
 
 		const slots = toSlots(p);
 		if (!slots.length) return this.reply("需要 agent 和 task，或 tasks 数组。先用 action:\"list\" 查看可用的子代理。", true);
+		// A job missing its agent or task used to be dropped without a word, so the caller thought it ran.
+		const given = arr(p.tasks).length;
+		if (given && slots.length < given) {
+			const missing = arr(p.tasks)
+				.map((t, i) => (str(rec(t)?.agent).trim() && str(rec(t)?.task).trim() ? -1 : i + 1))
+				.filter((n) => n > 0);
+			return this.reply(`tasks 里第 ${missing.join("、")} 项缺少 agent 或 task，整批都没有启动。补全后再调用。`, true);
+		}
 		await this.refreshLimits();
 		const { maxBatch, maxActive } = this.limits;
 		if (slots.length > maxBatch) {
@@ -351,7 +381,10 @@ export class SubagentRuntime {
 			.map((e) => {
 				const head = `## ${e.run.agent} (${e.run.id}) — ${e.run.state}`;
 				if (e.run.state === "completed") return `${head}\n${clip(e.output || "(没有输出)", MAX_OUTPUT)}`;
-				return `${head}\n${e.run.error ?? "未完成"}`;
+				// What the child had worked out before it failed, so the caller can build on it instead of starting over.
+				const said = [...e.steps].reverse().find((s) => s.kind === "text")?.text.trim();
+				const tools = e.run.toolCount ? `（已调用 ${e.run.toolCount} 次工具）` : "";
+				return `${head}\n${e.run.error ?? "未完成"}${tools}${said ? `\n\n中止前最后的回复：\n${clip(said, PARTIAL_OUTPUT)}` : ""}`;
 			})
 			.join("\n\n");
 	}
@@ -385,7 +418,7 @@ export class SubagentRuntime {
 		let id = `${callId}#${index}`;
 		for (let n = 1; this.runs.has(id); n++) id = `${callId}#${index}.${n}`;
 		const entry: Entry = {
-			run: { id, callId, agent: def.name, task: clip(slot.task, 6000), state: "queued", background, startedAt: Date.now(), stoppable: true, ...(slot.model || def.model ? { model: slot.model || def.model } : {}) },
+			run: { id, callId, agent: def.name, task: clip(slot.task, 6000), state: "queued", background, createdAt: Date.now(), startedAt: Date.now(), stoppable: true, ...(slot.model || def.model ? { model: slot.model || def.model } : {}) },
 			steps: [],
 			ctrl: new AbortController(),
 		};
@@ -407,10 +440,16 @@ export class SubagentRuntime {
 		const timer = setTimeout(() => ctrl.abort(new Error("timeout")), limit);
 		timer.unref();
 		// Watchdog: a model stream that stalls without erroring would otherwise leave the run "running" forever.
+		// A quiet tool (build, tests, install) is waiting on the machine, not on the model, so it gets the longer limit.
+		const modelIdle = this.opts.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+		const toolIdle = this.opts.toolIdleTimeoutMs ?? TOOL_IDLE_TIMEOUT_MS;
+		let idleLimit = modelIdle;
 		let last = Date.now();
 		const watch = setInterval(() => {
-			if (!ctrl.signal.aborted && Date.now() - last > IDLE_TIMEOUT_MS) ctrl.abort(new Error("stalled"));
-		}, IDLE_CHECK_MS);
+			if (ctrl.signal.aborted) return;
+			idleLimit = inTool(entry.steps) ? toolIdle : modelIdle;
+			if (Date.now() - last > idleLimit) ctrl.abort(new Error("stalled"));
+		}, this.opts.idleCheckMs ?? IDLE_CHECK_MS);
 		watch.unref();
 		// Stop, timeout and stall must end the run even when the runner never settles after being aborted.
 		const aborted = new Promise<never>((_, reject) => {
@@ -463,7 +502,7 @@ export class SubagentRuntime {
 			const message = timedOut
 				? `超过 ${Math.round(limit / 60_000)} 分钟未完成，已中止`
 				: stalled
-					? `超过 ${Math.round(IDLE_TIMEOUT_MS / 60_000)} 分钟没有任何进展，已中止`
+					? `超过 ${Math.max(1, Math.round(idleLimit / 60_000))} 分钟没有任何进展，已中止`
 					: err instanceof Error
 						? err.message
 						: String(err);

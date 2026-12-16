@@ -158,27 +158,31 @@ function editableBlock(id: string, message: Record<string, unknown>): ExportBloc
 	};
 }
 
-function readonlyBlock(id: string, messages: readonly Record<string, unknown>[]): ExportBlock {
+function readonlyBlock(id: string, messages: readonly Record<string, unknown>[], note = "readonly"): ExportBlock {
 	return {
 		id,
 		role: String(messages[0]?.role ?? "unknown"),
 		text: messages.map(readonlyText).join("\n\n"),
 		editable: false,
-		note: "readonly",
+		note,
 		kept: [],
 		toolCallIds: [],
 		original: undefined,
 	};
 }
 
-/** Blocks for every entry of the model context; system messages (the system prompt) are never exported. */
-export function blocksFromProjection(entries: readonly ProjectedEntryLike[]): ExportBlock[] {
+/**
+ * Blocks for every entry of the model context; system messages (the system prompt) are never exported. Entries in
+ * `protectedIds` (the most recent steps) are exported readonly even when they could otherwise be edited.
+ */
+export function blocksFromProjection(entries: readonly ProjectedEntryLike[], protectedIds: ReadonlySet<string> = new Set()): ExportBlock[] {
 	return entries.flatMap((entry) => {
 		const messages = entry.messages.filter(isRecord).filter((m) => m.role !== "system");
 		if (!messages.length) return [];
 		const id = entry.sourceEntry.id;
 		const single = messages.length === 1 ? messages[0] : undefined;
 		const editable = single !== undefined && (entry.sourceEntry.type === "message" || entry.sourceEntry.type === "custom_message") && EDITABLE_ROLES.includes(String(single.role));
+		if (editable && single && protectedIds.has(id)) return [readonlyBlock(id, [single], "readonly (recent)")];
 		return [editable && single ? editableBlock(id, single) : readonlyBlock(id, messages)];
 	});
 }
@@ -349,8 +353,17 @@ export function statusLine(stats: FreehandStats): string {
 	return `${context} · ${totals} · cost $${stats.cost.toFixed(2)} · elapsed ${duration(stats.elapsedMs)}`;
 }
 
+/** The tidy limits the prompt section states. */
+export interface SectionLimits {
+	/** Model calls after a tidy before an unscheduled edit applies. */
+	cooldownCalls: number;
+	/** Tokens an edit must free. */
+	minFreed: number;
+}
+
 /** The `freehand` system prompt section: what the mode means, where the file is, and the status line. */
-export function freehandSection(path: string, status: string): string {
+export function freehandSection(path: string, status: string, limits: SectionLimits): string {
+	const minFreed = `${Math.round(limits.minFreed / 1_000)}k`;
 	return [
 		"# FreeHand context",
 		"You manage your own context window. Your conversation so far (everything except this system prompt) is saved in",
@@ -361,10 +374,12 @@ export function freehandSection(path: string, status: string): string {
 		"Keep header and footer lines intact; ids cannot be added, changed or reordered, and readonly blocks stay as they are.",
 		"Dropping an assistant message drops its tool results too. A malformed edit is undone and you get an error note.",
 		"Automatic compaction is off; an emergency compaction runs only if the window would overflow.",
-		"Tidy as soon as a piece of work is finished and its tool output is no longer needed, not when space runs out:",
-		"a leaner context makes every later step faster and cheaper. Editing a block makes everything after it be cached",
-		"again, so prefer removing or shortening recent bulky output (logs, install output, large file reads), make all",
-		"edits of a tidy in one step, and leave older blocks alone unless they are large.",
+		"Bambao asks you for a tidy pass at good moments (when the prompt cache has expired or a lot has piled up).",
+		`At other times edits apply only ${limits.cooldownCalls} model calls after the last tidy; earlier ones are undone with a note.`,
+		"If the user asks for a tidy before then, say you cannot tidy yet and when you can.",
+		`An edit must free at least about ${minFreed} tokens, and the most recent steps are readonly.`,
+		"Editing a block makes everything after it be cached again, so prefer removing or shortening recent bulky output",
+		"(logs, install output, large file reads), make all edits in one pass, and keep older blocks unless they are large.",
 		`Status: ${status}`,
 	].join("\n");
 }

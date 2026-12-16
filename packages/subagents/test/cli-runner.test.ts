@@ -81,6 +81,17 @@ describe("codex stream", () => {
 		expect(steps[0]).toMatchObject({ tool: "bash", args: "ls", result: "boom", isError: true });
 		expect(state.tools).toEqual(["bash"]);
 	});
+	it("closes a file change when it completes, so the run does not look stuck inside a tool", () => {
+		const { h, steps, state } = hooks();
+		const open = new Map<string, SubagentStep>();
+		const changes = [{ path: "a.ts", kind: "update" }];
+		readCodexLine(JSON.stringify({ type: "item.started", item: { id: "f1", type: "file_change", changes, status: "in_progress" } }), h, open);
+		expect(steps[0]?.result).toBeUndefined();
+		readCodexLine(JSON.stringify({ type: "item.completed", item: { id: "f1", type: "file_change", changes, status: "completed" } }), h, open);
+		expect(steps).toHaveLength(1);
+		expect(steps[0]).toMatchObject({ tool: "edit", result: "completed" });
+		expect(state.tools).toEqual(["edit"]);
+	});
 	it("reads messages, usage and failures", () => {
 		const { h, steps, state } = hooks();
 		readCodexLine(JSON.stringify({ type: "item.completed", item: { id: "m", type: "agent_message", text: "hi" } }), h, new Map());

@@ -18,10 +18,12 @@ afterEach(async () => {
 	await rm(dir, { recursive: true, force: true });
 });
 
-function setup(runner: Runner, max = 4, limits?: () => { maxParallel: number; maxBatch: number; maxActive: number }, capacity?: Capacity) {
+type Watchdog = { idleTimeoutMs: number; toolIdleTimeoutMs: number; idleCheckMs: number };
+
+function setup(runner: Runner, max = 4, limits?: () => { maxParallel: number; maxBatch: number; maxActive: number }, capacity?: Capacity, watchdog?: Watchdog) {
 	const emitted: SubagentRun[][] = [];
 	const sent: { content: string }[] = [];
-	const rt = new SubagentRuntime({ store: new AgentStore(dir), cwd: () => dir, emit: (r) => emitted.push(r), maxParallel: max, ...(limits ? { limits } : {}), ...(capacity ? { capacity } : {}), runners: { pi: runner, "claude-code": runner, codex: runner } });
+	const rt = new SubagentRuntime({ store: new AgentStore(dir), cwd: () => dir, emit: (r) => emitted.push(r), maxParallel: max, ...(limits ? { limits } : {}), ...(capacity ? { capacity } : {}), ...watchdog, runners: { pi: runner, "claude-code": runner, codex: runner } });
 	let exec!: Exec;
 	(rt.extension() as unknown as { factory: (pi: never) => void }).factory({
 		registerTool: (t: { execute: Exec }) => (exec = t.execute),
@@ -102,6 +104,97 @@ describe("subagent tool", () => {
 		const res = await exec("c", { agent: "scout", task: "t" });
 		expect(res.isError).toBe(true);
 		expect(rt.list()[0]).toMatchObject({ state: "failed", error: "503: No ready deployment" });
+	});
+
+	describe("stall watchdog", () => {
+		const fast: Watchdog = { idleTimeoutMs: 60, toolIdleTimeoutMs: 400, idleCheckMs: 10 };
+		const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+		/** Abort-aware wait, the way a real runner gives up when the run is stopped. */
+		const wait = (ms: number, signal: AbortSignal) =>
+			new Promise<void>((resolve, reject) => {
+				const t = setTimeout(resolve, ms);
+				signal.addEventListener("abort", () => (clearTimeout(t), reject(new Error("aborted"))), { once: true });
+			});
+
+		it("lets a quiet tool run past the model's idle limit (a build or a test suite)", async () => {
+			const { exec, rt } = setup(
+				async (_job, hooks, signal) => {
+					const step = { kind: "tool" as const, text: "", tool: "bash", args: "npm test" };
+					hooks.step(step);
+					hooks.tool("bash");
+					await wait(200, signal);
+					Object.assign(step, { result: "ok" });
+					hooks.touch();
+					return "tests pass";
+				},
+				4,
+				undefined,
+				undefined,
+				fast,
+			);
+			const res = await exec("c", { agent: "worker", task: "t" });
+			expect(rt.list()[0]?.state).toBe("completed");
+			expect(res.content[0]?.text).toContain("tests pass");
+		});
+
+		it("still stops a model that goes silent outside any tool", async () => {
+			const { exec, rt } = setup((_job, _hooks, signal) => wait(1000, signal).then(() => "late"), 4, undefined, undefined, fast);
+			const res = await exec("c", { agent: "worker", task: "t" });
+			expect(res.isError).toBe(true);
+			expect(rt.list()[0]).toMatchObject({ state: "failed" });
+			expect(rt.list()[0]?.error).toContain("没有任何进展");
+		});
+
+		it("stops a tool that stays quiet past the tool limit (an interactive prompt)", async () => {
+			const started = Date.now();
+			const { exec, rt } = setup(
+				async (_job, hooks, signal) => {
+					hooks.step({ kind: "tool", text: "", tool: "bash", args: "git commit" });
+					await wait(5000, signal);
+					return "never";
+				},
+				4,
+				undefined,
+				undefined,
+				fast,
+			);
+			await exec("c", { agent: "worker", task: "t" });
+			expect(rt.list()[0]?.state).toBe("failed");
+			expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+			expect(Date.now() - started).toBeLessThan(3000);
+		});
+
+		it("hands the caller what the child last said when it fails", async () => {
+			const { exec } = setup(
+				async (_job, hooks, signal) => {
+					hooks.step({ kind: "text", text: "Found the bug in parser.ts line 40" });
+					hooks.tool("read");
+					await sleep(5);
+					await wait(1000, signal);
+					return "never";
+				},
+				4,
+				undefined,
+				undefined,
+				fast,
+			);
+			const res = await exec("c", { agent: "worker", task: "t" });
+			expect(res.content[0]?.text).toContain("Found the bug in parser.ts line 40");
+			expect(res.content[0]?.text).toContain("已调用 1 次工具");
+		});
+	});
+
+	it("refuses a batch with an incomplete job instead of silently running the rest", async () => {
+		let ran = 0;
+		const { exec, rt } = setup(async () => {
+			ran++;
+			return "ok";
+		});
+		const res = await exec("c", { tasks: [{ agent: "scout", task: "a" }, { agent: "scout", task: "  " }, { agent: "", task: "c" }] });
+		expect(res.isError).toBe(true);
+		expect(res.content[0]?.text).toContain("第 2、3 项");
+		expect(ran).toBe(0);
+		expect(rt.list()).toHaveLength(0);
 	});
 
 	it("stops a running agent", async () => {

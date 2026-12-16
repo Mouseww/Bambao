@@ -209,9 +209,20 @@ export function readCodexLine(line: string, hooks: RunHooks, open: Map<string, S
 			hooks.step({ kind: "text", text: str(item.text) });
 		} else if (type === "item.completed" && kind === "reasoning" && str(item.text).trim()) {
 			hooks.step({ kind: "thinking", text: str(item.text) });
-		} else if (type === "item.started" && kind === "file_change") {
-			hooks.step({ kind: "tool", text: "", tool: "edit", args: clip(JSON.stringify(item.changes ?? ""), 300) });
-			hooks.tool("edit");
+		} else if (kind === "file_change") {
+			let step = open.get(id);
+			if (!step) {
+				step = { kind: "tool", text: "", tool: "edit", args: clip(JSON.stringify(item.changes ?? ""), 300) };
+				open.set(id, step);
+				hooks.step(step);
+				hooks.tool("edit");
+			}
+			// A tool step without a result counts as still running, which pauses the stall watchdog: close it.
+			if (type === "item.completed") {
+				step.result = str(item.status);
+				if (item.status === "failed") step.isError = true;
+				hooks.touch();
+			}
 		}
 		return undefined;
 	}

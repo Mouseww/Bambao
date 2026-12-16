@@ -2,24 +2,20 @@ import clsx from "clsx";
 import { Collapse } from "./ui.tsx";
 import { Bot, Brain, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ListTree, LoaderCircle, Square, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { sortSubagents, type SubagentDetail, type SubagentRun, type SubagentState, type SubagentStep } from "@bambao/protocol";
+import { groupSubagents, type SubagentDetail, type SubagentRun, type SubagentState, type SubagentStep } from "@bambao/protocol";
 import { fmtTokens } from "../lib/format.ts";
 import { usePanelWidth } from "../lib/panelWidth.ts";
 import { useIsMobile } from "../lib/viewport.ts";
 import { ResizeHandle } from "./ResizeHandle.tsx";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { closeSubagentRegion, NO_SUBAGENTS, openSubagentList, selectSubagent, setSubagentSort, type SubagentSort, stopSubagent, useStore } from "../lib/store.ts";
+import { closeSubagentRegion, NO_SUBAGENTS, openSubagentList, selectSubagent, stopSubagent, useStore } from "../lib/store.ts";
 import { Markdown } from "./Markdown.tsx";
 
 const M = defineMessages({
 	zh: {
 		title: "子代理",
 		running: "{n} 个运行中",
-		sortBy: "排序",
-		sortStatus: "状态",
-		sortStarted: "开始时间",
-		sortEnded: "完成时间",
 		stop: "停止该子代理",
 		stopping: "正在停止…",
 		close: "关闭",
@@ -45,10 +41,6 @@ const M = defineMessages({
 	en: {
 		title: "Subagents",
 		running: "{n} running",
-		sortBy: "Sort",
-		sortStatus: "Status",
-		sortStarted: "Started",
-		sortEnded: "Finished",
 		stop: "Stop this subagent",
 		stopping: "Stopping…",
 		close: "Close",
@@ -195,15 +187,10 @@ function Row({ run, selected, now }: { run: SubagentRun; selected: boolean; now:
 
 function ListRegion({ runs, selected }: { runs: SubagentRun[]; selected: string | null }) {
 	const t = useT(M);
-	const sort = useStore((s) => s.subagentUi.sort);
-	const live = runs.filter(isLive).length;
+	// Agents at work on top in the order they were delegated; finished ones below a divider, most recently finished first.
+	const groups = useMemo(() => groupSubagents(runs), [runs]);
+	const live = groups.live.length;
 	const now = useNow(live > 0);
-	const sorted = useMemo(() => sortSubagents(runs, sort), [runs, sort]);
-	const options: { id: SubagentSort; label: string }[] = [
-		{ id: "status", label: t("sortStatus") },
-		{ id: "started", label: t("sortStarted") },
-		{ id: "ended", label: t("sortEnded") },
-	];
 	return (
 		<>
 			<RegionHeader onClose={() => closeSubagentRegion("list")}>
@@ -211,29 +198,27 @@ function ListRegion({ runs, selected }: { runs: SubagentRun[]; selected: string 
 				<span className="text-xs font-medium text-ink-200">{t("title")}</span>
 				{live > 0 && <span className="font-mono text-xs text-ember-300">{t("running", { n: live })}</span>}
 			</RegionHeader>
-			<div className="flex shrink-0 items-center gap-1 border-b hairline px-3 py-1.5" role="radiogroup" aria-label={t("sortBy")}>
-				<span className="mr-1 text-xs text-ink-500">{t("sortBy")}</span>
-				{options.map((o) => (
-					<button
-						key={o.id}
-						type="button"
-						role="radio"
-						aria-checked={sort === o.id}
-						onClick={() => setSubagentSort(o.id)}
-						className={clsx("rounded-md px-2 py-0.5 text-xs transition-colors", sort === o.id ? "bg-ember-500/15 text-ember-300" : "text-ink-400 hover:bg-ink-800 hover:text-ink-100")}
-					>
-						{o.label}
-					</button>
-				))}
-			</div>
-			{sorted.length === 0 ? (
+			{runs.length === 0 ? (
 				<div className="grid flex-1 place-items-center px-6 text-center text-xs text-ink-500">{t("empty")}</div>
 			) : (
-				<ul className="min-h-0 flex-1 overflow-y-auto">
-					{sorted.map((r) => (
-						<Row key={r.id} run={r} selected={r.id === selected} now={now} />
-					))}
-				</ul>
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					{live > 0 && (
+						<ul>
+							{groups.live.map((r) => (
+								<Row key={r.id} run={r} selected={r.id === selected} now={now} />
+							))}
+						</ul>
+					)}
+					{/* Rows are already split by hairlines, so the groups get a band that reads as a break. */}
+					{live > 0 && groups.done.length > 0 && <div role="separator" className="h-1.5 border-y hairline bg-ink-900" />}
+					{groups.done.length > 0 && (
+						<ul>
+							{groups.done.map((r) => (
+								<Row key={r.id} run={r} selected={r.id === selected} now={now} />
+							))}
+						</ul>
+					)}
+				</div>
 			)}
 		</>
 	);

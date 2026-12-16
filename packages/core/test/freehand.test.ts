@@ -13,7 +13,7 @@ import {
 	type ProjectedEntryLike,
 } from "../src/agent/pi/freehand.ts";
 import { FREEHAND_NOTE_TYPE, FREEHAND_SECTION, FreehandController, type FreehandFs } from "../src/agent/pi/freehand-extension.ts";
-import { FREEHAND_NUDGE_ENTRY } from "../src/agent/pi/freehand-nudge.ts";
+import { FREEHAND_SCHEDULE_ENTRY, type TidyLimits } from "../src/agent/pi/freehand-schedule.ts";
 import { buildTidy, FREEHAND_TIDY_ENTRY } from "../src/agent/pi/freehand-tidy.ts";
 import { estimateTranscript } from "../src/agent/pi/tokens.ts";
 
@@ -173,12 +173,17 @@ describe("status line and prompt section", () => {
 	});
 
 	it("names the file and carries the status", () => {
-		const section = freehandSection("/data/ctx.md", "STATUS");
+		const section = freehandSection("/data/ctx.md", "STATUS", { cooldownCalls: 20, minFreed: 2_000 });
+		expect(section).toContain("edits apply only 20 model calls after the last tidy");
+		expect(section).toContain("say you cannot tidy yet and when you can");
 		expect(section).toContain("`/data/ctx.md`");
 		expect(section).toContain("Status: STATUS");
 		expect(section).toContain("read, edit and write tools");
 		expect(section).toContain("may be held for approval");
-		expect(section).not.toMatch(/—/);
+		expect(section).toContain("Bambao asks you for a tidy pass");
+		expect(section).toContain("at least about 2k tokens");
+		expect(section).not.toMatch(/Tidy as soon/);
+		expect(section).not.toContain(String.fromCharCode(0x2014));
 	});
 });
 
@@ -186,7 +191,10 @@ describe("status line and prompt section", () => {
 
 type Handler = (event: any, ctx: any) => unknown;
 
-function harness(active = true) {
+/** Limits that let every edit through, for tests of the edit mechanics. */
+const OPEN: Partial<TidyLimits> = { cooldownCalls: 0, minFreed: 0, protectedSteps: 0 };
+
+function harness(active = true, limits: Partial<TidyLimits> = OPEN) {
 	const files = new Map<string, string>();
 	const fs: FreehandFs = {
 		read: async (path) => {
@@ -197,7 +205,7 @@ function harness(active = true) {
 		write: async (path, text) => void files.set(path, text),
 	};
 	let clock = 1000;
-	const controller = new FreehandController({ file: "/data/pi/s1/context.md", fs, now: () => clock });
+	const controller = new FreehandController({ file: "/data/pi/s1/context.md", fs, now: () => clock, limits });
 	let on = active;
 	controller.bind({ active: () => on, stats: () => ({ contextTokens: 1000, contextWindow: 10_000, inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cost: 0.5 }) });
 	const handlers = new Map<string, Handler[]>();
@@ -270,7 +278,8 @@ describe("FreehandController", () => {
 		const out = (await h.fire("turn_end", { message: { role: "assistant", timestamp: 13 }, toolResults: [{ role: "toolResult", timestamp: 14 }], messageEntryId: "a2" })) as {
 			entries: { type: string; customType?: string; data?: unknown }[];
 		};
-		expect(out.entries.map((e) => e.type)).toEqual(["context_edit", "context_edit", "custom"]);
+		expect(out.entries.map((e) => e.type)).toEqual(["context_edit", "context_edit", "custom", "custom"]);
+		expect(out.entries[3]?.customType).toBe(FREEHAND_SCHEDULE_ENTRY);
 		const tidy = out.entries[2];
 		expect(tidy?.customType).toBe(FREEHAND_TIDY_ENTRY);
 		// "please read the file" is 5 tokens, "read it" 2; "line 1\nline 2" is 4, the placeholder that replaces it 10.
@@ -299,44 +308,6 @@ describe("FreehandController", () => {
 		const one = buildTidy({ id: "t", at: 1, entries, edits: [{ targetId: "e2", replacement: null }], anchor: {}, contextTokens: null });
 		expect(one.rebuildTokens).toBe(sizeOf(entries[2] as ProjectedEntryLike));
 		expect(buildTidy({ id: "t", at: 1, entries, edits: [], anchor: {}, contextTokens: null }).rebuildTokens).toBe(0);
-	});
-
-	it("reminds the model to tidy once per new 100k of prunable context and after a bulky step, as a hidden note", async () => {
-		const h = harness();
-		const text = (words: number) => [{ type: "text", text: "word ".repeat(words) }];
-		const big = entry("e1", { role: "toolResult", toolCallId: "c9", toolName: "bash", timestamp: 5, content: text(150_000) });
-		h.setEntries([...CONTEXT, big]);
-		await startRun(h);
-		type Out = { entries: { type: string; customType: string; content?: string; data?: unknown }[] } | undefined;
-		const first = (await h.fire("turn_end", { toolResults: [{}] })) as Out;
-		expect(first?.entries.map((e) => [e.type, e.customType])).toEqual([
-			["custom", FREEHAND_NUDGE_ENTRY],
-			["custom_message", FREEHAND_NOTE_TYPE],
-		]);
-		expect(first?.entries[0]?.data).toEqual({ level: 1 });
-		expect(first?.entries[1]).toMatchObject({ display: false });
-		expect(first?.entries[1]?.content).toMatch(/^FreeHand status: context .*Tidy now: prunable context \d+k\. Largest: e1 bash: word word/);
-		expect(first?.entries[1]?.content).toContain("(recent)");
-		// Same level, small step: nothing.
-		expect(await h.fire("turn_end", { toolResults: [{}] })).toBeUndefined();
-		// A bulky step earns one reminder, without a new level.
-		const bulky = (await h.fire("turn_end", { toolResults: [{ role: "toolResult", toolCallId: "x", content: text(30_000) }] })) as Out;
-		expect(bulky?.entries.map((e) => e.type)).toEqual(["custom_message"]);
-		// Reading the context file itself is not bulky work.
-		const read = { role: "assistant", content: [{ type: "toolCall", id: "r", name: "read", arguments: { path: h.path } }] };
-		expect(await h.fire("turn_end", { message: read, toolResults: [{ role: "toolResult", toolCallId: "r", content: text(30_000) }] })).toBeUndefined();
-	});
-
-	it("after a tidy the nudge level follows the new size", async () => {
-		const h = harness();
-		const big = entry("e1", { role: "toolResult", toolCallId: "c9", toolName: "bash", timestamp: 5, content: [{ type: "text", text: "word ".repeat(150_000) }] });
-		h.setEntries([...CONTEXT, big]);
-		await startRun(h);
-		await h.fire("turn_end", { toolResults: [{}] });
-		h.files.set(h.path, withoutBlock(h.files.get(h.path) ?? "", "e1"));
-		const out = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: { type: string; customType?: string; data?: unknown }[] };
-		expect(out.entries.at(-1)).toEqual({ type: "custom", customType: FREEHAND_NUDGE_ENTRY, data: { level: 0 } });
-		expect(out.entries.some((e) => e.type === "custom_message")).toBe(false);
 	});
 
 	it("records nothing for a rejected edit", async () => {

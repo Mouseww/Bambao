@@ -63,6 +63,8 @@ async function retrying<T>(run: () => Promise<T>, signal: AbortSignal, attempts 
 	}
 }
 
+const RESUME = "The last model call failed with a temporary error. Carry on with the task from where you left off; do not redo steps that already succeeded.";
+
 export function createPiRunner(deps: PiRunnerDeps) {
 	const find = (spec: string) => {
 		const all = deps.modelRuntime.getModels();
@@ -106,9 +108,14 @@ export function createPiRunner(deps: PiRunnerDeps) {
 			...(thinking && (LEVELS as readonly string[]).includes(thinking) ? { thinkingLevel: thinking } : {}),
 			...(tools ? { tools } : {}),
 		});
+		// A retry must not send the task again: the transcript already holds it and whatever the child did before the
+		// error, and a second copy made it start over (and repeat edits or commands).
+		let sent = false;
 		const prompt = () =>
 			retrying(async () => {
-				await session.prompt(job.task);
+				const text = sent ? RESUME : job.task;
+				sent = true;
+				await session.prompt(text);
 				const last = rec([...session.messages].reverse().find((m) => rec(m)?.role === "assistant"));
 				if (last?.stopReason === "error") throw new Error(str(last.errorMessage) || "模型请求失败");
 				return session.getLastAssistantText()?.trim() ?? "";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sortSubagents, type SubagentRun } from "../src/index.ts";
+import { groupSubagents, sortSubagents, type SubagentRun } from "../src/index.ts";
 
 const run = (id: string, state: SubagentRun["state"], startedAt: number, endedAt?: number): SubagentRun => ({
 	id,
@@ -15,6 +15,25 @@ const run = (id: string, state: SubagentRun["state"], startedAt: number, endedAt
 
 const runs = [run("done-old", "completed", 1, 10), run("run-old", "running", 2), run("failed", "failed", 5, 20), run("done-new", "completed", 8, 30), run("queued", "queued", 9), run("run-new", "running", 7), run("stopped", "stopped", 4, 15)];
 const ids = (by: Parameters<typeof sortSubagents>[1]) => sortSubagents(runs, by).map((r) => r.id);
+
+describe("groupSubagents", () => {
+	it("puts agents at work first in delegation order and finished ones after, most recently finished first", () => {
+		const { live, done } = groupSubagents(runs);
+		expect(live.map((r) => r.id)).toEqual(["run-old", "run-new", "queued"]);
+		expect(done.map((r) => r.id)).toEqual(["done-new", "failed", "stopped", "done-old"]);
+	});
+
+	it("orders by when the run was delegated, not when a queued run started", () => {
+		// c was delegated first but waited in the queue, so its startedAt is the latest.
+		const { live } = groupSubagents([{ ...run("c", "running", 50), createdAt: 1 }, { ...run("d", "queued", 5), createdAt: 5 }]);
+		expect(live.map((r) => r.id)).toEqual(["c", "d"]);
+	});
+
+	it("keeps a batch launched in the same millisecond in its order, #10 after #2", () => {
+		const batch = ["call#10", "call#2", "call#1"].map((id) => ({ ...run(id, "running", 7), createdAt: 7 }));
+		expect(groupSubagents(batch).live.map((r) => r.id)).toEqual(["call#1", "call#2", "call#10"]);
+	});
+});
 
 describe("sortSubagents", () => {
 	it("by status: live first, then failed, stopped, completed; newest launch first within a group", () => {

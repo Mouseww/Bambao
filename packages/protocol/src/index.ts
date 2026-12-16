@@ -676,6 +676,19 @@ export function sortSubagents(runs: readonly SubagentRun[], by: SubagentSortKey)
 	});
 }
 
+/**
+ * The side panel's two groups: agents still at work in the order they were delegated, then finished ones with the
+ * most recently finished first. Ties fall back to the id so the list does not jump around between updates.
+ */
+export function groupSubagents(runs: readonly SubagentRun[]): { live: SubagentRun[]; done: SubagentRun[] } {
+	const live = (r: SubagentRun) => r.state === "running" || r.state === "queued";
+	const created = (r: SubagentRun) => r.createdAt ?? r.startedAt;
+	return {
+		live: runs.filter(live).sort((a, b) => created(a) - created(b) || a.id.localeCompare(b.id, undefined, { numeric: true })),
+		done: runs.filter((r) => !live(r)).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0) || a.id.localeCompare(b.id, undefined, { numeric: true })),
+	};
+}
+
 /** One delegated agent of a conversation, whether it ran in the foreground or the background. */
 export interface SubagentRun {
 	id: string;
@@ -685,6 +698,8 @@ export interface SubagentRun {
 	task: string;
 	state: SubagentState;
 	background: boolean;
+	/** Epoch ms when it was delegated. `startedAt` moves to when a queued run actually starts; this does not. */
+	createdAt?: number;
 	/** Epoch ms. */
 	startedAt: number;
 	endedAt?: number;

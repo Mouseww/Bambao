@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { Check, ChevronRight, Target } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import type { SubagentRun } from "@bambao/protocol";
+import { useMemo, useState, type ReactNode } from "react";
+import { groupSubagents, type SubagentRun } from "@bambao/protocol";
 import { defineMessages, useT } from "../../lib/i18n.ts";
 import { NO_SUBAGENTS, pluginActive, selectSubagent, useStore } from "../../lib/store.ts";
 import { currentTodos, type Todo } from "../../lib/todos.ts";
@@ -127,33 +127,51 @@ function Tasks({ todos, live }: { todos: Todo[]; live: boolean }) {
 	);
 }
 
-function Subagents({ runs }: { runs: SubagentRun[] }) {
+function SubagentRow({ run, now }: { run: SubagentRun; now: number }) {
+	return (
+		<li>
+			<button
+				type="button"
+				onClick={() => selectSubagent(run.id)}
+				title={run.task}
+				className={clsx("-mx-1.5 flex min-h-7.5 w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-md px-1.5 text-left text-sm hover:bg-[rgb(var(--hair)/0.06)]", isLive(run) ? "text-ink-100" : "text-ink-400")}
+			>
+				<StateIcon state={run.state} className="size-4 rounded" />
+				<span className="min-w-0 flex-1 truncate">{run.task || run.agent}</span>
+				<span className="shrink-0 font-mono text-xs text-ink-500 tabular-nums">{formatElapsed((run.endedAt ?? now) - run.startedAt)}</span>
+			</button>
+		</li>
+	);
+}
+
+/** Agents at work on top in the order they were delegated; a divider; finished ones, most recently finished first. */
+function Subagents({ runs }: { runs: readonly SubagentRun[] }) {
 	const t = useT(M);
-	const now = useNow(runs.some(isLive));
+	const { live, done } = useMemo(() => groupSubagents(runs), [runs]);
+	const now = useNow(live.length > 0);
 	return (
 		<>
 			<Label>{t("subagents")}</Label>
-			<ul>
-				{runs.map((run) => (
-					<li key={run.id}>
-						<button
-							type="button"
-							onClick={() => selectSubagent(run.id)}
-							title={run.task}
-							className={clsx("-mx-1.5 flex min-h-7.5 w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-md px-1.5 text-left text-sm hover:bg-[rgb(var(--hair)/0.06)]", isLive(run) ? "text-ink-100" : "text-ink-400")}
-						>
-							<StateIcon state={run.state} className="size-4 rounded" />
-							<span className="min-w-0 flex-1 truncate">{run.task || run.agent}</span>
-							<span className="shrink-0 font-mono text-xs text-ink-500 tabular-nums">{formatElapsed((run.endedAt ?? now) - run.startedAt)}</span>
-						</button>
-					</li>
-				))}
-			</ul>
+			{live.length > 0 && (
+				<ul>
+					{live.map((run) => (
+						<SubagentRow key={run.id} run={run} now={now} />
+					))}
+				</ul>
+			)}
+			{live.length > 0 && done.length > 0 && <div role="separator" className="my-1.5 border-t hairline" />}
+			{done.length > 0 && (
+				<ul>
+					{done.map((run) => (
+						<SubagentRow key={run.id} run={run} now={now} />
+					))}
+				</ul>
+			)}
 		</>
 	);
 }
 
-/** What the agent is doing now: the goal, the checklist and the subagents, newest first. */
+/** What the agent is doing now: the goal, the checklist and the subagents. */
 export function Progress() {
 	const t = useT(M);
 	const streaming = useStore((s) => s.session?.isStreaming ?? false);
@@ -162,7 +180,6 @@ export function Progress() {
 	const todosOn = useStore((s) => pluginActive(s.plugins, "todos"));
 	const runs = useStore((s) => s.session?.subagents ?? NO_SUBAGENTS);
 	const todos = todosOn && messages ? currentTodos(messages, streaming) : [];
-	const ordered = [...runs].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt - a.startedAt);
 	const done = todos.filter((x) => x.status === "completed").length;
 	const live = runs.filter(isLive).length;
 
@@ -187,7 +204,7 @@ export function Progress() {
 				</>
 			)}
 			{todos.length > 0 && <Tasks todos={todos} live={streaming} />}
-			{ordered.length > 0 && <Subagents runs={ordered} />}
+			{runs.length > 0 && <Subagents runs={runs} />}
 		</PanelSection>
 	);
 }
