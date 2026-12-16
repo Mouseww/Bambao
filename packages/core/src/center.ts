@@ -410,10 +410,14 @@ export class CenterService {
 	 * network and login problems throw as usual.
 	 */
 	async market(method: "GET" | "POST" | "DELETE", path: string, opts: { query?: Record<string, string>; body?: unknown } = {}): Promise<unknown> {
-		if (!/^\/api\/v1\/market\/[\w/-]*$/.test(path)) throw new AppError("centerError", { code: "bad_path" });
-		const open = method === "GET" && /^\/api\/v1\/market\/bots(\/[0-9a-f-]{36})?$/i.test(path);
+		// Plugin versions carry dots (1.2.0); ".." never belongs in a path.
+		if (!/^\/api\/v1\/market\/[\w/.-]*$/.test(path) || path.includes("..")) throw new AppError("centerError", { code: "bad_path" });
+		// Browsing and the update / revocation check need no sign-in, so a signed-out app still learns about revoked plugins.
+		const open =
+			(method === "GET" && /^\/api\/v1\/market\/(bots(\/[0-9a-f-]{36})?|plugins(\/[a-z0-9][\w.-]*(\/versions\/[\w.-]+\/bundle)?)?)$/i.test(path)) ||
+			(method === "POST" && path === "/api/v1/market/plugins/check");
 		try {
-			return open ? await this.http(method, path, { ...(opts.query ? { query: opts.query } : {}) }) : await this.authed(method, path, opts.body, true);
+			return open ? await this.http(method, path, { ...(opts.query ? { query: opts.query } : {}), ...(opts.body !== undefined ? { body: opts.body } : {}) }) : await this.authed(method, path, opts.body, true);
 		} catch (err) {
 			if (err instanceof CenterHttpError && err.code !== "unauthorized") return { error: { code: err.code, ...(err.data ? { data: err.data } : {}) } };
 			throw toAppError(err);

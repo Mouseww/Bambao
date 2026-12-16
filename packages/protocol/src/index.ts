@@ -11,6 +11,7 @@ export * from "./subscription.ts";
 export * from "./parity.ts";
 export * from "./freehand.ts";
 export * from "./plugin-analysis.ts";
+import type { PluginAnalysis, PluginCategory, PluginPermissions } from "./plugin-analysis.ts";
 import { type GoalState, parseGoalDirective } from "./goal.ts";
 import type { ContextMode, LaunchPolicyKey } from "./parity.ts";
 import type { FreehandReport, FreehandTidy } from "./freehand.ts";
@@ -1083,6 +1084,45 @@ export interface PluginInfo {
 	removable: boolean;
 	/** Manual steps still needed for this plugin to be fully in effect (e.g. restart the app); empty when none. */
 	notes: string[];
+}
+/** A plugin installed from the market, as this app recorded it. */
+export interface MarketInstalledPlugin {
+	name: string;
+	version: string;
+	sha256: string;
+	displayName: string;
+	icon?: string;
+	permissions: PluginPermissions;
+	installedAt: number;
+	/** Its files on disk no longer match what was installed. */
+	modified: boolean;
+	/** Center revoked this version: it was switched off. */
+	revoked?: { version: string; note: string };
+	/** A newer listed version, with what it asks for. */
+	update?: { version: string; note: string; permissions: PluginPermissions };
+}
+export interface MarketInstallState {
+	plugins: MarketInstalledPlugin[];
+	/** Epoch ms of the last successful check with Center. */
+	checkedAt?: number;
+}
+export interface LocalPluginDraft {
+	name: string;
+	version?: string;
+	files: { path: string; bytes: number }[];
+	analysis: PluginAnalysis;
+	permissions: PluginPermissions;
+}
+export interface PluginPublishInput {
+	name: string;
+	version: string;
+	displayName: string;
+	description: string;
+	category: PluginCategory;
+	icon?: string;
+	license?: string;
+	homepage?: string;
+	note: string;
 }
 export interface PanelInfo { plugin: string; id: string; title: string; icon?: string; url: string }
 
@@ -2161,6 +2201,16 @@ export interface RpcMethods {
 	"plugin.setEnabled": { params: { id: string; enabled: boolean }; result: PluginInfo };
 	"plugin.reload": { params: { id: string }; result: PluginInfo };
 	"plugin.remove": { params: { id: string }; result: null };
+	/** Plugins installed from the market, with updates and revocations found by the last check. */
+	"pluginMarket.installed": { params: Record<string, never>; result: MarketInstallState };
+	/** Download a listed version, verify its hash and re-run the analysis here, then install it. */
+	"pluginMarket.install": { params: { name: string; version: string }; result: PluginInstallResult };
+	/** Ask Center for updates and revoked versions now; revoked ones are switched off. */
+	"pluginMarket.check": { params: Record<string, never>; result: MarketInstallState };
+	/** A local folder plugin as it would be published: its files, the analysis and the permissions to declare. */
+	"pluginMarket.local": { params: { name: string }; result: LocalPluginDraft };
+	/** Publish a local folder plugin (or a new version of it). A refusal comes back as `{ error: { code, data? } }`. */
+	"pluginMarket.publish": { params: PluginPublishInput; result: unknown };
 }
 
 export type RpcMethod = keyof RpcMethods;

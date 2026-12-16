@@ -170,6 +170,13 @@ export const ERROR_PARAMS = {
 	pluginBackgroundUnsupported: [],
 	pluginModelUnavailable: [],
 	pluginLoadError: ["error"],
+	pluginMarketBadBundle: ["detail"],
+	pluginMarketHashMismatch: [],
+	pluginMarketAnalysisMismatch: ["detail"],
+	pluginMarketBlocked: ["detail"],
+	pluginMarketLocalName: ["name"],
+	pluginMarketNotLocal: ["name"],
+	pluginMarketRefused: ["code"],
 
 	// 子代理
 	subagentUnavailable: [],

@@ -83,6 +83,7 @@ import { installOptionalPackage, isOptionalPackage, OPTIONAL_PACKAGES, type Opti
 import { isPiMissing, piAgentDir } from "./pi-paths.ts";
 import { buildHandoff, handoffBlock } from "./agent/handoff.ts";
 import { CenterService } from "./center.ts";
+import { PluginMarket } from "./plugin-market.ts";
 import { GatewayRelay } from "./agent/relay/gateway-relay.ts";
 import { SessionIndex } from "./agent/session-index.ts";
 import { firstUserText } from "./first-text.ts";
@@ -243,6 +244,8 @@ export class BambaoHost {
 	private readonly listener: HostListener;
 	private readonly workspaces: WorkspaceStore;
 	private readonly center: CenterService;
+	private readonly pluginMarket: PluginMarket;
+	private readonly pluginMarketTimers: ReturnType<typeof setTimeout>[] = [];
 	private readonly worktrees: WorktreeManager;
 	private readonly index: SessionIndex;
 	private readonly syncLedger: SyncLedger;
@@ -324,6 +327,15 @@ export class BambaoHost {
 			modeOf: (id) => this.live.get(id)?.gate.mode,
 		});
 		void this.center.syncGateway().catch(() => {});
+		this.pluginMarket = new PluginMarket({
+			dataDir: runtime.dataDir,
+			plugins: runtime.plugins,
+			center: (method, path, opts) => this.center.market(method, path, opts),
+		});
+		// Revoked market plugins are switched off on the next check: soon after start, then daily.
+		const checkPlugins = () => void this.pluginMarket.check().catch(() => {});
+		this.pluginMarketTimers.push(setTimeout(checkPlugins, 30_000), setInterval(checkPlugins, 24 * 60 * 60_000));
+		for (const t of this.pluginMarketTimers) t.unref?.();
 		this.policies = new PolicyCoordinator({
 			settings: () => ({ autoCompaction: this.autoCompaction(), compactPercent: this.compactPercent() }),
 			plugins: runtime.plugins,
@@ -417,6 +429,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 
 	async dispose(): Promise<void> {
 		this.center.dispose();
+		for (const t of this.pluginMarketTimers) clearInterval(t);
 		this.goals.dispose();
 		this.pi?.disposeSubscriptions();
 		this.devices.dispose();
@@ -2373,8 +2386,14 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"plugin.scan": () => this.runtime.plugins.scan(),
 		"plugin.remove": async ({ id }) => {
 			await this.runtime.plugins.remove(id);
+			if (id.startsWith("directory:")) await this.pluginMarket.forget(id.slice("directory:".length));
 			return null;
 		},
+		"pluginMarket.installed": () => this.pluginMarket.installed(),
+		"pluginMarket.install": ({ name, version }) => this.pluginMarket.install(name, version),
+		"pluginMarket.check": () => this.pluginMarket.check(),
+		"pluginMarket.local": ({ name }) => this.pluginMarket.local(name),
+		"pluginMarket.publish": (params) => this.pluginMarket.publish(params),
 		"panel.link": () => ({ id: issuePanelTicket() }),
 		"plugin.call": async ({ plugin, method, params }) => {
 			const handler = this.runtime.plugins.rpcs.get(`${plugin}/${method}`);
