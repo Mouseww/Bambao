@@ -2,7 +2,7 @@
 // schedule state from the chat's branch (so it survives restarts), asks for a tidy pass at the start of a run when one is
 // due, and holds every edit to the limits here.
 import type { ContextReplacement, ProjectedEntryLike } from "./freehand.ts";
-import { contextFileCalls, FREEHAND_NUDGE_ENTRY, nudgeText, type PrunableBlock, stepToolTokens } from "./freehand-nudge.ts";
+import { contextFileCalls, nudgeText, type PrunableBlock, stepToolTokens } from "./freehand-nudge.ts";
 import { FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
 import { estimateTranscript } from "./tokens.ts";
 
@@ -10,8 +10,8 @@ import { estimateTranscript } from "./tokens.ts";
 export const TIDY_COLD_MS = 5 * 60_000;
 /** A cold cache earns a tidy only once the editable context grew this much since the last tidy. */
 export const TIDY_MIN_GROWTH = 20_000;
-/** Each new step of editable size (100k, 200k, ...) earns a tidy. */
-export const TIDY_LEVEL = 100_000;
+/** Editable growth since the baseline (last tidy or last instruction) that earns a tidy on its own. */
+export const TIDY_GROWTH = 40_000;
 /** A step whose tool output exceeds this earns a tidy. */
 export const TIDY_BULKY_STEP = 20_000;
 /** Model calls between tidies; outside a scheduled tidy an edit applies only after this many. */
@@ -23,15 +23,15 @@ export const PROTECTED_STEPS = 3;
 /** Steps of a run that got a tidy instruction in which its edit is accepted without the cooldown. */
 export const TIDY_WINDOW_STEPS = 4;
 
-/** Custom entry stored with each applied tidy: { level, baseline } (editable size right after it). */
+/** Custom entry stored with each applied tidy: { baseline } (editable size right after it). Older ones also carry a level, ignored now. */
 export const FREEHAND_SCHEDULE_ENTRY = "bambao.freehandSchedule";
-/** Custom message type of the hidden tidy instruction; its details carry { level }. */
+/** Custom message type of the hidden tidy instruction; its details are a TidyAskDetails. */
 export const FREEHAND_TIDY_ASK_TYPE = "bambao.freehandTidyAsk";
 
 export interface TidyLimits {
 	coldMs: number;
 	minGrowth: number;
-	level: number;
+	growth: number;
 	bulkyStep: number;
 	cooldownCalls: number;
 	minFreed: number;
@@ -42,7 +42,7 @@ export interface TidyLimits {
 export const DEFAULT_TIDY_LIMITS: TidyLimits = {
 	coldMs: TIDY_COLD_MS,
 	minGrowth: TIDY_MIN_GROWTH,
-	level: TIDY_LEVEL,
+	growth: TIDY_GROWTH,
 	bulkyStep: TIDY_BULKY_STEP,
 	cooldownCalls: TIDY_COOLDOWN_CALLS,
 	minFreed: TIDY_MIN_FREED,
@@ -58,9 +58,7 @@ export interface ScheduleState {
 	callsSinceAsk: number;
 	/** When the last model reply was stored (ms), if any. */
 	lastAssistantAt: number | undefined;
-	/** Highest size level already asked for or reached by a tidy. */
-	level: number;
-	/** Editable size right after the last tidy; 0 before the first. */
+	/** Editable size right after the last tidy or at the last instruction, whichever is newer; 0 at the start or after a compaction. */
 	baseline: number;
 	/** Largest tool output of a single step since the last tidy (context file reads left out). */
 	bulkiestStep: number;
@@ -74,15 +72,10 @@ export interface StepInfo {
 	resultIds: readonly string[];
 }
 
-export type TidyReason = "cold" | "level" | "bulky";
+export type TidyReason = "cold" | "growth" | "bulky";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
-/** The size level of an editable total: 0 below 100k, 1 from 100k, 2 from 200k, ... */
-export function tidyLevel(tokens: number, level: number = TIDY_LEVEL): number {
-	return Math.max(0, Math.floor(tokens / level));
-}
 
 function timeOf(entry: Record<string, unknown>, message: Record<string, unknown>): number | undefined {
 	const at = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : Number.NaN;
@@ -92,12 +85,10 @@ function timeOf(entry: Record<string, unknown>, message: Record<string, unknown>
 
 /** What a tidy instruction stores in its details, so a declined one is not repeated (also after a restart). */
 export interface TidyAskDetails {
-	/** Size level asked for. */
-	level: number;
+	/** Editable size at the ask: the growth needed for the next one counts from here. */
+	baseline: number;
 	/** Reply id of the newest bulky step reported: it and every step before it no longer count as bulky. */
 	bulkyReplyId?: string;
-	/** Editable size at a cold-cache ask: the growth needed for the next one counts from here. */
-	baseline?: number;
 }
 
 interface Step {
@@ -107,7 +98,6 @@ interface Step {
 }
 
 const idOf = (entry: Record<string, unknown>): string => (typeof entry.id === "string" ? entry.id : "");
-const levelOf = (v: number): number => Math.max(0, Math.floor(v));
 
 /**
  * Folds the branch into the schedule state. It reads a whole transcript on every run start, so it keeps one mutable
@@ -116,7 +106,6 @@ const levelOf = (v: number): number => Math.max(0, Math.floor(v));
 class StateReader {
 	private calls = { sinceTidy: 0, sinceAsk: 0 };
 	private lastAssistantAt: number | undefined;
-	private level = 0;
 	private baseline = 0;
 	private steps: (StepInfo & { tokens: number })[] = [];
 	private step: Step | undefined;
@@ -160,11 +149,9 @@ class StateReader {
 		if (type === FREEHAND_TIDY_ENTRY) {
 			this.resetSizes();
 			this.calls.sinceTidy = 0;
-		} else if (type === FREEHAND_SCHEDULE_ENTRY) {
-			if (finite(d.level)) this.level = levelOf(d.level);
-			if (finite(d.baseline)) this.baseline = d.baseline;
-		} else if (type === FREEHAND_NUDGE_ENTRY && finite(d.level)) {
-			this.level = levelOf(d.level);
+		} else if (type === FREEHAND_SCHEDULE_ENTRY && finite(d.baseline)) {
+			// Older entries also carry a size level; it is ignored, as are legacy nudge entries.
+			this.baseline = d.baseline;
 		}
 	}
 
@@ -172,16 +159,14 @@ class StateReader {
 		const d = isRecord(details) ? details : {};
 		this.close();
 		this.calls.sinceAsk = 0;
-		if (finite(d.level)) this.level = Math.max(this.level, levelOf(d.level));
 		if (finite(d.baseline)) this.baseline = d.baseline;
 		const upTo = typeof d.bulkyReplyId === "string" ? this.steps.findIndex((s) => s.replyId === d.bulkyReplyId) : -1;
 		if (upTo >= 0) this.steps = this.steps.slice(upTo + 1);
 	}
 
-	/** A compaction replaced the context: sizes, levels and steps start over. */
+	/** A compaction replaced the context: sizes, the baseline and steps start over. */
 	private compaction(): void {
 		this.resetSizes();
-		this.level = 0;
 		this.baseline = 0;
 	}
 
@@ -199,7 +184,6 @@ class StateReader {
 			callsSinceTidy: this.calls.sinceTidy,
 			callsSinceAsk: this.calls.sinceAsk,
 			lastAssistantAt: this.lastAssistantAt,
-			level: this.level,
 			baseline: this.baseline,
 			bulkiestStep: this.steps.reduce((max, s) => Math.max(max, s.tokens), 0),
 			steps: this.steps.map((s) => ({ replyId: s.replyId, resultIds: s.resultIds })),
@@ -232,10 +216,11 @@ export function isTidyDue(input: DueInput): TidyReason | null {
 	const { state, editable, now } = input;
 	const limits = input.limits ?? DEFAULT_TIDY_LIMITS;
 	if (cooldownLeft(Math.min(state.callsSinceTidy, state.callsSinceAsk), limits) > 0) return null;
-	if (tidyLevel(editable, limits.level) > state.level) return "level";
+	const growth = editable - state.baseline;
+	if (growth >= limits.growth) return "growth";
 	if (state.bulkiestStep > limits.bulkyStep) return "bulky";
 	const cold = state.lastAssistantAt !== undefined && now - state.lastAssistantAt > limits.coldMs;
-	return cold && editable - state.baseline >= limits.minGrowth ? "cold" : null;
+	return cold && growth >= limits.minGrowth ? "cold" : null;
 }
 
 /** Whether an edit set may apply now: inside a scheduled tidy window, or after a full cooldown since the last tidy. */
@@ -337,9 +322,9 @@ export function lastBulkyReplyId(steps: readonly StepInfo[], blocks: readonly Pr
 	return [...steps].reverse().find((step) => size(step) > limits.bulkyStep)?.replyId;
 }
 
-/** What a tidy instruction remembers: the level, the bulky steps it covered and, for a cold cache, the size it saw. */
-export function askDetails(reason: TidyReason, level: number, editable: number, bulkyReplyId: string | undefined): TidyAskDetails {
-	return { level, ...(bulkyReplyId ? { bulkyReplyId } : {}), ...(reason === "cold" ? { baseline: editable } : {}) };
+/** What a tidy instruction remembers, whatever its reason: the size it saw and the bulky steps it covered. */
+export function askDetails(editable: number, bulkyReplyId: string | undefined): TidyAskDetails {
+	return { baseline: editable, ...(bulkyReplyId ? { bulkyReplyId } : {}) };
 }
 
 export interface AskInput {

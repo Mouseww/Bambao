@@ -28,7 +28,6 @@ import {
 	scheduleStateOf,
 	type TidyLimits,
 	tidyAskText,
-	tidyLevel,
 	tidyPassProtectedIds,
 } from "./freehand-schedule.ts";
 import { type AppliedEdit, buildTidy, FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
@@ -209,9 +208,8 @@ export class FreehandController {
 		const passState = { ...state, bulkiestStep: editableBulkiest(state.steps, blocks) };
 		const reason = isTidyDue({ state: passState, editable, now: this.now(), limits: this.limits });
 		if (!reason || !blocks.length) return undefined;
-		const level = Math.max(state.level, tidyLevel(editable, this.limits.level));
 		const content = tidyAskText({ file: this.file, status: this.status(), blocks, limits: this.limits });
-		const details = askDetails(reason, level, editable, lastBulkyReplyId(state.steps, blocks, this.limits));
+		const details = askDetails(editable, lastBulkyReplyId(state.steps, blocks, this.limits));
 		return { customType: FREEHAND_TIDY_ASK_TYPE, content, display: false, details };
 	}
 
@@ -243,11 +241,11 @@ export class FreehandController {
 			anchor: step.toolResults[step.toolResults.length - 1] ?? step.message,
 			contextTokens: this.host?.stats().contextTokens ?? null,
 		});
-		// After a tidy the level and the growth baseline follow the new size, so the next tidy needs new growth.
+		// After a tidy the growth baseline follows the new size, so the next tidy needs new growth.
 		const baseline = prunableAfter(prunableBlocks(projection.entries), edits);
 		const records: BoundaryEntries[] = [
 			{ type: "custom", customType: FREEHAND_TIDY_ENTRY, data: tidy },
-			{ type: "custom", customType: FREEHAND_SCHEDULE_ENTRY, data: { level: tidyLevel(baseline, this.limits.level), baseline } },
+			{ type: "custom", customType: FREEHAND_SCHEDULE_ENTRY, data: { baseline } },
 		];
 		this.tidyWindow = 0;
 		this.remember(...records);
