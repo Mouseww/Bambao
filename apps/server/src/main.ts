@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { builtinPlugins } from "@bambao/builtin-plugins";
 import { DEFAULT_LAN_PORT, isShareIdentity, isShareToken, BambaoHost } from "@bambao/core";
 import { AppError, type ClientFrame, encodeBinaryFrame, encodeError, type Identity, type NetworkPatch, type NetworkStatus, PROTOCOL_VERSION, type RuntimeEnv, type ServerFrame, type ShareGrantView, type WebAccessPatch, type WebAccessView } from "@bambao/protocol";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocket } from "ws";
 import {
 	type Access,
 	accessFor,
@@ -32,6 +32,7 @@ import { isLoopbackAddress, originAllowed, parseCookies, tokensEqual } from "./s
 import { defaultWebRoot, serveStatic } from "./static.ts";
 import { FixedTunnel } from "./fixed-tunnel.ts";
 import { QuickTunnel } from "./tunnel.ts";
+import { createSocketServers } from "./socket-servers.ts";
 import { pickPeerBase } from "./peer-address.ts";
 import { PeerAccessHub, isPeerMcpPath, PEER_MCP_PATH } from "./peer-access.ts";
 import { isWebMcpPath, WebAccess } from "./web-access.ts";
@@ -416,25 +417,17 @@ function makeServer(kind: Kind): Server {
 			socket.destroy();
 			return;
 		}
-		wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req, kind, shareOnly));
+		// Only a direct connection from this machine skips compression; a tunnel also arrives on loopback, but forwarded.
+		const direct = isLoopbackSocket(req.socket.remoteAddress) && !isForwarded(req);
+		(direct ? sockets.local : sockets.remote).handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req, kind, shareOnly));
 	});
 	return server;
 }
 
-/**
- * permessage-deflate: conversations are JSON text and shrink several times over, which is what decides how long opening
- * one takes on a slow link. Browsers negotiate it on their own. Small frames (streamed deltas, acks) are sent as they are,
- * where compressing would cost more time than it saves bytes; the context kept between frames makes the rest smaller still.
- */
-const wss = new WebSocketServer({
-	noServer: true,
-	maxPayload: MAX_FRAME_BYTES,
-	perMessageDeflate: {
-		threshold: 1024,
-		zlibDeflateOptions: { level: 6, memLevel: 8 },
-		concurrencyLimit: 8,
-	},
-});
+/** Compression only for remote clients; see socket-servers.ts for why local ones never get it. */
+const sockets = createSocketServers({ maxPayload: MAX_FRAME_BYTES });
+/** Both servers hand their sockets to one connection handler, registered here. */
+const wss = sockets.remote;
 
 // ---------- network settings ----------
 

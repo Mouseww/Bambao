@@ -25,6 +25,8 @@ export class OfflineError extends Error {
 
 /** How long a request waits for a connection that is still being set up before it gives up. */
 const READY_TIMEOUT_MS = 8_000;
+/** How long an overdue ping's answer may still be sitting in the page's message queue before the socket is judged dead. */
+const PONG_GRACE_MS = 1_000;
 
 export interface BackendTarget {
 	wsUrl: string;
@@ -180,7 +182,7 @@ export class BambaoClient {
 			if (gap > 30_000) return this.probe();
 			// Judge only a ping that stayed unanswered; plain quiet time on an idle chat is normal.
 			if (this.pingSentAt) {
-				if (now - this.pingSentAt > 25_000) this.drop("ping-unanswered");
+				if (now - this.pingSentAt > 25_000) this.dropIfStillUnanswered(this.pingSentAt);
 				return;
 			}
 			this.probe();
@@ -209,6 +211,16 @@ export class BambaoClient {
 	private probe(): void {
 		this.pingSentAt = Date.now();
 		this.send({ type: "ping" });
+	}
+
+	/**
+	 * After a page freeze (heavy rendering) this timer can run before the pong that arrived meanwhile is delivered, which
+	 * killed healthy connections. Give queued messages a moment to land, then drop only if that same ping is still unanswered.
+	 */
+	private dropIfStillUnanswered(ping: number): void {
+		setTimeout(() => {
+			if (!this.stopped && this.state === "open" && this.pingSentAt === ping) this.drop("ping-unanswered");
+		}, PONG_GRACE_MS);
 	}
 
 	/** Gives up on the current socket and reconnects right away. */

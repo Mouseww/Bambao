@@ -63,4 +63,23 @@ describe("connection watchdog", () => {
 		expect(c.state).not.toBe("open");
 		c.close();
 	});
+
+	it("lets a pong that arrived during a page freeze land before judging the ping unanswered", () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("WebSocket", FakeSocket);
+		const c = make();
+		c.connect();
+		const socket = FakeSocket.last!;
+		socket.hello();
+		vi.advanceTimersByTime(15_000);
+		expect(socket.sent.some((m) => m.includes("ping"))).toBe(true);
+		// The page froze for 26 s just after the next check came due (heavy rendering): the server answered meanwhile, but
+		// the check's timer runs before the queued pong message does.
+		vi.setSystemTime(Date.now() + 11_000);
+		vi.advanceTimersByTime(15_000); // the check runs 26 s after the ping, 26 s after the last check
+		socket.onmessage?.({ data: JSON.stringify({ type: "pong" }) });
+		vi.advanceTimersByTime(2_000);
+		expect(c.state).toBe("open");
+		c.close();
+	});
 });
