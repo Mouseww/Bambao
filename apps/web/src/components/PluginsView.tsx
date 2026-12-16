@@ -1,11 +1,19 @@
 import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { Blocks, CircleAlert, FolderSearch, Info, RefreshCw, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { PluginInfo } from "@bambao/protocol";
+import { ArrowUpCircle, Blocks, CircleAlert, FolderSearch, Info, PenLine, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MarketInstallState, PluginInfo } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { call, callNewer, newChatIn, refreshPlugins, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Dialog, Empty, PageHeader, Textarea } from "./ui.tsx";
+import { useRailX } from "../lib/railX.ts";
+import { useCenter } from "../lib/center.ts";
+import { checkUpdates, installedState } from "./plugin-market/api.ts";
+import { InstallDialog, type InstallTarget } from "./plugin-market/InstallDialog.tsx";
+import { MarketTab } from "./plugin-market/MarketTab.tsx";
+import { PM } from "./plugin-market/messages.ts";
+import { MineTab } from "./plugin-market/MineTab.tsx";
+import { PublishDialog } from "./plugin-market/PublishDialog.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -120,9 +128,39 @@ function GenerateDialog({ onClose }: { onClose: () => void }) {
 	);
 }
 
+type Tab = "installed" | "market" | "mine";
+type MarketPlugin = MarketInstallState["plugins"][number];
+
 export function PluginsView() {
 	const t = useT(M);
+	const tm = useT(PM);
 	const plugins = useStore((s) => s.plugins);
+	const [tab, setTab] = useState<Tab>("installed");
+	const rail = useRef<HTMLDivElement>(null);
+	useRailX(rail);
+	// Undefined while unknown or when the server predates the market: the market tabs are hidden then.
+	const [market, setMarket] = useState<MarketInstallState | undefined>(undefined);
+	const [publishing, setPublishing] = useState<string | null>(null);
+	const [updating, setUpdating] = useState<InstallTarget | null>(null);
+	const [checking, setChecking] = useState(false);
+	const signedOut = useCenter((s) => s.status?.loggedIn === false);
+	// Publishing needs the Bambao account: ask for it first, so nothing typed into the form is lost to the sign-in.
+	const publish = (name: string) => (signedOut ? useCenter.setState({ dialog: true }) : setPublishing(name));
+	const loadMarket = useCallback(() => void installedState().then(setMarket), []);
+	useEffect(loadMarket, [loadMarket, plugins]);
+	const marketOf = (p: PluginInfo): MarketPlugin | undefined => (p.source === "directory" ? market?.plugins.find((m) => `directory:${m.name}` === p.id) : undefined);
+	// Local folder plugins that did not come from the market: the ones that can be published.
+	const localNames = useMemo(() => new Set(plugins.filter((p) => p.source === "directory" && !market?.plugins.some((m) => `directory:${m.name}` === p.id)).map((p) => p.id.slice("directory:".length))), [plugins, market]);
+	const updates = market?.plugins.filter((m) => m.update && !m.revoked).length ?? 0;
+	const check = async () => {
+		setChecking(true);
+		const r = await checkUpdates();
+		setChecking(false);
+		if (!r) return;
+		setMarket(r);
+		const n = r.plugins.filter((m) => m.update && !m.revoked).length;
+		toast(n ? tm("updatesN", { n }) : tm("checked"));
+	};
 	const [busy, setBusy] = useState<string | null>(null);
 	const [compat, setCompat] = useState<Record<string, string[]>>({});
 	useEffect(() => {
@@ -151,6 +189,8 @@ export function PluginsView() {
 
 	const row = (p: PluginInfo) => {
 		const working = busy === p.id;
+		const m = marketOf(p);
+		const folder = p.id.slice("directory:".length);
 		return (
 			<div key={p.id} className={clsx("animate-rise rounded-xl border bg-ink-900/60 p-4", p.status === "disabled" ? "hairline" : "hairline")}>
 				<div className="flex flex-wrap items-center gap-2">
@@ -159,8 +199,19 @@ export function PluginsView() {
 					{p.version && <span className="font-mono text-xs text-ink-500">v{p.version}</span>}
 					{p.status === "disabled" && <Badge>{t("disabled")}</Badge>}
 					<span className="flex-1" />
-					<Badge tone={p.source === "builtin" ? "muted" : "ember"}>{t(`source_${p.source}`)}</Badge>
+					{m?.modified && (
+						<span title={tm("modifiedHint")} className="inline-flex items-center gap-1 text-xs text-amber-400">
+							<PenLine className="size-3" /> {tm("modified")}
+						</span>
+					)}
+					{m ? <Badge tone="sky">{tm("badgeMarket", { v: m.version })}</Badge> : <Badge tone={p.source === "builtin" ? "muted" : "ember"}>{t(`source_${p.source}`)}</Badge>}
 				</div>
+				{m?.revoked && (
+					<p className="mt-2 flex items-start gap-1.5 rounded-lg bg-rose-500/10 px-2.5 py-2 text-xs text-rose-400">
+						<CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+						<span>{tm("revoked", { note: m.revoked.note ? tm("revokedNote", { note: m.revoked.note }) : "" })}</span>
+					</p>
+				)}
 				{p.error && (
 					<p className="mt-2 flex items-start gap-1.5 text-xs text-rose-400">
 						<CircleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -206,6 +257,21 @@ export function PluginsView() {
 							<RefreshCw className={clsx("size-3.5", working && "animate-spin")} /> {t("reload")}
 						</Button>
 					)}
+					{m?.update && !m.revoked && (
+						<Button
+							variant="primary"
+							className="px-2.5 py-1 text-xs"
+							disabled={working}
+							onClick={() => setUpdating({ name: m.name, displayName: m.displayName, icon: m.icon ?? null, version: m.update!.version, permissions: m.update!.permissions, note: m.update!.note, before: m.permissions })}
+						>
+							<ArrowUpCircle className="size-3.5" /> {tm("updateTo", { v: m.update.version })}
+						</Button>
+					)}
+					{market && !m && p.source === "directory" && (
+						<Button variant="ghost" className="px-2.5 py-1 text-xs" disabled={working} onClick={() => publish(folder)}>
+							<Upload className="size-3.5" /> {tm("publish")}
+						</Button>
+					)}
 					{p.removable && (
 						<Button
 							variant="danger"
@@ -227,7 +293,13 @@ export function PluginsView() {
 				title={t("title")}
 				subtitle={t("subtitle")}
 				actions={
+					tab !== "installed" ? undefined : (
 					<div className="flex items-center gap-2">
+						{market && market.plugins.length > 0 && (
+							<Button variant="outline" disabled={checking} onClick={() => void check()}>
+								<RefreshCw className={clsx("size-4", checking && "animate-spin")} /> {tm("check")}
+							</Button>
+						)}
 						<Button variant="outline" onClick={() => void scan()}>
 							<FolderSearch className="size-4" /> {t("scan")}
 						</Button>
@@ -235,9 +307,37 @@ export function PluginsView() {
 							<Sparkles className="size-4" /> {t("generate")}
 						</Button>
 					</div>
+					)
 				}
 			/>
+			{market && (
+				<div ref={rail} className="rail-x flex gap-1 overflow-x-auto border-b hairline px-4 py-2 @3xl:px-6" role="tablist">
+					{(["installed", "market", "mine"] as const).map((id) => (
+						<button
+							key={id}
+							type="button"
+							role="tab"
+							aria-selected={tab === id}
+							onClick={() => setTab(id)}
+							className={clsx("rounded-lg px-3 py-1.5 text-sm transition-colors", tab === id ? "bg-ink-800 text-ink-100" : "text-ink-400 hover:bg-ink-850 hover:text-ink-100")}
+						>
+							{tm(id === "installed" ? "tabInstalled" : id === "market" ? "tabMarket" : "tabMine")}
+							{id === "installed" && <span className="ml-1.5 font-mono text-xs text-ink-500">{plugins.length}</span>}
+							{id === "installed" && updates > 0 && <span className="ml-1 inline-block size-1.5 rounded-full bg-ember-500 align-middle" title={tm("updatesN", { n: updates })} />}
+						</button>
+					))}
+				</div>
+			)}
 			<div className="min-h-0 flex-1 overflow-y-auto p-4 @3xl:p-6">
+				{tab === "market" && market ? (
+					<div className="mx-auto max-w-4xl">
+						<MarketTab installed={market.plugins} localNames={localNames} onChanged={loadMarket} />
+					</div>
+				) : tab === "mine" && market ? (
+					<div className="mx-auto max-w-4xl">
+						<MineTab localNames={localNames} />
+					</div>
+				) : (
 				<div className="mx-auto max-w-4xl space-y-8">
 					{plugins.length === 0 ? <Empty icon={<Blocks className="size-5" />} title={t("empty")} /> : <div className="grid gap-3 @3xl:grid-cols-2">{plugins.map(row)}</div>}
 
@@ -247,8 +347,11 @@ export function PluginsView() {
 						<p className="mt-3 text-xs text-ink-500">{t("trust")}</p>
 					</section>
 				</div>
+				)}
 			</div>
 			{generating && <GenerateDialog onClose={() => setGenerating(false)} />}
+			{publishing && <PublishDialog name={publishing} onClose={() => setPublishing(null)} onDone={() => setTab("mine")} />}
+			{updating && <InstallDialog target={updating} onClose={() => setUpdating(null)} onDone={loadMarket} />}
 		</div>
 	);
 }
