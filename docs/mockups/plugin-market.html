@@ -1,0 +1,203 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Bambao 插件市场</title><style>
+:root{--w:#fff;--s900:#f7f7f8;--s850:#f4f4f5;--s800:#ececef;--s700:#dcdce0;--s600:#c2c2c8;--s500:#8e8e93;--s400:#5d5d63;--s300:#46464b;--s200:#2a2a2e;--s100:#0d0d0f;--ac:#12a566;--ac-bg:rgba(18,165,102,.1);--warn:#b45309;--warn-bg:#fff7e6;--bad:#d23a42;--bad-bg:#fdecee}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ec;color:var(--s100);font:13px/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:24px 24px 48px}
+svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.page{max-width:1120px;margin:0 auto}
+h1{font-size:19px;margin-bottom:4px}.lead{color:var(--s400);font-size:12.5px;margin-bottom:22px}
+.cap{margin:26px 0 10px;font-size:14px;font-weight:600}.cap b{color:var(--ac);margin-right:8px}.cap small{display:block;font-weight:400;color:var(--s400);font-size:12px;margin-top:2px}
+.app{display:flex;height:600px;background:var(--w);border:1px solid var(--s700);border-radius:12px;overflow:hidden;position:relative;box-shadow:0 8px 30px -12px rgba(0,0,0,.15)}
+.nav{width:200px;border-right:1px solid var(--s800);background:var(--s900);padding:14px 10px;flex-shrink:0}
+.nav .g{font-size:11.5px;color:var(--s500);padding:10px 8px 4px}
+.nav .i{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--s300)}.nav .i.on{background:var(--s800);color:var(--s100);font-weight:500}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.ph{padding:20px 28px 0}.ph h2{font-size:17px}.ph p{color:var(--s500);font-size:12.5px;margin-top:2px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--s800);padding:0 28px;margin-top:14px}
+.tabs span{padding:8px 14px;color:var(--s400);border-bottom:2px solid transparent;margin-bottom:-1px}.tabs .on{color:var(--s100);border-color:var(--s100);font-weight:500}
+.tabs i{font-style:normal;font-size:11px;color:var(--s500);margin-left:4px}
+.tabs b.new-dot{display:inline-block;padding:0;width:6px;height:6px;border-radius:99px;background:var(--ac);margin-left:5px;vertical-align:2px}
+.body{flex:1;overflow:hidden;padding:16px 28px}
+.bar{display:flex;gap:8px;align-items:center}
+.in{flex:1;height:34px;border:1px solid var(--s700);border-radius:9px;display:flex;align-items:center;gap:8px;padding:0 11px;color:var(--s500)}
+.chips{display:flex;gap:6px;margin:12px 0 14px;flex-wrap:wrap}
+.chips span{padding:3px 11px;border-radius:99px;border:1px solid var(--s700);font-size:12px;color:var(--s400)}.chips .on{background:var(--s100);border-color:var(--s100);color:var(--w)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.card{border:1px solid var(--s800);border-radius:12px;padding:14px;display:flex;gap:12px;align-items:flex-start}
+.card:hover{border-color:var(--s600)}
+.ic{width:40px;height:40px;border-radius:11px;background:var(--s850);display:grid;place-items:center;font-size:21px;flex-shrink:0}
+.ic.lg{width:56px;height:56px;border-radius:15px;font-size:30px}
+.card .t{display:flex;align-items:center;gap:6px}.card .t b{font-size:13.5px}
+.card .d{color:var(--s400);font-size:12.5px;margin:2px 0 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--s500);white-space:nowrap}
+.caps{display:flex;gap:4px;flex-wrap:wrap}.caps span{white-space:nowrap;display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:6px;background:var(--s850);color:var(--s400);font-size:11px}
+.caps span.w{background:var(--warn-bg);color:var(--warn)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 13px;border-radius:8px;border:1px solid var(--s700);color:var(--s200);font-size:12.5px;white-space:nowrap;background:var(--w)}
+.btn.p{background:var(--s100);border-color:var(--s100);color:var(--w)}.btn.s{height:26px;padding:0 10px;font-size:12px}.btn.ok{border-color:transparent;color:var(--ac);padding:0 4px}.btn.dis{opacity:.4}
+.sp{flex:1}
+.badge{font-size:11px;padding:0 6px;border-radius:5px;background:var(--s850);color:var(--s400)}.badge.ac{background:var(--ac-bg);color:var(--ac)}
+/* detail */
+.det{display:flex;gap:24px;height:100%}
+.det .l{flex:1;min-width:0;overflow:hidden}.det .r{width:250px;flex-shrink:0;font-size:12px;color:var(--s400)}
+.back{display:inline-flex;align-items:center;gap:4px;color:var(--s500);font-size:12.5px;margin-bottom:12px}
+.hero{display:flex;gap:14px;align-items:center;margin-bottom:14px}.hero h3{font-size:18px}.hero p{color:var(--s400);font-size:12.5px}
+.sec{margin-top:16px}.sec h4{font-size:12.5px;color:var(--s300);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.perm{display:flex;flex-direction:column;border:1px solid var(--s800);border-radius:10px;overflow:hidden}
+.perm div{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-bottom:1px solid var(--s800);font-size:12.5px}.perm div:last-child{border-bottom:0}
+.perm div svg{margin-top:2px;color:var(--s400)}.perm small{display:block;color:var(--s500);font-size:11.5px}
+.perm .added{background:var(--warn-bg)}.perm .added svg{color:var(--warn)}
+.note{border-radius:10px;padding:9px 12px;font-size:12.5px;display:flex;gap:8px;align-items:flex-start}
+.note.warn{background:var(--warn-bg);color:var(--warn)}.note.bad{background:var(--bad-bg);color:var(--bad)}.note.info{background:var(--s850);color:var(--s300)}
+.note code,.perm code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:rgba(0,0,0,.05);padding:0 4px;border-radius:4px}
+.ai{border:1px solid var(--s800);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--s300)}
+.kv{display:grid;grid-template-columns:64px 1fr;gap:6px 10px}.kv dt{color:var(--s500)}.kv dd{color:var(--s200)}
+.vers div{padding:6px 0;border-bottom:1px solid var(--s800)}.vers b{color:var(--s200);font-weight:500;margin-right:6px}
+/* dialog */
+.veil{position:absolute;inset:0;background:rgba(15,15,20,.28)}
+.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:500px;background:var(--w);border-radius:16px;padding:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:12px}
+.dlg.w6{width:600px}
+.dh{display:flex;align-items:center;gap:12px}.dh h3{font-size:16px}.dh p{font-size:12px;color:var(--s500)}
+.f{display:flex;flex-direction:column;gap:5px}.f .l{font-size:12px;font-weight:600;color:var(--s300)}
+.fi{height:32px;border:1px solid var(--s700);border-radius:8px;display:flex;align-items:center;padding:0 10px;color:var(--s200)}
+.ta{border:1px solid var(--s700);border-radius:8px;padding:7px 10px;color:var(--s200);min-height:48px}
+.row2{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.foot{display:flex;gap:8px;align-items:center}
+.check{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--s300)}.check i{width:15px;height:15px;border:1.5px solid var(--s600);border-radius:4px}
+.res{display:flex;flex-direction:column;gap:6px}
+.notes{margin-top:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px 22px;color:var(--s400);font-size:12px}.notes b{color:var(--s200);margin-right:4px}
+/* installed */
+.li{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--s800)}
+.li .n{flex:1;min-width:0}.li .n b{font-weight:500}.li .n small{display:block;color:var(--s500);font-size:12px}
+.tg{width:30px;height:17px;border-radius:99px;background:var(--ac);position:relative;flex-shrink:0}.tg::after{content:"";position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:99px;background:#fff}
+.tg.off{background:var(--s600)}.tg.off::after{right:auto;left:2px}
+.hl{outline:1.5px dashed var(--ac);outline-offset:3px;border-radius:8px}
+</style></head><body><div class="page">
+<h1>Bambao 插件市场</h1>
+<p class="lead">设计稿：在设置的「Bambao 插件」页加「市场」和「我发布的」两个标签。绿色虚线框是新增的部分。文案均为草稿，「PI 插件市场」页保持不变。</p>
+
+<!-- 1. market list -->
+<div class="cap"><b>1</b>市场列表<small>搜索 + 分类；卡片上直接露出主要能力，联网、运行程序这类敏感能力用黄色标出，不点开也能有个印象。</small></div>
+<div class="app">
+ <div class="nav"><div class="g">设置</div><div class="i">通用</div><div class="i">模型与网关</div><div class="i">知识库</div><div class="i on">Bambao 插件</div><div class="i">PI 插件市场</div><div class="i">技能</div><div class="i">MCP</div></div>
+ <div class="main">
+  <div class="ph"><h2>Bambao 插件</h2><p>扩展本项目自身：网关、知识库、工具、命令、面板。PI 扩展包请到“PI 插件市场”安装</p></div>
+  <div class="tabs"><span>已安装<i>31</i><b class="new-dot" title="有可更新的插件"></b></span><span class="on hl">市场</span><span class="hl">我发布的<i>2</i></span></div>
+  <div class="body">
+   <div class="bar"><div class="in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>搜索插件…</div><span class="btn"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>刷新</span></div>
+   <div class="chips"><span class="on">全部</span><span>工具</span><span>面板</span><span>集成</span><span>写作</span><span>开发</span><span>效率</span><span>其他</span></div>
+   <div class="grid">
+    <div class="card"><div class="ic">🌤</div><div style="flex:1;min-width:0"><div class="t"><b>天气查询</b><span class="badge">weather</span></div><div class="d">给 AI 加一个查询城市实时天气和未来 7 天预报的工具，数据来自 Open-Meteo，不需要 API Key。</div><div class="meta"><span>Webber</span><span>1.2k 次安装</span><div class="caps"><span>工具</span><span class="w">联网</span></div></div></div><span class="btn s">安装</span></div>
+    <div class="card"><div class="ic">📋</div><div style="flex:1;min-width:0"><div class="t"><b>剪贴板历史</b><span class="badge">clip-history</span></div><div class="d">在侧栏增加一个页面，记录最近 50 条复制内容，可以一键发给 AI。</div><div class="meta"><span>小周</span><span>860 次安装</span><div class="caps"><span>面板</span><span>工具</span></div></div></div><span class="btn ok">已安装</span></div>
+    <div class="card"><div class="ic">🧪</div><div style="flex:1;min-width:0"><div class="t"><b>测试跑手</b><span class="badge">test-runner</span></div><div class="d">识别项目用的测试框架，给 AI 加「只跑相关测试」的工具，失败时整理成简短报告。</div><div class="meta"><span>dev-tools</span><span>2.4k 次安装</span><div class="caps"><span>工具</span><span class="w">运行程序</span><span class="w">读写文件</span></div></div></div><span class="btn s">更新到 2.1</span></div>
+    <div class="card"><div class="ic">📰</div><div style="flex:1;min-width:0"><div class="t"><b>RSS 早报</b><span class="badge">rss-digest</span></div><div class="d">订阅几个 RSS 源，每天早上把新文章整理成摘要，放进对话的上下文里。</div><div class="meta"><span>阿木</span><span>430 次安装</span><div class="caps"><span>上下文</span><span class="w">联网</span></div></div></div><span class="btn s">安装</span></div>
+    <div class="card"><div class="ic">🔖</div><div style="flex:1;min-width:0"><div class="t"><b>Jira 快捷命令</b><span class="badge">jira-slash</span></div><div class="d">增加 /jira 命令：输入问题号直接把标题、描述和评论带进对话。</div><div class="meta"><span>Lin</span><span>310 次安装</span><div class="caps"><span>命令</span><span class="w">联网</span></div></div></div><span class="btn s">安装</span></div>
+    <div class="card"><div class="ic">🎨</div><div style="flex:1;min-width:0"><div class="t"><b>色板生成</b><span class="badge">palette</span></div><div class="d">根据描述生成配色方案，输出 CSS 变量和 Tailwind 配置。</div><div class="meta"><span>Mia</span><span>190 次安装</span><div class="caps"><span>工具</span></div></div></div><span class="btn s">安装</span></div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<!-- 2. detail -->
+<div class="cap"><b>2</b>详情：权限、分析报告、AI 摘要<small>权限用大白话逐条说明；分析报告里的提示项标黄并指到文件和行号；AI 摘要单独一块，注明是自动生成的。</small></div>
+<div class="app" style="height:760px">
+ <div class="nav"><div class="g">设置</div><div class="i">通用</div><div class="i">模型与网关</div><div class="i">知识库</div><div class="i on">Bambao 插件</div><div class="i">PI 插件市场</div><div class="i">技能</div><div class="i">MCP</div></div>
+ <div class="main">
+  <div class="tabs" style="margin-top:0;padding-top:6px"><span>已安装<i>31</i></span><span class="on">市场</span><span>我发布的<i>2</i></span></div>
+  <div class="body">
+   <div class="det">
+    <div class="l">
+     <span class="back"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>返回市场</span>
+     <div class="hero"><div class="ic lg">🧪</div><div style="flex:1"><h3>测试跑手</h3><p>识别项目用的测试框架，给 AI 加「只跑相关测试」的工具，失败时整理成简短报告。</p></div><span class="btn p">安装</span></div>
+     <div class="sec hl"><h4>安装后它可以</h4>
+      <div class="perm">
+       <div><svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg><span>给 AI 增加工具<small><code>run_related_tests</code> <code>test_report</code></small></span></div>
+       <div><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>运行本机程序<small>用来调用 npm、pytest、go test 等测试命令</small></span></div>
+       <div><svg viewBox="0 0 24 24"><path d="M14 3v5h5M6 3h8l5 5v13H6z"/></svg><span>读写本机文件<small>读取项目配置，写测试报告</small></span></div>
+       <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></svg><span style="color:var(--s500)">不联网</span></div>
+      </div>
+     </div>
+     <div class="sec hl"><h4>代码分析<span class="badge ac">本机复核一致</span></h4>
+      <div class="res">
+       <div class="note warn"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>运行的命令是拼接出来的：<code>runner.js:42</code> 把测试文件路径拼进命令行。管理员已审核通过。</span></div>
+       <div class="note info"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span>没有发现密钥、动态执行代码或混淆过的代码；用到的能力和作者申报的一致。</span></div>
+      </div>
+     </div>
+     <div class="sec hl"><h4>AI 摘要<span class="badge">自动生成，仅供参考</span></h4>
+      <div class="ai">插件会读取 package.json、pyproject.toml 等文件判断测试框架，然后只运行和最近改动文件相关的测试。命令在项目目录下执行，输出会截断到 200 行再交给 AI。没有看到上传数据或访问项目以外目录的代码。</div>
+     </div>
+    </div>
+    <div class="r">
+     <dl class="kv"><dt>作者</dt><dd>dev-tools</dd><dt>版本</dt><dd>2.1.0</dd><dt>安装</dt><dd>2.4k 次</dd><dt>分类</dt><dd>开发</dd><dt>许可证</dt><dd>MIT</dd><dt>需要</dt><dd>Bambao 0.51 以上</dd><dt>大小</dt><dd>6 个文件 · 38KB</dd></dl>
+     <div class="sec"><h4>版本记录</h4><div class="vers"><div><b>2.1.0</b>支持 Vitest 工作区</div><div><b>2.0.0</b>改为只跑相关测试</div><div><b>1.3.2</b>修复 Windows 路径</div></div></div>
+     <div class="sec" style="display:flex;gap:12px"><span>查看源码</span><span>举报</span></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<!-- 3. install confirm + update diff -->
+<div class="cap"><b>3</b>安装确认 / 更新时新增的权限<small>左：首次安装列出全部权限。右：更新时只突出这个版本新增的权限，其余折叠成一行。</small></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+ <div class="app" style="height:470px"><div class="veil"></div>
+  <div class="dlg" style="width:440px">
+   <div class="dh"><div class="ic">🧪</div><div><h3>安装「测试跑手」？</h3><p>dev-tools · 2.1.0</p></div></div>
+   <div class="perm">
+    <div><svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg><span>给 AI 增加工具<small><code>run_related_tests</code> <code>test_report</code></small></span></div>
+    <div><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>运行本机程序</span></div>
+    <div><svg viewBox="0 0 24 24"><path d="M14 3v5h5M6 3h8l5 5v13H6z"/></svg><span>读写本机文件</span></div>
+   </div>
+   <div class="note warn"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>插件以和应用相同的权限运行，上面的清单来自代码分析和人工审核，目前没有沙箱强制限制。只安装你信得过的插件。</span></div>
+   <div class="foot"><span class="sp"></span><span class="btn">取消</span><span class="btn p">安装</span></div>
+  </div>
+ </div>
+ <div class="app" style="height:470px"><div class="veil"></div>
+  <div class="dlg" style="width:440px">
+   <div class="dh"><div class="ic">🧪</div><div><h3>更新「测试跑手」到 2.2.0？</h3><p>这个版本多要了 1 项权限</p></div></div>
+   <div class="perm">
+    <div class="added"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span><b>新增：</b>联网<small>访问 <code>api.github.com</code>，用于把失败报告贴到 PR 评论</small></span></div>
+    <div><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span style="color:var(--s500)">原有权限不变：增加工具、运行本机程序、读写本机文件</span></div>
+   </div>
+   <div class="ai" style="font-size:12px"><b style="color:var(--s200)">这次改了什么：</b>测试失败时可以选择把报告贴到对应 PR 的评论里（需要你在插件设置里填 GitHub token）。</div>
+   <div class="foot"><span style="font-size:12px;color:var(--s500)">也可以先不更新</span><span class="sp"></span><span class="btn">稍后</span><span class="btn p">更新</span></div>
+  </div>
+ </div>
+</div>
+
+<!-- 4. publish -->
+<div class="cap"><b>4</b>发布到市场<small>从「已安装」里的本地插件发起。权限由分析自动填好，作者只能确认不能少报；有拦截项时不能提交，并指出文件和行号。</small></div>
+<div class="app" style="height:640px">
+ <div class="nav"><div class="g">设置</div><div class="i">通用</div><div class="i">模型与网关</div><div class="i">知识库</div><div class="i on">Bambao 插件</div><div class="i">PI 插件市场</div><div class="i">技能</div><div class="i">MCP</div></div>
+ <div class="main">
+  <div class="tabs" style="margin-top:0;padding-top:6px"><span class="on">已安装<i>31</i></span><span>市场</span><span>我发布的<i>2</i></span></div>
+  <div class="body">
+   <div class="li"><div class="ic">🌤</div><div class="n"><b>weather</b> <span class="badge">本地</span><small>加一个查询城市天气的工具</small></div><span class="btn s hl">发布到市场</span><div class="tg"></div></div>
+   <div class="li"><div class="ic">📋</div><div class="n"><b>clip-history</b> <span class="badge ac">市场 · 1.0.3</span><small>剪贴板历史</small></div><div class="tg"></div></div>
+   <div class="li"><div class="ic">🧩</div><div class="n"><b>memory</b> <span class="badge">内置</span><small>长期记忆</small></div><div class="tg"></div></div>
+  </div>
+ </div>
+ <div class="veil"></div>
+ <div class="dlg w6">
+  <div class="dh"><div class="ic">🌤</div><div><h3>发布「weather」到市场</h3><p>提交后由管理员审核，通常 1 到 2 天。审核结果在「我发布的」里查看。</p></div></div>
+  <div class="row2"><div class="f"><span class="l">显示名</span><div class="fi">天气查询</div></div><div class="f"><span class="l">版本</span><div class="fi">1.2.0</div></div><div class="f"><span class="l">分类</span><div class="fi" style="justify-content:space-between">工具<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div></div></div>
+  <div class="f"><span class="l">简介</span><div class="ta">给 AI 加一个查询城市实时天气和未来 7 天预报的工具，数据来自 Open-Meteo，不需要 API Key。</div></div>
+  <div class="f"><span class="l">这次改了什么</span><div class="fi">增加 7 天预报</div></div>
+  <div class="f"><span class="l">权限（根据代码自动识别）</span>
+   <div class="caps" style="gap:6px"><span>工具：get_weather</span><span class="w">联网：api.open-meteo.com</span></div>
+  </div>
+  <div class="res">
+   <div class="note bad"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg><span>不能提交：<code>index.js:7</code> 看起来是一个 API Key（<code>sk-…</code>）。分享出去别人都能看到，请改成让用户在设置里填写。</span></div>
+  </div>
+  <div class="check"><i></i>我确认这个插件是我写的或我有权分享，别人用它花的是他们自己的额度</div>
+  <div class="foot"><span style="font-size:12px;color:var(--s500)">以 Webber 的身份发布</span><span class="sp"></span><span class="btn">取消</span><span class="btn p dis">提交审核</span></div>
+ </div>
+</div>
+
+<div class="notes">
+ <div><b>市场</b>只收本地插件规格的包：文本文件，最多 40 个、1MB，只能用 Node 内置模块。</div>
+ <div><b>分析</b>Center 上传时跑一次，安装时本机再跑一次；两边不一致就拒装。</div>
+ <div><b>撤回</b>管理员撤回某个版本后，已安装的用户下次检查时自动停用并收到通知。</div>
+ <div><b>内置插件</b>照旧随应用打包，在「已安装」里标「内置」，不上架。</div>
+ <div><b>更新</b>只提示不自动更新；新增权限单独确认。</div>
+ <div><b>PI 插件市场</b>保持独立，不合并。</div>
+</div>
+</div></body></html>
