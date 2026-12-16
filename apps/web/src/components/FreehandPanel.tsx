@@ -1,6 +1,6 @@
 import type { ContextMode } from "@bambao/protocol";
 import { useEffect } from "react";
-import { fmtK, fmtUsd, freehandOffered } from "../lib/freehand.ts";
+import { fmtK, fmtUsd, freehandOffered, paidBack } from "../lib/freehand.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { refreshFreehand, setContextMode, useStore } from "../lib/store.ts";
 import { useStoredFlag } from "../lib/useStoredFlag.ts";
@@ -23,7 +23,8 @@ const M = defineMessages({
 		savedTokens: "累计省下输入",
 		tokens: "{n} tokens",
 		savedUsd: "约省",
-		note: "按不整理时后续每轮都要多带这些内容估算",
+		note: "按缓存读取价估算后续每轮少带的内容，已扣除整理后重写缓存的花费",
+		notPaidBack: "尚未回本",
 		status: "模型看到的状态",
 		sumContext: "上下文 {n}",
 		sumSaved: "省下 {n} tokens",
@@ -40,7 +41,8 @@ const M = defineMessages({
 		savedTokens: "Input saved so far",
 		tokens: "{n} tokens",
 		savedUsd: "About",
-		note: "Estimated as what every later call would have carried without the tidies",
+		note: "Estimated at the cache-read price for what later calls no longer carry, minus the cost of re-caching after each tidy",
+		notPaidBack: "Not paid back yet",
 		status: "What the model sees",
 		sumContext: "Context {n}",
 		sumSaved: "saved {n} tokens",
@@ -85,17 +87,19 @@ export function FreehandPanel() {
 			<div ref={tip.ref}>
 				<div className="flex items-center gap-1.5 text-xs font-medium text-ink-200">
 					{t("title")}
-					{report && <InfoTip label={t("title")} open={tip.open} onToggle={tip.toggle} bubbleId={TIP_ID} />}
+					{report?.statusLine && <InfoTip label={t("title")} open={tip.open} onToggle={tip.toggle} bubbleId={TIP_ID} />}
 				</div>
-				{report && (
+				{report?.statusLine && (
 					<InfoBubble id={TIP_ID} open={tip.open}>
-						<p>{t("note")}</p>
-						{report.statusLine && (
-							<div className="mt-2">
-								<div className="text-xs font-medium text-ink-200">{t("status")}</div>
-								<p className="mt-1 font-mono text-xs break-words text-ink-500">{report.statusLine}</p>
-							</div>
-						)}
+						<div className="font-medium text-ink-200">{t("status")}</div>
+						{/* Shown as the model gets it, one item per line so no item breaks in the middle. */}
+						<ul className="mt-1 space-y-0.5 font-mono text-ink-400">
+							{report.statusLine.split(" · ").map((part) => (
+								<li key={part} className="break-words">
+									{part}
+								</li>
+							))}
+						</ul>
 					</InfoBubble>
 				)}
 			</div>
@@ -139,8 +143,10 @@ export function FreehandPanel() {
 					)}
 					<div className="mt-3 grid grid-cols-2 gap-2">
 						<SavedCard label={t("savedTokens")} value={t("tokens", { n: fmtK(report.savedTokens) })} />
-						{report.savedUsd !== undefined && <SavedCard label={t("savedUsd")} value={fmtUsd(report.savedUsd)} />}
+						{report.savedUsd !== undefined && <SavedCard label={t("savedUsd")} value={paidBack(report.savedUsd) ? fmtUsd(report.savedUsd) : t("notPaidBack")} />}
 					</div>
+					{/* Says how the two numbers above are worked out, so it sits right under them. */}
+					<p className="mt-1.5 text-xs leading-snug text-ink-500">{t("note")}</p>
 				</div>
 			)}
 		</div>
@@ -149,11 +155,11 @@ export function FreehandPanel() {
 
 type Translate = (key: "sumContext" | "sumSaved" | "sumUsd", vars?: Record<string, string | number>) => string;
 
-/** "Context 48k · saved 1.2M tokens (about $3.60)": the context part needs a series, the dollar part a price. */
+/** "Context 48k · saved 1.2M tokens (about $3.60)": the context part needs a series, the dollar part a price that has paid back. */
 function summaryLine(t: Translate, contextTokens: number | undefined, savedTokens: number, savedUsd: number | undefined): string {
 	const parts: string[] = [];
 	if (contextTokens !== undefined) parts.push(t("sumContext", { n: fmtK(contextTokens) }));
-	const usd = savedUsd !== undefined ? t("sumUsd", { v: fmtUsd(savedUsd) }) : "";
+	const usd = savedUsd !== undefined && paidBack(savedUsd) ? t("sumUsd", { v: fmtUsd(savedUsd) }) : "";
 	parts.push(`${t("sumSaved", { n: fmtK(savedTokens) })}${usd}`);
 	return parts.join(" · ");
 }

@@ -360,8 +360,11 @@ export function freehandSection(path: string, status: string): string {
 		"message. Edits take effect after the current step, and the file is refreshed before each step.",
 		"Keep header and footer lines intact; ids cannot be added, changed or reordered, and readonly blocks stay as they are.",
 		"Dropping an assistant message drops its tool results too. A malformed edit is undone and you get an error note.",
-		"Automatic compaction is off; an emergency compaction runs only if the window would overflow, so prune finished",
-		"work and bulky tool output before you run short.",
+		"Automatic compaction is off; an emergency compaction runs only if the window would overflow.",
+		"Tidy as soon as a piece of work is finished and its tool output is no longer needed, not when space runs out:",
+		"a leaner context makes every later step faster and cheaper. Editing a block makes everything after it be cached",
+		"again, so prefer removing or shortening recent bulky output (logs, install output, large file reads), make all",
+		"edits of a tidy in one step, and leave older blocks alone unless they are large.",
 		`Status: ${status}`,
 	].join("\n");
 }

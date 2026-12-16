@@ -54,9 +54,9 @@ function toolCallNames(content: unknown): string[] {
 }
 
 /** Arguments of every tool call in the context, by call id, so a result can be named by what it was run on. */
-type CallArgs = ReadonlyMap<string, Message>;
+export type CallArgs = ReadonlyMap<string, Message>;
 
-function callArgsOf(entries: readonly ProjectedEntryLike[]): CallArgs {
+export function callArgsOf(entries: readonly ProjectedEntryLike[]): CallArgs {
 	const calls = new Map<string, Message>();
 	for (const entry of entries) {
 		for (const m of entry.messages) {
@@ -120,6 +120,18 @@ function changeOf(message: Message, replacement: ContextReplacement, calls: Call
 	};
 }
 
+/**
+ * Tokens the first call after the edit writes to the prompt cache again: everything from the earliest edited entry to
+ * the end of the context, as it is after the edit.
+ */
+function rebuildTokensOf(entries: readonly ProjectedEntryLike[], edits: readonly AppliedEdit[], freed: number): number {
+	const edited = new Set(edits.map((e) => e.targetId));
+	const first = entries.findIndex((e) => edited.has(e.sourceEntry.id));
+	if (first < 0) return 0;
+	const tail = estimateTranscript(entries.slice(first).flatMap((e) => e.messages));
+	return Math.max(0, Math.round(tail - freed));
+}
+
 function messageOf(entries: readonly ProjectedEntryLike[], id: string): Message | undefined {
 	const entry = entries.find((e) => e.sourceEntry.id === id);
 	return entry?.messages.filter(isRecord).find((m) => m.role !== "system");
@@ -147,5 +159,6 @@ export function buildTidy(input: TidyInput): FreehandTidy {
 		rewritten,
 		contextBefore,
 		contextAfter: Math.max(0, Math.round(contextBefore - freed)),
+		rebuildTokens: rebuildTokensOf(input.entries, input.edits, freed),
 	};
 }

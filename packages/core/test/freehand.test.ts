@@ -13,7 +13,9 @@ import {
 	type ProjectedEntryLike,
 } from "../src/agent/pi/freehand.ts";
 import { FREEHAND_NOTE_TYPE, FREEHAND_SECTION, FreehandController, type FreehandFs } from "../src/agent/pi/freehand-extension.ts";
+import { FREEHAND_NUDGE_ENTRY } from "../src/agent/pi/freehand-nudge.ts";
 import { buildTidy, FREEHAND_TIDY_ENTRY } from "../src/agent/pi/freehand-tidy.ts";
+import { estimateTranscript } from "../src/agent/pi/tokens.ts";
 
 const entry = (id: string, message: object, type = "message"): ProjectedEntryLike => ({ sourceEntry: { id, type }, messages: [message] });
 
@@ -280,7 +282,61 @@ describe("FreehandController", () => {
 			rewritten: [{ ref: { role: "user", timestamp: 10 }, before: "please read the file", after: "read it", tokensBefore: 5, tokensAfter: 2 }],
 			contextBefore: 1000,
 			contextAfter: 1003,
+			rebuildTokens: expect.any(Number),
 		});
+	});
+
+	it("counts the tokens a tidy re-caches: from the earliest edited entry to the end, after the edit", () => {
+		const big = (id: string, ts: number, words: number): ProjectedEntryLike =>
+			entry(id, { role: "toolResult", toolCallId: id, toolName: "bash", timestamp: ts, content: [{ type: "text", text: "word ".repeat(words) }] });
+		const entries = [big("e1", 1, 4000), big("e2", 2, 2000), big("e3", 3, 1000)];
+		const sizeOf = (e: ProjectedEntryLike) => estimateTranscript(e.messages);
+		const tidy = buildTidy({ id: "t", at: 1, entries, edits: [{ targetId: "e3", replacement: null }, { targetId: "e2", replacement: null }], anchor: {}, contextTokens: null });
+		const freed = sizeOf(entries[1] as ProjectedEntryLike) + sizeOf(entries[2] as ProjectedEntryLike);
+		// Both edited entries are dropped, so nothing after the earliest one is left to re-cache.
+		expect(tidy.rebuildTokens).toBe(0);
+		expect(tidy.contextBefore - tidy.contextAfter).toBe(freed);
+		const one = buildTidy({ id: "t", at: 1, entries, edits: [{ targetId: "e2", replacement: null }], anchor: {}, contextTokens: null });
+		expect(one.rebuildTokens).toBe(sizeOf(entries[2] as ProjectedEntryLike));
+		expect(buildTidy({ id: "t", at: 1, entries, edits: [], anchor: {}, contextTokens: null }).rebuildTokens).toBe(0);
+	});
+
+	it("reminds the model to tidy once per new 100k of prunable context and after a bulky step, as a hidden note", async () => {
+		const h = harness();
+		const text = (words: number) => [{ type: "text", text: "word ".repeat(words) }];
+		const big = entry("e1", { role: "toolResult", toolCallId: "c9", toolName: "bash", timestamp: 5, content: text(150_000) });
+		h.setEntries([...CONTEXT, big]);
+		await startRun(h);
+		type Out = { entries: { type: string; customType: string; content?: string; data?: unknown }[] } | undefined;
+		const first = (await h.fire("turn_end", { toolResults: [{}] })) as Out;
+		expect(first?.entries.map((e) => [e.type, e.customType])).toEqual([
+			["custom", FREEHAND_NUDGE_ENTRY],
+			["custom_message", FREEHAND_NOTE_TYPE],
+		]);
+		expect(first?.entries[0]?.data).toEqual({ level: 1 });
+		expect(first?.entries[1]).toMatchObject({ display: false });
+		expect(first?.entries[1]?.content).toMatch(/^FreeHand status: context .*Tidy now: prunable context \d+k\. Largest: e1 bash: word word/);
+		expect(first?.entries[1]?.content).toContain("(recent)");
+		// Same level, small step: nothing.
+		expect(await h.fire("turn_end", { toolResults: [{}] })).toBeUndefined();
+		// A bulky step earns one reminder, without a new level.
+		const bulky = (await h.fire("turn_end", { toolResults: [{ role: "toolResult", toolCallId: "x", content: text(30_000) }] })) as Out;
+		expect(bulky?.entries.map((e) => e.type)).toEqual(["custom_message"]);
+		// Reading the context file itself is not bulky work.
+		const read = { role: "assistant", content: [{ type: "toolCall", id: "r", name: "read", arguments: { path: h.path } }] };
+		expect(await h.fire("turn_end", { message: read, toolResults: [{ role: "toolResult", toolCallId: "r", content: text(30_000) }] })).toBeUndefined();
+	});
+
+	it("after a tidy the nudge level follows the new size", async () => {
+		const h = harness();
+		const big = entry("e1", { role: "toolResult", toolCallId: "c9", toolName: "bash", timestamp: 5, content: [{ type: "text", text: "word ".repeat(150_000) }] });
+		h.setEntries([...CONTEXT, big]);
+		await startRun(h);
+		await h.fire("turn_end", { toolResults: [{}] });
+		h.files.set(h.path, withoutBlock(h.files.get(h.path) ?? "", "e1"));
+		const out = (await h.fire("turn_end", { toolResults: [{}] })) as { entries: { type: string; customType?: string; data?: unknown }[] };
+		expect(out.entries.at(-1)).toEqual({ type: "custom", customType: FREEHAND_NUDGE_ENTRY, data: { level: 0 } });
+		expect(out.entries.some((e) => e.type === "custom_message")).toBe(false);
 	});
 
 	it("records nothing for a rejected edit", async () => {

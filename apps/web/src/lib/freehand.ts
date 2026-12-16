@@ -39,6 +39,11 @@ export function fmtUsd(usd: number): string {
 	return `$${usd.toFixed(2)}`;
 }
 
+/** Whether a net USD saving has paid back the re-caching it cost: a negative estimate is shown as "not paid back yet". */
+export function paidBack(savedUsd: number): boolean {
+	return savedUsd >= 0;
+}
+
 /** Cut to `max` characters with an ellipsis. */
 export function clip(text: string, max: number): string {
 	const t = text.trim();

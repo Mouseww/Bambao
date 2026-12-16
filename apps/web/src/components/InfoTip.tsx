@@ -49,7 +49,11 @@ export function InfoTip({ label, open, onToggle, bubbleId, className }: InfoTipP
 			aria-label={label}
 			aria-expanded={open}
 			aria-controls={bubbleId}
-			className={clsx("inline-flex shrink-0 items-center text-ink-500 transition-colors hover:text-ink-200", className)}
+			className={clsx(
+				"inline-flex shrink-0 items-center rounded-full text-ink-500 outline-none transition-colors hover:text-ink-200 focus-visible:ring-1 focus-visible:ring-ember-400/60",
+				open && "text-ink-200",
+				className,
+			)}
 		>
 			<Info className="size-3.5" />
 		</button>
@@ -66,7 +70,7 @@ interface InfoBubbleProps {
 export function InfoBubble({ id, open, children }: InfoBubbleProps) {
 	if (!open) return null;
 	return (
-		<div id={id} role="note" className="mt-1.5 animate-fade rounded-lg border border-ink-700 bg-ink-800px-2.5 py-2 text-xs leading-snug font-normal text-ink-400">
+		<div id={id} role="note" className="mt-1.5 animate-fade rounded-lg border hairline bg-ink-850 px-2.5 py-2 text-xs leading-snug font-normal text-ink-400">
 			{children}
 		</div>
 	);

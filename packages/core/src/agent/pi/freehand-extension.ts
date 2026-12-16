@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { consoleLog, type PiLog } from "./log.ts";
 import { blocksFromProjection,diffContext, type ExportBlock, type FreehandStats, freehandSection, parseContextFile, renderContextFile, statusLine, type TimedEntry, workedMsFromEntries } from "./freehand.ts";
+import { decideNudge, FREEHAND_NUDGE_ENTRY, lastNudgeLevel, nudgeLevel, prunableAfter, prunableBlocks, stepToolTokens } from "./freehand-nudge.ts";
 import { buildTidy, FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
 
 /** Custom type of the hidden note that tells the model its edit was undone. */
@@ -60,6 +61,8 @@ export class FreehandController {
 	/** The blocks and text last written; edits are measured against them. */
 	private written: { text: string; blocks: ExportBlock[] } | undefined;
 	private workedMs = 0;
+	/** Highest nudged level when the host keeps no transcript. */
+	private localNudgedLevel = 0;
 	private runStartedAt: number | undefined;
 	private readonly now: () => number;
 	private readonly log: PiLog;
@@ -137,10 +140,33 @@ export class FreehandController {
 		return [{ type: "custom_message", customType: FREEHAND_NOTE_TYPE, content: note, display: false }];
 	}
 
+	/** The highest prunable-size level already nudged: from the transcript when the host has one, else this process's. */
+	private nudgedLevel(): number {
+		const branch = this.host?.branch?.();
+		return branch ? lastNudgeLevel(branch) : this.localNudgedLevel;
+	}
+
+	/** The entry that remembers a new nudge level; none when the level did not change. */
+	private levelEntries(level: number): BoundaryEntries[] {
+		if (level === this.nudgedLevel()) return [];
+		this.localNudgedLevel = level;
+		return [{ type: "custom", customType: FREEHAND_NUDGE_ENTRY, data: { level } }];
+	}
+
+	/** A reminder to tidy, as a hidden note the next model call sees, when the step crossed a size level or was bulky. */
+	private nudgeEntries(projection: Projection, step: StepEnd): BoundaryEntries[] {
+		const decision = decideNudge({ blocks: prunableBlocks(projection.entries), lastLevel: this.nudgedLevel(), stepToolTokens: stepToolTokens(step.message, step.toolResults, this.file) });
+		const level = this.levelEntries(decision.level);
+		if (!decision.text) return level;
+		const note = `FreeHand status: ${this.status()}. ${decision.text}`;
+		return [...level, { type: "custom_message", customType: FREEHAND_NOTE_TYPE, content: note, display: false }];
+	}
+
 	/** The edits of one step plus, when any were made, the record of them for the UI (stored by PI with them). */
 	private async stepEntries(projection: Projection, step: StepEnd): Promise<BoundaryEntries[]> {
 		const entries = await this.collectEdits(projection);
 		const edits = entries.flatMap((e) => (e.type === "context_edit" ? [{ targetId: e.targetId, replacement: e.replacement }] : []));
+		if (!entries.length) return this.nudgeEntries(projection, step);
 		if (!edits.length) return entries;
 		const at = this.now();
 		const tidy = buildTidy({
@@ -151,7 +177,9 @@ export class FreehandController {
 			anchor: step.toolResults[step.toolResults.length - 1] ?? step.message,
 			contextTokens: this.host?.stats().contextTokens ?? null,
 		});
-		return [...entries, { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: tidy }];
+		// After a tidy the level follows the new size, so the next reminder comes at the next full level.
+		const level = nudgeLevel(prunableAfter(prunableBlocks(projection.entries), edits));
+		return [...entries, { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: tidy }, ...this.levelEntries(level)];
 	}
 
 	private async safeExport(ctx: ExtensionContext): Promise<void> {

@@ -1,6 +1,6 @@
 import type { ChatMessage, FreehandReport, FreehandTidy, Usage } from "@bambao/protocol";
 import { describe, expect, it } from "vitest";
-import { blockOwners, buildMarks, changePercent, clip, fmtChange, fmtItemK, fmtK, fmtUsd, freehandOffered, NO_MARKS, parseToolExcerpt, placeTidies, refKey, sparkline, splitAtAnswer, storeReport, stripMarkdown, withTidy } from "../src/lib/freehand.ts";
+import { blockOwners, buildMarks, changePercent, clip, fmtChange, fmtItemK, fmtK, fmtUsd, freehandOffered, NO_MARKS, paidBack, parseToolExcerpt, placeTidies, refKey, sparkline, splitAtAnswer, storeReport, stripMarkdown, withTidy } from "../src/lib/freehand.ts";
 
 const user = (timestamp: number): ChatMessage => ({ role: "user", content: "hi", timestamp });
 const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -21,6 +21,12 @@ describe("freehand numbers (mockups A1, A2, C)", () => {
 		expect(fmtK(1_200_000)).toBe("1.2M");
 		expect(fmtK(2_000_000)).toBe("2M");
 		expect(fmtK(999_600)).toBe("1M");
+	});
+
+	it("treats a negative net saving as not paid back yet", () => {
+		expect(paidBack(0.42)).toBe(true);
+		expect(paidBack(0)).toBe(true);
+		expect(paidBack(-0.03)).toBe(false);
 	});
 
 	it("formats item sizes with one decimal", () => {

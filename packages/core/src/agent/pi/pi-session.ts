@@ -358,11 +358,17 @@ export class PiRuntimeSession implements RuntimeSession {
 	/** What FreeHand did in this chat (current branch), or null when it never ran in FreeHand. */
 	freehandReport(): FreehandReport | null {
 		const stats: FreehandStats = { ...this.freehandStats(), elapsedMs: this.opts.freehand?.elapsedMs() ?? 0 };
-		const price = this.session.model?.cost?.input;
+		const cost = this.session.model?.cost;
+		const price = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
+		const input = price(cost?.input);
+		const cacheRead = price(cost?.cacheRead);
+		const cacheWrite = price(cost?.cacheWrite);
 		return buildFreehandReport({
 			entries: this.session.sessionManager.getBranch(),
 			contextWindow: stats.contextWindow,
-			...(typeof price === "number" ? { inputUsdPerMillion: price } : {}),
+			...(input === undefined ? {} : { inputUsdPerMillion: input }),
+			...(cacheRead === undefined ? {} : { cacheReadUsdPerMillion: cacheRead }),
+			...(cacheWrite === undefined ? {} : { cacheWriteUsdPerMillion: cacheWrite }),
 			stats,
 		});
 	}

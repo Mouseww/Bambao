@@ -82,6 +82,67 @@ describe("buildFreehandReport", () => {
 		expect(report([mode("freehand"), tidy("t1", 10, 0), reply(10)])?.savedUsd).toBeUndefined();
 	});
 
+	describe("cache-aware net savings", () => {
+		// A call that read 1M tokens from the cache for $0.30 and wrote 1M for $3.75: $0.30 and $3.75 per million.
+		const cached = (cacheRead: number, cacheWrite: number): ReportEntry => ({
+			type: "message",
+			message: {
+				role: "assistant",
+				content: [],
+				usage: { input: 10, output: 1, cacheRead, cacheWrite, cost: { input: 0.00003, cacheRead: cacheRead * 0.3e-6, cacheWrite: cacheWrite * 3.75e-6 } },
+				timestamp: 2,
+			},
+		});
+		const rebuilt = (id: string, before: number, after: number, rebuildTokens: number): ReportEntry => ({
+			type: "custom",
+			customType: FREEHAND_TIDY_ENTRY,
+			data: { ...tidyOf(id, before, after), rebuildTokens },
+		});
+		const prices = (entries: ReportEntry[], p: { input?: number; read?: number; write?: number }) =>
+			buildFreehandReport({
+				entries,
+				contextWindow: 200_000,
+				stats: STATS,
+				...(p.input === undefined ? {} : { inputUsdPerMillion: p.input }),
+				...(p.read === undefined ? {} : { cacheReadUsdPerMillion: p.read }),
+				...(p.write === undefined ? {} : { cacheWriteUsdPerMillion: p.write }),
+			});
+
+		it("prices freed tokens at each call's own cache-read price", () => {
+			const out = prices([mode("freehand"), rebuilt("t1", 2_000_000, 1_000_000, 0), cached(1_000_000, 1_000), cached(1_000_000, 1_000)], { input: 3 });
+			expect(out?.savedTokens).toBe(2_000_000);
+			expect(out?.savedUsd).toBeCloseTo(0.6);
+		});
+
+		it("subtracts the re-caching cost once, at the first call after the tidy", () => {
+			// 1M freed per call at $0.30; 200k re-cached at $3.75 - $0.30 = $3.45 per million = $0.69.
+			const entries = [mode("freehand"), rebuilt("t1", 2_000_000, 1_000_000, 200_000), cached(1_000_000, 1_000), cached(1_000_000, 1_000), cached(1_000_000, 1_000)];
+			expect(prices(entries, {})?.savedUsd).toBeCloseTo(0.9 - 0.69);
+		});
+
+		it("can be negative while a tidy has not paid back", () => {
+			const out = prices([mode("freehand"), rebuilt("t1", 100_000, 90_000, 500_000), cached(1_000_000, 1_000)], {});
+			// 10k freed at $0.30/M = $0.003; 500k re-cached at $3.45/M = $1.725.
+			expect(out?.savedTokens).toBe(10_000);
+			expect(out?.savedUsd).toBeCloseTo(0.003 - 1.725);
+		});
+
+		it("falls back to the model's cache prices, then to the input price", () => {
+			const entries = [mode("freehand"), rebuilt("t1", 2_000_000, 1_000_000, 1_000_000), reply(10)];
+			// Model cache prices: 1M freed at $0.30, 1M re-cached at $3.75 - $0.30.
+			expect(prices(entries, { input: 3, read: 0.3, write: 3.75 })?.savedUsd).toBeCloseTo(0.3 - 3.45);
+			// No cache prices at all: input price, and no re-caching cost without a write price.
+			expect(prices(entries, { input: 3 })?.savedUsd).toBeCloseTo(3);
+			// A write price but no read price: the difference is taken against the input price.
+			expect(prices(entries, { input: 3, write: 3.75 })?.savedUsd).toBeCloseTo(3 - 0.75);
+		});
+
+		it("drops a pending re-caching cost at a compaction", () => {
+			const entries = [mode("freehand"), rebuilt("t1", 2_000_000, 1_000_000, 1_000_000), { type: "compaction" }, reply(10)];
+			expect(prices(entries, { input: 3, read: 0.3, write: 3.75 })?.savedUsd).toBeUndefined();
+		});
+	});
+
 	it("leaves out tidies that listed no removed or rewritten item", () => {
 		const empty: ReportEntry = { type: "custom", customType: FREEHAND_TIDY_ENTRY, data: { ...tidyOf("e", 100, 0), removed: [] } };
 		const out = report([mode("freehand"), empty, reply(10)]);

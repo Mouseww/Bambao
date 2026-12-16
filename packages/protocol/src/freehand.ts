@@ -39,6 +39,11 @@ export interface FreehandTidy {
 	/** Context tokens just before and just after the edit. */
 	contextBefore: number;
 	contextAfter: number;
+	/**
+	 * Estimated tokens the first model call after the tidy writes to the prompt cache again: everything from the earliest
+	 * edited message to the end of the context, after the edit. Absent in tidies recorded before it was tracked.
+	 */
+	rebuildTokens?: number;
 }
 
 /** One model call: the context size it was sent. */
@@ -54,7 +59,10 @@ export interface FreehandReport {
 	series: FreehandPoint[];
 	/** Estimated input tokens not sent because of the edits: each tidy's freed tokens times the model calls after it. */
 	savedTokens: number;
-	/** Same estimate in USD at the current model's input price; absent when the price is unknown. */
+	/**
+	 * Net estimate in USD: the freed tokens of each later call at that call's cache-read price, minus each tidy's cost of
+	 * re-caching what follows the edit. May be negative while a tidy has not paid back yet; absent when no price is known.
+	 */
 	savedUsd?: number;
 	/** The status line the model sees each turn. */
 	statusLine: string;
