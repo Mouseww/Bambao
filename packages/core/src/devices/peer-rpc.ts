@@ -64,6 +64,8 @@ export interface PeerRpcOptions {
 
 export interface RequestOptions {
 	timeoutMs?: number;
+	/** No fixed deadline (streams, which watch for idleness themselves); cancel through `signal`. */
+	noTimeout?: boolean;
 	signal?: AbortSignal;
 	onEvent?: (data: unknown) => void;
 }
@@ -71,7 +73,7 @@ export interface RequestOptions {
 interface Pending {
 	resolve: (v: unknown) => void;
 	reject: (e: Error) => void;
-	timer: ReturnType<typeof setTimeout>;
+	timer: ReturnType<typeof setTimeout> | undefined;
 	onEvent?: (data: unknown) => void;
 	cleanup: () => void;
 }
@@ -108,11 +110,13 @@ export class PeerRpc {
 				this.settle(id)?.reject(new PeerRpcError("cancelled"));
 				this.write({ id, type: "cancel" });
 			};
-			const timer = setTimeout(() => {
-				this.settle(id)?.reject(new PeerRpcError("timeout"));
-				this.write({ id, type: "cancel" });
-				this.opts.onTimeout?.();
-			}, options.timeoutMs ?? this.opts.timeoutMs ?? PEER_RPC_TIMEOUT_MS);
+			const timer = options.noTimeout
+				? undefined
+				: setTimeout(() => {
+						this.settle(id)?.reject(new PeerRpcError("timeout"));
+						this.write({ id, type: "cancel" });
+						this.opts.onTimeout?.();
+					}, options.timeoutMs ?? this.opts.timeoutMs ?? PEER_RPC_TIMEOUT_MS);
 			if (options.signal?.aborted) {
 				clearTimeout(timer);
 				return reject(new PeerRpcError("cancelled"));

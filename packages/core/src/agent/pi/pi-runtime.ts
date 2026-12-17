@@ -35,6 +35,9 @@ import { readQuota } from "./subscription-quota.ts";
 import { SubscriptionLogins } from "./subscriptions.ts";
 import { geminiCliProvider } from "./gemini-cli/provider.ts";
 import { antigravityProvider } from "./antigravity/provider.ts";
+import { createDeviceProvider, type DeviceLink, type DeviceProviderSpec } from "../../devices/pi-provider.ts";
+import type { PiServeSource } from "../../devices/pi-serve.ts";
+import { deviceIdOf, isDeviceProvider } from "../../devices/pi-wire.ts";
 
 // Mirrors PI's CLI built-ins (main() adds them for the TUI); names keep `builtin:<name>` settings working.
 const builtInExtensions: InlineExtension[] = [
@@ -64,6 +67,9 @@ export class PiRuntime implements AgentRuntime {
 	/** Managers of forked sessions that have not been resumed yet; dropped when the session that made them is disposed. */
 	private readonly forks = new PendingForks();
 	private subscriptions: SubscriptionLogins | undefined;
+	/** Provider id (`device:<id>`) -> the device it stands for, with B's models. */
+	private devices = new Map<string, DeviceProviderSpec>();
+	private deviceOnline: (deviceId: string) => boolean = () => false;
 
 	private constructor(options: PiRuntimeOptions, agentDir: string, modelRuntime: ModelRuntime) {
 		this.runtime = options.runtime;
@@ -137,8 +143,8 @@ export class PiRuntime implements AgentRuntime {
 		const models = await this.modelRuntime.getAvailable();
 		return models
 			.filter((m) => gateway.mode === "native" || m.provider === gateway.gatewayId)
-			.map(
-				(m): ModelInfo => ({
+			.map((m): ModelInfo => {
+				const info: ModelInfo = {
 					provider: m.provider,
 					id: m.id,
 					name: m.name,
@@ -146,8 +152,55 @@ export class PiRuntime implements AgentRuntime {
 					vision: Array.isArray(m.input) && m.input.includes("image"),
 					contextWindow: m.contextWindow,
 					thinkingLevels: getSupportedThinkingLevels(m) as ThinkingLevel[],
-				}),
-			);
+				};
+				return isDeviceProvider(m.provider) ? this.withDevice(info) : info;
+			});
+	}
+
+	/** A device model carries its device (name, online) and how that device pays for it. */
+	private withDevice(info: ModelInfo): ModelInfo {
+		const spec = this.devices.get(info.provider);
+		const deviceId = deviceIdOf(info.provider) ?? "";
+		const source = spec?.models.find((d) => `${d.provider}/${d.id}` === info.id);
+		return {
+			...info,
+			device: { id: deviceId, name: spec?.name || deviceId, online: this.deviceOnline(deviceId) },
+			...(source ? { credential: source.credential, thinkingLevels: source.thinkingLevels as ThinkingLevel[] } : {}),
+		};
+	}
+
+	/**
+	 * Registers one provider per device (`device:<id>`) and drops the ones no longer listed. Re-registering an id
+	 * replaces it; providers of devices that went offline stay (the caller keeps listing them), so sessions on them
+	 * keep their model and fail per request instead of being moved to another model.
+	 */
+	setDeviceProviders(specs: readonly DeviceProviderSpec[], link: DeviceLink & { online: (deviceId: string) => boolean }): void {
+		this.deviceOnline = (id) => link.online(id);
+		const next = new Map<string, DeviceProviderSpec>();
+		for (const spec of specs) {
+			const provider = createDeviceProvider(spec, link);
+			try {
+				this.modelRuntime.registerNativeProvider(provider);
+				next.set(provider.id, spec);
+			} catch (err) {
+				console.warn(`[prometheus] device provider ${provider.id} unavailable: ${err instanceof Error ? err.message : err}`);
+			}
+		}
+		for (const id of this.devices.keys()) if (!next.has(id)) this.modelRuntime.unregisterProvider(id);
+		this.devices = next;
+	}
+
+	/** What this machine offers its other devices: its available models and a way to stream them. */
+	deviceServeSource(hidden: () => readonly string[]): PiServeSource {
+		return {
+			version: () => this.version,
+			available: () => this.modelRuntime.getAvailable(),
+			hidden,
+			isSubscription: (provider) => this.modelRuntime.isUsingSubscription(provider),
+			thinkingLevels: (model) => getSupportedThinkingLevels(model),
+			getModel: (provider, id) => this.modelRuntime.getModel(provider, id),
+			streamSimple: (model, context, options) => this.modelRuntime.streamSimple(model, context, options),
+		};
 	}
 
 	/** Every model of one provider the account can use, hidden or not. */

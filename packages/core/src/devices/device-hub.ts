@@ -44,6 +44,17 @@ export interface InboundSession {
 	end: () => void;
 }
 
+/** What in-process listeners hear (the device models of step 2): any change, a revoked device, a new E2E session. */
+export type HubEvent = { type: "changed" } | { type: "revoked"; id: string } | { type: "established"; id: string };
+
+/** Another device of the account as last seen on the link. */
+export interface PeerDevice {
+	id: string;
+	name: string;
+	online: boolean;
+	open: boolean;
+}
+
 interface Waiter {
 	resolve: (rpc: PeerRpc) => void;
 	reject: (err: Error) => void;
@@ -109,6 +120,9 @@ export class DeviceHub {
 	private readonly seenEph = new Map<string, number>();
 	/** Peer id -> epoch ms of the last rst sent to it. */
 	private readonly lastRst = new Map<string, number>();
+	private readonly listeners = new Set<(e: HubEvent) => void>();
+	/** Peer id -> how many E2E sessions have been set up with it. */
+	private readonly epochs = new Map<string, number>();
 
 	constructor(opts: DeviceHubOptions) {
 		this.opts = opts;
@@ -124,8 +138,9 @@ export class DeviceHub {
 			...(opts.factory ? { factory: opts.factory } : {}),
 			...(opts.link ?? {}),
 			...(opts.log ? { log: opts.log } : {}),
-			onChange: () => opts.onChanged(),
+			onChange: () => this.changed(),
 			onPresence: (d) => {
+				if (d.revoked) this.notify({ type: "revoked", id: d.id });
 				if (d.revoked || !d.online) return this.dropPeer(d.id);
 				// A new device key means a new device behind the same id: nothing from the old session may carry over.
 				const peer = this.peers.get(d.id);
@@ -165,13 +180,53 @@ export class DeviceHub {
 		for (const id of [...this.peers.keys()]) this.dropPeer(id);
 		this.creds = undefined;
 		this.link.authChanged();
-		this.opts.onChanged();
+		this.changed();
 	}
 
 	/** The open switch changed: tell the Center and the clients. */
 	openChanged(): void {
 		this.link.sendState(this.opts.isOpen());
+		this.changed();
+	}
+
+	/** Listens to the hub in-process; the returned function stops listening. */
+	subscribe(listener: (e: HubEvent) => void): () => void {
+		this.listeners.add(listener);
+		return () => void this.listeners.delete(listener);
+	}
+
+	/** The account's other devices with a device key, as last seen on the link. */
+	peerDevices(): PeerDevice[] {
+		const self = this.link.self;
+		return this.link
+			.devices()
+			.filter((d) => !!d.publicKey && d.id !== self)
+			.map((d) => ({ id: d.id, name: d.name || d.clientName || "", online: d.online === true, open: d.open === true }));
+	}
+
+	/** How many E2E sessions have been set up with that device since this hub started. */
+	peerEpoch(id: string): number {
+		return this.epochs.get(id) ?? 0;
+	}
+
+	/** Drops the E2E session with that device (it stopped answering); the next request handshakes again. */
+	resetSession(id: string): void {
+		this.dropPeer(id);
+	}
+
+	private changed(): void {
 		this.opts.onChanged();
+		this.notify({ type: "changed" });
+	}
+
+	private notify(e: HubEvent): void {
+		for (const l of [...this.listeners]) {
+			try {
+				l(e);
+			} catch (err) {
+				this.opts.log?.(`[devices] a hub listener failed: ${String(err)}`);
+			}
+		}
 	}
 
 	/** Adds a method other devices may call; the returned function removes it. */
@@ -186,9 +241,9 @@ export class DeviceHub {
 	serve(entry: InboundSession): () => void {
 		const id = ++this.inboundSeq;
 		this.inbound.set(id, { ...entry, since: entry.since ?? Date.now() });
-		this.opts.onChanged();
+		this.changed();
 		return () => {
-			if (this.inbound.delete(id)) this.opts.onChanged();
+			if (this.inbound.delete(id)) this.changed();
 		};
 	}
 
@@ -250,7 +305,7 @@ export class DeviceHub {
 			}
 		}
 		this.dropPeer(id);
-		this.opts.onChanged();
+		this.changed();
 	}
 
 	// ---------- E2E sessions ----------
@@ -373,7 +428,9 @@ export class DeviceHub {
 			...(this.opts.rpcTimeoutMs ? { timeoutMs: this.opts.rpcTimeoutMs } : {}),
 		});
 		peer.rpc = rpc;
+		this.epochs.set(id, (this.epochs.get(id) ?? 0) + 1);
 		for (const w of peer.waiters.splice(0)) w.resolve(rpc);
+		this.notify({ type: "established", id });
 		return rpc;
 	}
 

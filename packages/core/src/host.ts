@@ -83,7 +83,7 @@ import { installOptionalPackage, isOptionalPackage, OPTIONAL_PACKAGES, type Opti
 import { isPiMissing, piAgentDir } from "./pi-paths.ts";
 import { buildHandoff, handoffBlock } from "./agent/handoff.ts";
 import { CenterService } from "./center.ts";
-import { DeviceHub } from "./devices/index.ts";
+import { DeviceHub, DeviceModels, DeviceModelsCache, PI_STREAM_METHOD, registerPiServe } from "./devices/index.ts";
 import { PluginMarket } from "./plugin-market.ts";
 import { GatewayRelay } from "./agent/relay/gateway-relay.ts";
 import { SessionIndex } from "./agent/session-index.ts";
@@ -249,6 +249,9 @@ export class BambaoHost {
 	private readonly center: CenterService;
 	/** My devices: the Center link, E2E sessions with the account's other devices, and the work run for them. */
 	readonly deviceHub: DeviceHub;
+	/** The PI models of the account's other devices, one provider per device (absent without PI). */
+	private readonly deviceModels: DeviceModels | undefined;
+	private readonly stopPiServe: (() => void) | undefined;
 	private readonly pluginMarket: PluginMarket;
 	private readonly pluginMarketTimers: ReturnType<typeof setTimeout>[] = [];
 	private readonly worktrees: WorktreeManager;
@@ -328,6 +331,25 @@ export class BambaoHost {
 			onChanged: () => this.listener.devicesChanged?.(),
 			log: (m) => console.info(m),
 		});
+		if (pi) {
+			const hub = this.deviceHub;
+			this.stopPiServe = registerPiServe(hub, pi.deviceServeSource(() => runtime.config.get().hiddenModels), { log: (m) => console.info(m) });
+			const deviceModels = new DeviceModels({
+				hub,
+				cache: new DeviceModelsCache(join(runtime.dataDir, "device-models.json")),
+				piVersion: pi.version,
+				apply: (specs) =>
+					pi.setDeviceProviders(specs, {
+						status: (id) => deviceModels.status(id),
+						online: (id) => deviceModels.online(id),
+						stream: (id, params, { signal, onEvent }) => hub.request(id, PI_STREAM_METHOD, params, { noTimeout: true, signal, onEvent }),
+						resetSession: (id) => hub.resetSession(id),
+					}),
+				onChanged: () => this.listener.devicesChanged?.(),
+				log: (m) => console.info(m),
+			});
+			this.deviceModels = deviceModels;
+		}
 		this.worktrees = new WorktreeManager(runtime.dataDir);
 		this.syncLedger = new SyncLedger(join(runtime.dataDir, "sessions", "sync-ledger.json"));
 		this.index = new SessionIndex(join(runtime.dataDir, "sessions", "index.json"));
@@ -410,6 +432,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		await Promise.all([host.index.load(), host.worktrees.load(), host.permissions.load(), host.shares.store.load(), host.devices.load()]);
 		pi?.syncGateways();
 		void pruneUploads().catch(() => {});
+		// Cached device models are registered before the link is up, so reopened sessions still find their model.
+		await host.deviceModels?.start().catch((err: unknown) => console.warn(`[prometheus] device models unavailable: ${String(err)}`));
 		// Connects only while signed in; signed out it asks nothing of the Center.
 		host.deviceHub.start();
 		return host;
@@ -449,6 +473,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	async dispose(): Promise<void> {
+		this.deviceModels?.stop();
+		this.stopPiServe?.();
 		this.deviceHub.stop();
 		this.center.dispose();
 		for (const t of this.pluginMarketTimers) clearInterval(t);

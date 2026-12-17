@@ -16,6 +16,7 @@ import { aliasKey, type SendMode, setPrefs, usePrefs } from "../lib/prefs.ts";
 import { useChoiceFor } from "../lib/choice.ts";
 import { abortRun, openAskTab, openSettings, pluginCall, sendPrompt, setGoalCompose, setGoalObjective, setModel, setPermissionMode, setThinking, toast, useSessionPick, useSpace, useStore, materializeWorkspace } from "../lib/store.ts";
 import { DefaultModelTag } from "./DefaultModelNote.tsx";
+import { credentialKey, deviceTag, groupModels } from "../lib/device-models.ts";
 import { sendAsk } from "../lib/ask.ts";
 import { BACK_LAYER, useBackLayer } from "../lib/back.ts";
 import { useIsMobile, useVisualViewport } from "../lib/viewport.ts";
@@ -67,6 +68,9 @@ const M = defineMessages({
 		aliasCancel: "取消",
 		noModels: "没有可用模型",
 		ownLogin: "自带登录",
+		deviceOnline: "在线",
+		deviceApiKey: "{name} 的 API key",
+		deviceSubscription: "{name} 的订阅登录",
 		addGateway: "去添加 AI 网关",
 		thinking: "思考",
 		vision: "视觉",
@@ -128,6 +132,9 @@ const M = defineMessages({
 		aliasCancel: "Cancel",
 		noModels: "No models available",
 		ownLogin: "Own login",
+		deviceOnline: "Online",
+		deviceApiKey: "{name}'s API key",
+		deviceSubscription: "{name}'s subscription",
 		addGateway: "Add an AI gateway",
 		thinking: "reasoning",
 		vision: "vision",
@@ -265,13 +272,12 @@ function ModelPicker({ end = false, compact = false }: { end?: boolean; compact?
 	};
 	/** Heading of a model group: the agent's own login, or the gateway the models come from. */
 	const groupName = (provider: string) => (provider === "claude-code" || provider === "codex" || provider === "opencode" || provider === "acp" ? t("ownLogin") : (gateways.find((g) => g.id === provider)?.name ?? provider));
-	const groups = useMemo(() => {
-		const filtered = models.filter((m) => `${groupName(m.provider)} ${m.provider} ${m.id} ${m.name} ${aliases[aliasKey(m.provider, m.id)] ?? ""}`.toLowerCase().includes(q.toLowerCase()));
-		const map = new Map<string, typeof models>();
-		for (const m of filtered) map.set(m.provider, [...(map.get(m.provider) ?? []), m]);
-		return [...map.entries()];
+	const groups = useMemo(
+		() => groupModels(models, q, (m) => `${groupName(m.provider)} ${m.provider} ${m.id} ${m.name} ${aliases[aliasKey(m.provider, m.id)] ?? ""}`),
 		// biome-ignore lint/correctness/useExhaustiveDependencies: groupName only depends on gateways and the language
-	}, [models, q, aliases, gateways]);
+		[models, q, aliases, gateways],
+	);
+	const device = deviceTag(current, models);
 	const info = current && models.find((m) => m.provider === current.provider && m.id === current.id);
 	const label = current ? ((current && aliases[aliasKey(current.provider, current.id)]) || info?.name || current.id) : t("pickModel");
 	const channel = current ? groupName(current.provider) : "";
@@ -295,6 +301,7 @@ function ModelPicker({ end = false, compact = false }: { end?: boolean; compact?
 ${current.provider}/${current.id}` : undefined}
 			>
 				<span className="min-w-0 truncate">{label}</span>
+				{device && <span className="shrink-0 whitespace-nowrap rounded-md bg-ember-500/12 px-1.5 py-px text-[11px] text-ember-300">{device}</span>}
 				<DefaultModelTag model={current} />
 				{effortSteps > 0 && <EffortBars value={effortLit} total={effortSteps} />}
 				{!end && <ChevronDown className="size-3 shrink-0 opacity-60" />}
@@ -321,10 +328,19 @@ ${current.provider}/${current.id}` : undefined}
 								</button>
 							</div>
 						)}
-						{groups.map(([provider, list]) => (
+						{groups.map(({ key: provider, device: dev, models: list }) => (
 							<div key={provider}>
-								<div className="sticky top-0 z-10 bg-pop px-3.5 pt-2.5 pb-1 text-xs font-semibold tracking-wide text-ink-500 backdrop-blur">{groupName(provider)}</div>
+								{dev ? (
+									<div className="sticky top-0 z-10 mx-2 flex items-center gap-2 border-t hairline bg-pop px-1.5 pt-2.5 pb-1 text-xs font-semibold tracking-wide text-ink-500 backdrop-blur">
+										<span className="size-2 shrink-0 rounded-full bg-moss-400" />
+										<span className="min-w-0 truncate">{dev.name}</span>
+										<span className="ml-auto shrink-0 font-normal">{t("deviceOnline")}</span>
+									</div>
+								) : (
+									<div className="sticky top-0 z-10 bg-pop px-3.5 pt-2.5 pb-1 text-xs font-semibold tracking-wide text-ink-500 backdrop-blur">{groupName(provider)}</div>
+								)}
 								{list.map((m) => {
+									const cred = credentialKey(m);
 									const active = current?.provider === m.provider && current.id === m.id;
 									const key = aliasKey(m.provider, m.id);
 									const alias = aliases[key];
@@ -375,6 +391,7 @@ ${m.provider}/${m.id}`}
 													{alias && <span className="block truncate font-mono text-xs text-ink-500">{m.name}</span>}
 												</span>
 												<span className="mt-0.5 flex shrink-0 items-center gap-1.5">
+													{cred && m.device && <span className="text-xs text-ink-500">{t(cred, { name: m.device.name })}</span>}
 													{m.reasoning && <span className="font-mono text-xs text-sky-400">{t("thinking")}</span>}
 													{m.vision && <span className="font-mono text-xs text-moss-400">{t("vision")}</span>}
 													<span className="font-mono text-xs text-ink-600">{Math.round(m.contextWindow / 1000)}k</span>

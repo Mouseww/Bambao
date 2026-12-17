@@ -607,6 +607,12 @@ export function handleFrame(frame: ServerFrame): void {
 			return;
 		case "devices.changed":
 			handleDevicesFrame(frame, get().client);
+			{
+				// Device models come and go with the devices; refresh the list the open chat (or the new-chat page) shows.
+				const open = get().session;
+				if (!open) void refreshDraftModels();
+				else void refreshSessionModels(open.runtime ?? "pi", open.agent, open.id);
+			}
 			return;
 		case "plugins.changed":
 			void refreshPlugins().then(() => Promise.all([refreshAssistant(), refreshGroupsInfo()]));

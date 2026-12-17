@@ -191,6 +191,10 @@ export interface ModelInfo extends ModelRef {
 	vision: boolean;
 	contextWindow: number;
 	thinkingLevels?: ThinkingLevel[];
+	/** Set on models served by another device of the same account (docs/own-device-models-phase2.md §2). */
+	device?: { id: string; name: string; online: boolean };
+	/** How that device pays for the model: its own API key (gateways included) or a subscription sign-in. */
+	credential?: "apiKey" | "subscription";
 }
 
 // ---------- Agent runtimes (docs/agent-runtime.md) ----------
