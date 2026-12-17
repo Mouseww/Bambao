@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>技能页手机端 mockup</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:14px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:#e8e8ea;color:#111;padding:24px;display:flex;gap:40px;justify-content:center;flex-wrap:wrap}
+.col h3{text-align:center;margin-bottom:10px;font-size:14px;color:#555}
+.phone{width:390px;height:780px;background:#fff;border:8px solid #111;border-radius:36px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.top{display:flex;align-items:center;gap:10px;padding:14px 16px 8px;font-weight:600}
+.top .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb{padding:4px 16px 8px;color:#888}.crumb b{color:#111}
+.tabs{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #eee;border-bottom:1px solid #eee;overflow:hidden;white-space:nowrap}
+.tabs span{padding:6px 12px;border-radius:8px;color:#555}.tabs .on{background:#eee;color:#111;font-weight:600}
+.scroll{flex:1;overflow:hidden;min-height:0}
+h1{font-size:22px;padding:14px 16px 0}
+.sub{padding:4px 16px;color:#777;font-size:13px}
+.note{margin:8px 16px;padding:8px 10px;border-radius:8px;background:#e5eef6;color:#2a6a9a;font-size:12.5px}
+.btns{display:flex;gap:8px;padding:8px 16px}
+.btns button{flex:1;white-space:nowrap;padding:9px 0;border-radius:10px;border:1px solid #ddd;background:#fff;font:inherit}
+.btns .p{background:#111;color:#fff;border-color:#111}
+.btns.bad button{white-space:normal;flex:none;padding:8px 14px;line-height:1.3}
+.btns.bad .p{width:120px}
+.list{margin:6px 16px;border:1px solid #eee;border-radius:12px;max-height:288px;overflow:hidden}
+.list.bad{max-height:150px}
+.item{padding:10px 12px;border-bottom:1px solid #f0f0f0}.item.sel{background:#f3f3f3}
+.item b{font-family:ui-monospace,monospace;font-size:13px}.item small{display:block;color:#888;font-size:12px}
+.detail{padding:14px 16px}
+.dh{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dh .mono{font-family:ui-monospace,monospace;font-weight:600;font-size:18px}
+.dh .off{margin-left:auto;border:1px solid #ddd;border-radius:10px;padding:6px 14px}
+.detail p{margin-top:10px;color:#555;font-size:13px}
+.bad .detail{border-top:1px solid #ddd}
+.tag{display:inline-block;background:#e5eef6;color:#2a6a9a;border-radius:99px;padding:0 8px;font-size:12px}
+.fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,#fff)}
+</style>
+<div class="col"><h3>优化前:列表被压成 38% 高度、按钮折行、详情区被挤</h3>
+<div class="phone">
+ <div class="top">☰ <span class="t">是的,我可以并行调用工具:当…</span></div>
+ <div class="crumb">‹ 设置 / <b>技能</b></div>
+ <div class="tabs"><span>子代理</span><span class="on">技能</span><span>MCP</span><span>连接器</span></div>
+ <div class="scroll">
+  <h1>技能</h1><div class="sub">Agent Skills(SKILL.md):模型依据描述按需加载</div>
+  <div class="note">Skills 装一次,PI、Claude Code、Codex 都能直接用。</div>
+  <div class="btns bad"><button>导入压缩包</button><button>技能市场</button><button class="p">新建技能</button></div>
+  <div class="list bad"><div class="item sel"><b>bambao</b><small>You are running inside Bambao…</small></div><div class="item"><b>diagram-chart</b><small>画图</small></div></div>
+  <div class="detail"><div class="dh"><span class="mono">bambao</span>关于 Bambao <span class="tag">内置</span><span class="off">停用</span></div><p>You are running inside Bambao, a GUI/Web/TUI host…</p></div>
+ </div><div class="fade"></div>
+</div></div>
+
+<div class="col"><h3>优化后:整页滚动、按钮等宽一行、列表更高</h3>
+<div class="phone">
+ <div class="top">☰ <span class="t">是的,我可以并行调用工具:当…</span></div>
+ <div class="crumb">‹ 设置 / <b>技能</b></div>
+ <div class="tabs"><span>子代理</span><span class="on">技能</span><span>MCP</span><span>连接器</span></div>
+ <div class="scroll">
+  <h1>技能</h1><div class="sub">Agent Skills(SKILL.md):模型依据描述按需加载</div>
+  <div class="note">Skills 装一次,PI、Claude Code、Codex 都能直接用。</div>
+  <div class="btns"><button>导入压缩包</button><button>技能市场</button><button class="p">+ 新建技能</button></div>
+  <div class="list"><div class="item sel"><b>bambao</b><small>You are running inside Bambao…</small></div><div class="item"><b>diagram-chart</b><small>画图</small></div><div class="item"><b>email-writing</b><small>写邮件</small></div><div class="item"><b>make-poster</b><small>海报</small></div></div>
+  <div class="detail"><div class="dh"><span class="mono">bambao</span>关于 Bambao <span class="tag">内置</span><span class="off">停用</span></div><p>You are running inside Bambao, a GUI/Web/TUI host built on the PI agent SDK…</p></div>
+ </div><div class="fade"></div>
+</div></div>
+</html>

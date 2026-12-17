@@ -114,7 +114,7 @@ export function PageHeader({ title, subtitle, actions, note }: { title: string; 
 				{subtitle && <p className="mt-1 text-sm text-ink-400">{subtitle}</p>}
 				{note && <div className="mt-2">{note}</div>}
 			</div>
-			{actions && <div className="order-2 flex items-center gap-2 @max-3xl:order-3 @max-3xl:w-full @max-3xl:justify-end">{actions}</div>}
+			{actions && <div className="order-2 flex items-center gap-2 @max-3xl:order-3 @max-3xl:w-full @max-3xl:justify-end [&>button]:whitespace-nowrap">{actions}</div>}
 			{onClose && <CloseButton onClose={onClose} className="order-3 self-start @max-3xl:order-2 @3xl:-mr-3" />}
 		</header>
 	);

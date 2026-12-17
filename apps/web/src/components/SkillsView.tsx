@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import type { SkillDocument, SkillImportResult, SkillInfo } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
-import { Badge, Button, Empty, Field, Input, PageHeader, Textarea } from "./ui.tsx";
+import { useIsMobile } from "../lib/viewport.ts";
+import { Badge, Button, Empty, Field, Input, Modal, PageHeader, Textarea } from "./ui.tsx";
 import { SkillMarket } from "./SkillMarket.tsx";
 import { CopyBodyButton, DiscoverTabs, OriginPanel, TokenPanel, TrashPanel } from "./SkillsExtras.tsx";
 import { SkillsParity } from "./SkillsParity.tsx";
@@ -167,6 +168,8 @@ export function SkillsView() {
 	const t = useT(M);
 	const [skills, setSkills] = useState<SkillInfo[]>([]);
 	const [selected, setSelected] = useState<string | null>(null);
+	const isMobile = useIsMobile();
+	const [detailOpen, setDetailOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const [tab, setTab] = useState<"mine" | "discover" | "trash">("mine");
 	const market = tab === "discover";
@@ -235,8 +238,16 @@ export function SkillsView() {
 		}
 	};
 
+	const detail = current ? (
+		current.editable && current.scope === "bambao" ? (
+			<SkillEditor key={keyOf(current)} skill={current} hasUpdate={updates.has(current.name)} onChanged={load} />
+		) : (
+			<ReadOnlySkill skill={current} onChanged={load} />
+		)
+	) : null;
+
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
+		<div className="flex min-h-0 flex-1 flex-col overflow-y-auto @3xl:overflow-hidden">
 			<PageHeader
 				title={t("title")}
 				subtitle={t("subtitle")}
@@ -254,11 +265,12 @@ export function SkillsView() {
 								if (file) void importZip(file);
 							}}
 						/>
-						<Button variant="outline" disabled={importing} onClick={() => zipInput.current?.click()}>
+						<Button variant="outline" className="flex-1 whitespace-nowrap @3xl:flex-none" disabled={importing} onClick={() => zipInput.current?.click()}>
 							<FileArchive className="size-4" /> {importing ? t("importBusy") : t("importZip")}
 						</Button>
 						<Button
 							variant="outline"
+							className="flex-1 whitespace-nowrap @3xl:flex-none"
 							onClick={() => {
 								setTab("discover");
 								setCreating(false);
@@ -268,6 +280,7 @@ export function SkillsView() {
 						</Button>
 						<Button
 							variant="primary"
+							className="flex-1 whitespace-nowrap @3xl:flex-none"
 							onClick={() => {
 								setCreating(true);
 								setTab("mine");
@@ -278,8 +291,8 @@ export function SkillsView() {
 					</>
 				}
 			/>
-			<div className="flex min-h-0 flex-1 flex-col @3xl:flex-row">
-				<div className="max-h-[38%] w-full shrink-0 space-y-4 overflow-y-auto border-b hairline p-3 @3xl:max-h-none @3xl:w-80 @3xl:border-r @3xl:border-b-0">
+			<div className="flex shrink-0 flex-col @3xl:min-h-0 @3xl:flex-1 @3xl:flex-row">
+				<div className="max-h-72 w-full shrink-0 space-y-4 overflow-y-auto border-b hairline p-3 @3xl:max-h-none @3xl:w-80 @3xl:border-r @3xl:border-b-0">
 					<div className="flex gap-1 border-b hairline pb-2">
 						{(["mine", "discover", "trash"] as const).map((k) => (
 							<button
@@ -334,6 +347,7 @@ export function SkillsView() {
 										type="button"
 										onClick={() => {
 											setSelected(keyOf(s));
+											setDetailOpen(true);
 											setCreating(false);
 											setTab("mine");
 										}}
@@ -364,7 +378,7 @@ export function SkillsView() {
 					</>
 				)}
 				</div>
-				<div className="min-h-0 flex-1 overflow-y-auto">
+				<div className={clsx("flex-1 @3xl:min-h-0 @3xl:overflow-y-auto", current && !creating && !market && tab !== "trash" && isMobile ? "hidden" : "min-h-[60vh]")}>
 					{tab === "trash" ? (
 						<TrashPanel onChanged={load} />
 					) : market ? (
@@ -379,12 +393,8 @@ export function SkillsView() {
 								if (name) setSelected(`bambao:${name}`);
 							}}
 						/>
-					) : current ? (
-						current.editable && current.scope === "bambao" ? (
-							<SkillEditor key={keyOf(current)} skill={current} hasUpdate={updates.has(current.name)} onChanged={load} />
-						) : (
-							<ReadOnlySkill skill={current} onChanged={load} />
-						)
+					) : current && !isMobile ? (
+						detail
 					) : (
 						<Empty icon={<Sparkles className="size-5" />} title={t("emptyTitle")}>
 							{t("emptyBody")}
@@ -392,6 +402,7 @@ export function SkillsView() {
 					)}
 				</div>
 			</div>
+			{isMobile && detailOpen && detail && !creating && !market && tab !== "trash" && <Modal floatingClose onClose={() => setDetailOpen(false)}><div className="min-h-0 flex-1 overflow-y-auto">{detail}</div></Modal>}
 		</div>
 	);
 }
@@ -410,7 +421,7 @@ function ReadOnlySkill({ skill, onChanged }: { skill: SkillInfo; onChanged: () =
 	};
 	return (
 		<div className="mx-auto max-w-2xl animate-rise space-y-5 p-4 @3xl:p-8">
-			<div className="flex items-center gap-2">
+			<div className="flex flex-wrap items-center gap-2">
 				<h2 className="font-mono text-lg font-semibold">{skill.name}</h2>
 				{skill.title && <span className="text-base text-ink-300">{skill.title}</span>}
 				<Badge tone="sky">{skill.scope === "builtin" ? t("builtin") : skill.scope === "user" ? t("user") : t("project")}</Badge>
@@ -467,8 +478,8 @@ function SkillEditor({ skill, hasUpdate, onChanged }: { skill: SkillInfo; hasUpd
 	};
 
 	return (
-		<div className="mx-auto max-w-4xl animate-rise space-y-4 p-6">
-			<div className="flex items-center gap-2">
+		<div className="mx-auto max-w-4xl animate-rise space-y-4 p-4 @3xl:p-6">
+			<div className="flex flex-wrap items-center gap-2">
 				<h2 className="font-mono text-lg font-semibold">{skill.name}</h2>
 				{skill.title && <span className="text-base text-ink-300">{skill.title}</span>}
 				{!skill.enabled && <Badge tone="rose">{t("disabled")}</Badge>}
