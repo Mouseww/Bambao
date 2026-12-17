@@ -1284,10 +1284,18 @@ export function MessageList({
 		const p = pin.current;
 		const scroller = scrollParent(root.current);
 		if (!p || !scroller) return;
-		// The user moved the view (or time is up, or the message is gone): leave it alone from here on.
-		if (Date.now() > p.until || !p.el.isConnected || Math.abs(scroller.scrollTop - p.expect) > 3) {
+		// Time is up or the message is gone: leave the view alone from here on.
+		if (Date.now() > p.until || !p.el.isConnected) {
 			pin.current = null;
 			return;
+		}
+		// The user kept scrolling (touch momentum, wheel) while earlier turns were arriving: that is not a reason to drop the pin,
+		// because native anchoring is switched off and the arriving turns would push the view away. Follow the user instead:
+		// the message must now sit where the user's own scrolling put it.
+		const moved = scroller.scrollTop - p.expect;
+		if (Math.abs(moved) > 3) {
+			p.off -= moved;
+			p.expect = scroller.scrollTop;
 		}
 		const delta = p.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - p.off;
 		if (Math.abs(delta) > 1) scroller.scrollTop += delta;

@@ -1,7 +1,7 @@
 import clsx from "clsx";
-import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, MonitorSmartphone, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Star, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
+import { ArrowUp, BarChart3, Search, X, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, MonitorSmartphone, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Star, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { isAndroid, isDesktopShell, isTauri, loadMode } from "../lib/backend.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { useRailX } from "../lib/railX.ts";
@@ -87,6 +87,8 @@ const M = defineMessages({
 		dark: "深色",
 		light: "浅色",
 		system: "跟随系统",
+		search: "搜索设置",
+		noMatch: "没有匹配的设置项",
 		groupBase: "基础",
 		groupCaps: "能力",
 		groupExt: "扩展",
@@ -234,6 +236,8 @@ const M = defineMessages({
 		dark: "Dark",
 		light: "Light",
 		system: "System",
+		search: "Search settings",
+		noMatch: "No matching settings",
 		groupBase: "Basics",
 		groupCaps: "Capabilities",
 		groupExt: "Extensions",
@@ -343,9 +347,13 @@ const M = defineMessages({
 	},
 });
 
+/** The settings search text: rows (and sections) that do not contain it are hidden while it is not empty. */
+const SettingsSearch = createContext("");
+
 export function Section({ title, children }: { title: string; children: ReactNode }) {
+	const q = useContext(SettingsSearch);
 	return (
-		<section className="space-y-3">
+		<section className={clsx("space-y-3", q && "[&:not(:has([data-row]))]:hidden")}>
 			<h2 className="text-xs font-semibold tracking-wide text-ink-500">{title}</h2>
 			<div className="divide-y divide-[rgb(var(--hair)/var(--hair-a))] rounded-xl border hairline bg-ink-900/50">{children}</div>
 		</section>
@@ -353,8 +361,10 @@ export function Section({ title, children }: { title: string; children: ReactNod
 }
 
 export function Row({ label, hint, badge, children }: { label: string; hint?: string; badge?: ReactNode; children: ReactNode }) {
+	const q = useContext(SettingsSearch);
+	if (q && !`${label} ${hint ?? ""}`.toLowerCase().includes(q)) return null;
 	return (
-		<div className="flex flex-wrap items-center gap-4 px-4 py-3.5">
+		<div data-row className="flex flex-wrap items-center gap-4 px-4 py-3.5">
 			<div className="min-w-48 flex-1">
 				<div className="flex items-center gap-2 text-sm text-ink-100">
 					{label}
@@ -1046,6 +1056,22 @@ const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; loca
 	],
 ];
 
+/** Tabs built from Row/Section: while searching they all mount at once and show only the rows that match. */
+const SEARCHABLE: SettingsTab[] = ["general", "appearance", "chat", "defaultModels", "pet", "runtimes", "about"];
+
+function SearchPane({ tab }: { tab: SettingsTab }) {
+	switch (tab) {
+		case "general": return <GeneralSettings />;
+		case "appearance": return <AppearanceSettings />;
+		case "chat": return <ChatSettings />;
+		case "defaultModels": return <DefaultModelsSettings />;
+		case "pet": return <PetSettings />;
+		case "runtimes": return <RuntimesSettings />;
+		case "about": return <AboutView />;
+		default: return null;
+	}
+}
+
 export function SettingsView() {
 	const t = useT(M);
 	const tab = useStore((s) => s.settingsTab);
@@ -1057,10 +1083,24 @@ export function SettingsView() {
 	}, []);
 	const GROUP_TITLES = ["groupBase", "groupCaps", "groupExt", "groupNet", "groupOther"] as const;
 	const groups = TAB_GROUPS.map((g, gi) => ({ gi, items: g.filter((x) => (!x.plugin || pluginActive(plugins, x.plugin)) && (!x.local || localShell)) })).filter((g) => g.items.length > 0);
+	const [query, setQuery] = useState("");
+	const q = query.trim().toLowerCase();
+		const results = useRef<HTMLDivElement>(null);
+	const [found, setFound] = useState(true);
+	// Rows hide themselves when they do not match, so "nothing found" is read back from the DOM after each change.
+	useEffect(() => {
+		const el = results.current;
+		if (!q || !el) return;
+		const check = () => setFound(Boolean(el.querySelector("[data-row]")));
+		check();
+		const mo = new MutationObserver(check);
+		mo.observe(el, { childList: true, subtree: true });
+		return () => mo.disconnect();
+	}, [q]);
 	const rail = useRef<HTMLElement>(null);
 	useRailX(rail, tab);
 	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => e.key === "Escape" && !useStore.getState().uiQueue.length && setView("chat");
+		const onKey = (e: KeyboardEvent) => e.key === "Escape" && !(e.target instanceof HTMLInputElement && e.target.value) && !useStore.getState().uiQueue.length && setView("chat");
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, []);
@@ -1073,6 +1113,27 @@ export function SettingsView() {
 				<span className="text-ink-400">{t("settings")}</span>
 				<span className="text-ink-600">/</span>
 				<b className="font-semibold text-ink-100">{t(tab)}</b>
+				<div className="relative ml-auto w-44 max-w-[50%] @2xl:w-64">
+					<Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-500" />
+					<input
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Escape" && query) {
+								e.stopPropagation();
+								setQuery("");
+							}
+						}}
+						placeholder={t("search")}
+						aria-label={t("search")}
+						className="h-8 w-full rounded-lg border hairline bg-transparent pr-7 pl-8 text-sm outline-none placeholder:text-ink-500 focus:border-ink-500 max-md:h-10"
+					/>
+					{query && (
+						<button type="button" onClick={() => setQuery("")} aria-label="clear" className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded text-ink-500 hover:text-ink-100">
+							<X className="size-3.5" />
+						</button>
+					)}
+				</div>
 			</div>
 			<div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
 			<nav ref={rail} className="flex shrink-0 gap-1 overflow-x-auto border-b hairline p-2 rail-x-narrow @2xl:block @2xl:min-h-0 @2xl:w-60 @2xl:space-y-0 @2xl:overflow-x-hidden @2xl:overflow-y-auto @2xl:border-r @2xl:border-b-0 @2xl:p-3">
@@ -1100,7 +1161,23 @@ export function SettingsView() {
 			</nav>
 			<Coachmark id="tabGateways" side="right" />
 			<Coachmark id="tabVoice" side="right" />
-			<div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+			<SettingsSearch.Provider value={q}>
+			{q && (
+				<div className="@container min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<div ref={results} className="mx-auto max-w-3xl space-y-8 p-4 @3xl:p-8">
+						{SEARCHABLE.filter((id) => groups.some((g) => g.items.some((x) => x.id === id))).map((id) => (
+							<div key={id} className="space-y-3 [&:not(:has([data-row]))]:hidden">
+								<button type="button" onClick={() => { setQuery(""); openSettings(id); }} className="flex items-center gap-1 text-sm font-semibold text-ink-100 hover:underline">
+									{t(id)}
+								</button>
+								<SearchPane tab={id} />
+							</div>
+						))}
+						{!found && <p className="py-10 text-center text-sm text-ink-500">{t("noMatch")}</p>}
+					</div>
+				</div>
+			)}
+			<div className={clsx("@container min-h-0 min-w-0 flex-1 flex-col overflow-hidden", q ? "hidden" : "flex")}>
 				{tab === "general" && <GeneralSettings />}
 				{tab === "appearance" && <AppearanceSettings />}
 				{tab === "chat" && <ChatSettings />}
@@ -1129,6 +1206,7 @@ export function SettingsView() {
 				{tab === "logs" && <LogsView />}
 				{tab === "about" && <AboutView />}
 			</div>
+			</SettingsSearch.Provider>
 			</div>
 		</div>
 	);
