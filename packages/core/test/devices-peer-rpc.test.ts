@@ -195,6 +195,24 @@ describe("PeerRpc", () => {
 		expect(timeouts).toBe(1);
 	});
 
+	it("a request without a deadline waits past the timeout and still cancels through its signal", async () => {
+		vi.useFakeTimers();
+		const sent: string[] = [];
+		const a = new PeerRpc({ peerId: "B", send: (t) => void sent.push(t), methods: () => new Map(), isOpen: () => true, timeoutMs: 100, onTimeout: () => expect.fail("timed out") });
+		const abort = new AbortController();
+		let settled = false;
+		const p = a.request("x", {}, { noTimeout: true, signal: abort.signal }).catch((e: unknown) => {
+			settled = true;
+			throw e;
+		});
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(settled).toBe(false);
+		const failed = expect(p).rejects.toMatchObject({ code: "cancelled" });
+		abort.abort();
+		await failed;
+		expect(sent.some((t) => JSON.parse(t).type === "cancel")).toBe(true);
+	});
+
 	it("caps concurrently assembling messages at 8 per peer and answers the 9th with an error", () => {
 		const got: Record<string, unknown>[] = [];
 		const b = new PeerRpc({ peerId: "A", send: (t) => void got.push(JSON.parse(t)), methods: () => new Map(), isOpen: () => true });
