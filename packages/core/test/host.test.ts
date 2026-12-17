@@ -346,6 +346,13 @@ describe("BambaoHost RPC (characterization)", () => {
 		expect(existsSync(askFile)).toBe(false);
 	});
 
+	it("ask.proposal refuses a message that does not exist and delivers nothing", async () => {
+		const seeded = seedSession("ask agent");
+		await host.call("session.open", { sessionId: seeded.id });
+		await expect(host.call("ask.proposal", { sessionId: seeded.id, proposalId: "nope", action: "approve", text: "hi" })).rejects.toMatchObject({ code: "askProposalGone" });
+		await expect(host.call("ask.proposal", { sessionId: seeded.id, proposalId: "nope", action: "reject" })).rejects.toMatchObject({ code: "askProposalGone" });
+	});
+
 	it("session.delete removes a saved session and its file", async () => {
 		const seeded = seedSession("delete me");
 		await host.call("session.open", { sessionId: seeded.id });

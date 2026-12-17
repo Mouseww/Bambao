@@ -720,8 +720,10 @@ export interface SubagentRun {
 
 /** One entry of a subagent's transcript, in order. */
 export interface SubagentStep {
-	kind: "thinking" | "text" | "tool";
+	/** `message`: something another agent sent to this one while it ran (`from` says who). */
+	kind: "thinking" | "text" | "tool" | "message";
 	text: string;
+	from?: "main" | "user";
 	tool?: string;
 	args?: string;
 	result?: string;
@@ -2154,6 +2156,8 @@ export interface RpcMethods {
 	/** Empty the side thread; it can be restored with the token for ASK_UNDO_MS. */
 	"ask.clear": { params: { sessionId: string }; result: { undoToken: string } };
 	"ask.restore": { params: { sessionId: string; undoToken: string }; result: AskState };
+	/** Approve (optionally with edited text) or reject a message the side agent proposed for another agent. */
+	"ask.proposal": { params: { sessionId: string; proposalId: string; action: "approve" | "reject"; text?: string }; result: AskState };
 
 	"model.list": { params: Record<string, never>; result: ModelInfo[] };
 	"model.set": { params: { sessionId: string; model: ModelRef }; result: null };

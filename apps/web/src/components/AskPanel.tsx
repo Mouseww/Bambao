@@ -1,18 +1,20 @@
-// 问一下 (/btw): a read-only side thread in the right-hand panel. Questions are answered from the conversation as it is
-// now, by a model call with no tools; nothing here is added to the conversation unless the user puts it in the composer.
-import type { AskTurn, ModelInfo } from "@bambao/protocol";
+// 问一下 (/btw): a side thread in the right-hand panel, run by its own small agent. Questions are answered from the
+// conversation as it is now; the agent may draft a message for the main agent or a subagent, which is sent only when the
+// user approves it here. Nothing is added to the conversation unless the user puts it in the composer or approves a draft.
+import { ASK_PROPOSAL_MAX_CHARS, type AskAction, type AskProposal, type AskTurn, type ModelInfo } from "@bambao/protocol";
 import clsx from "clsx";
-import { ArrowUp, Check, Copy, CornerDownLeft, Lock, RefreshCw, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Check, Copy, CornerDownLeft, Lock, RefreshCw, Send, Square, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { clearAsk, insertIntoComposer, loadAsk, newMessagesSince, pickAskModel, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
+import { clearAsk, decideProposal, insertIntoComposer, loadAsk, newMessagesSince, pickAskModel, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
 import { copyToClipboard } from "../lib/clipboard.ts";
+import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { call, openSettings, toast, useStore } from "../lib/store.ts";
 import { Markdown } from "./Markdown.tsx";
 
 const M = defineMessages({
 	zh: {
-		scope: "基于当前对话回答 · 不会写入对话、不会改文件",
+		scope: "基于当前对话回答 · 不会改文件 · 发给其他 Agent 的消息要你确认",
 		clear: "清空",
 		cleared: "已清空 {n} 轮问答",
 		undo: "撤销",
@@ -39,9 +41,25 @@ const M = defineMessages({
 		failed: "回答失败：{error}",
 		model: "回答用的模型（只影响这里）",
 		defaultModel: "跟随默认模型",
+		actStatus: "查看了子代理进度",
+		actStatusOne: "查看了子代理 {id} 的进度",
+		actAskMain: "向主对话提了一个问题",
+		actAskSub: "向子代理 {id} 提了一个问题",
+		actMain: "拟了一条给主对话的消息",
+		actSub: "拟了一条给子代理 {id} 的消息",
+		toMain: "给主对话的消息",
+		toSub: "给子代理 {agent} 的消息",
+		approve: "发送",
+		reject: "不发送",
+		sending: "发送中…",
+		sentTo: "已发送",
+		rejected: "已选择不发送",
+		deliverFailed: "没发出去：{error}",
+		pendingHint: "还没发出，你确认后才会发",
+		tooLong: "最多 {n} 个字",
 	},
 	en: {
-		scope: "Answers from this conversation · never added to it, never changes files",
+		scope: "Answers from this conversation · never changes files · messages to other agents need your approval",
 		clear: "Clear",
 		cleared: "Cleared {n} questions",
 		undo: "Undo",
@@ -68,6 +86,22 @@ const M = defineMessages({
 		failed: "Failed: {error}",
 		model: "Model for answers here (only affects this panel)",
 		defaultModel: "Follow the default model",
+		actStatus: "Checked the subagents' progress",
+		actStatusOne: "Checked the progress of subagent {id}",
+		actAskMain: "Asked the main agent a question",
+		actAskSub: "Asked subagent {id} a question",
+		actMain: "Drafted a message for the main agent",
+		actSub: "Drafted a message for subagent {id}",
+		toMain: "Message to the main agent",
+		toSub: "Message to subagent {agent}",
+		approve: "Send",
+		reject: "Don't send",
+		sending: "Sending…",
+		sentTo: "Sent",
+		rejected: "Not sent",
+		deliverFailed: "Not delivered: {error}",
+		pendingHint: "Not sent yet; it goes out when you approve",
+		tooLong: "At most {n} characters",
 	},
 });
 
@@ -133,7 +167,7 @@ export function AskPanel() {
 				) : !turns.length ? (
 					<Examples t={t} />
 				) : (
-					turns.map((turn) => <Turn key={turn.id} turn={turn} t={t} />)
+					turns.map((turn) => <Turn key={turn.id} turn={turn} proposals={(state?.proposals ?? []).filter((p) => p.turnId === turn.id)} t={t} />)
 				)}
 				{fresh > 0 && (
 					<p className="flex items-center gap-1.5 rounded-lg bg-ink-850 px-2.5 py-1.5 text-xs text-ink-300">
@@ -172,7 +206,7 @@ function Examples({ t }: { t: T }) {
 	);
 }
 
-function Turn({ turn, t }: { turn: AskTurn; t: T }) {
+function Turn({ turn, proposals, t }: { turn: AskTurn; proposals: AskProposal[]; t: T }) {
 	const [copied, setCopied] = useState(false);
 	const error = turn.error === "stopped" ? t("stopped") : turn.error === "timeout" ? t("timeout") : turn.error ? t("failed", { error: turn.error }) : null;
 	const copy = async () => {
@@ -188,9 +222,15 @@ function Turn({ turn, t }: { turn: AskTurn; t: T }) {
 		<div className="space-y-2">
 			<div className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap break-words rounded-2xl bg-ink-800 px-3 py-1.5 text-base text-ink-100">{turn.question}</div>
 			<div className="text-base text-ink-200">
+				{turn.actions?.map((a, i) => (
+					<ActionLine key={`${a.tool}-${i}`} action={a} t={t} />
+				))}
 				{turn.answer ? <Markdown text={turn.answer} /> : turn.pending ? <span className="text-sm text-ink-500">{t("answering")}</span> : null}
 				{turn.pending && turn.answer && <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-ink-400 align-middle" />}
 				{error && <p className="mt-1 text-xs text-rose-400">{error}</p>}
+				{proposals.map((p) => (
+					<ProposalCard key={p.id} proposal={p} t={t} />
+				))}
 				{!turn.pending && (
 					<div className="mt-1 flex items-center gap-0.5 text-xs text-ink-500">
 						{turn.answer && (
@@ -207,6 +247,73 @@ function Turn({ turn, t }: { turn: AskTurn; t: T }) {
 					</div>
 				)}
 			</div>
+		</div>
+	);
+}
+
+/** One line for something the agent looked at or drafted while answering. */
+function ActionLine({ action, t }: { action: AskAction; t: T }) {
+	const id = action.detail ?? "";
+	const labels: Record<string, string> = {
+		subagent_status: id ? t("actStatusOne", { id }) : t("actStatus"),
+		ask_main: t("actAskMain"),
+		ask_subagent: t("actAskSub", { id }),
+		send_to_main: t("actMain"),
+		send_to_subagent: t("actSub", { id }),
+	};
+	return <p className="mb-1 text-xs text-ink-500">{labels[action.tool] ?? action.tool}</p>;
+}
+
+/**
+ * A message the agent drafted for another agent. Nothing has been sent: the user can edit the words, then send or drop it.
+ * A draft that failed to go out stays here with the reason and can be sent again.
+ */
+function ProposalCard({ proposal, t }: { proposal: AskProposal; t: T }) {
+	const [text, setText] = useState(proposal.text);
+	const [busy, setBusy] = useState(false);
+	const open = proposal.status === "pending" || proposal.status === "failed";
+	const target = proposal.to.kind === "main" ? t("toMain") : t("toSub", { agent: proposal.to.agent ?? proposal.to.id });
+	const body = text.trim();
+	const tooLong = body.length > ASK_PROPOSAL_MAX_CHARS;
+	const decide = async (action: "approve" | "reject") => {
+		setBusy(true);
+		try {
+			await decideProposal(proposal.id, action, action === "approve" ? body : undefined);
+		} finally {
+			setBusy(false);
+		}
+	};
+	return (
+		<div className="mt-2 rounded-xl border hairline bg-ink-850 px-3 py-2.5">
+			<div className="flex items-center gap-1.5 text-xs text-ink-400">
+				<Send className="size-3.5 shrink-0" />
+				<span className="min-w-0 flex-1 truncate">{target}</span>
+				{proposal.status === "sent" && <span className="text-emerald-400">{t("sentTo")}</span>}
+				{proposal.status === "rejected" && <span>{t("rejected")}</span>}
+			</div>
+			{open ? (
+				<>
+					<textarea
+						value={text}
+						rows={Math.min(8, Math.max(2, text.split("\n").length))}
+						onChange={(e) => setText(e.target.value)}
+						disabled={busy}
+						className="mt-1.5 w-full resize-none rounded-lg bg-ink-900 px-2 py-1.5 text-sm text-ink-100 outline-none focus:ring-1 focus:ring-ink-600"
+					/>
+					{proposal.status === "failed" ? <p className="mt-1 text-xs text-rose-400">{t("deliverFailed", { error: localizeError(proposal.error ?? "") })}</p> : <p className="mt-1 text-xs text-ink-500">{t("pendingHint")}</p>}
+					{tooLong && <p className="mt-1 text-xs text-rose-400">{t("tooLong", { n: String(ASK_PROPOSAL_MAX_CHARS) })}</p>}
+					<div className="mt-2 flex items-center justify-end gap-2">
+						<button type="button" onClick={() => void decide("reject")} disabled={busy} className="rounded-md px-2.5 py-1 text-xs text-ink-300 hover:bg-ink-800 hover:text-ink-100 disabled:opacity-50">
+							{t("reject")}
+						</button>
+						<button type="button" onClick={() => void decide("approve")} disabled={busy || !body || tooLong} className="rounded-md bg-ember-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-ember-400 disabled:opacity-50">
+							{busy ? t("sending") : t("approve")}
+						</button>
+					</div>
+				</>
+			) : (
+				<p className="mt-1.5 line-clamp-3 text-sm break-words whitespace-pre-wrap text-ink-400">{proposal.text}</p>
+			)}
 		</div>
 	);
 }

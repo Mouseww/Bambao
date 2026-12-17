@@ -1,5 +1,6 @@
-// 问一下 (/btw): a read-only side thread next to a conversation. Questions are answered from a snapshot of the
-// conversation by a plain model call with no tools; nothing is written to the conversation itself.
+// 问一下 (/btw): a side thread next to a conversation, run by its own small agent. Questions are answered from a snapshot of
+// the conversation; the agent can look at the subagents and propose messages for the main agent or a subagent, which only
+// leave after the user approves them. Nothing is written to the conversation itself.
 // The host side lives in packages/core/src/ask/, the panel in apps/web/src/components/AskPanel.tsx.
 
 import type { ModelRef } from "./index.ts";
@@ -9,6 +10,34 @@ export const ASK_COMMAND = "/btw";
 
 /** How long a cleared thread can still be restored. */
 export const ASK_UNDO_MS = 5_000;
+
+/** Longest message a proposal may carry. */
+export const ASK_PROPOSAL_MAX_CHARS = 4_000;
+/** Proposals waiting for the user, at most, per conversation. */
+export const ASK_PROPOSAL_MAX_PENDING = 5;
+
+/** Who a proposed message is for. */
+export type AskTarget = { kind: "main" } | { kind: "subagent"; id: string; agent?: string };
+
+/** A message the side agent wants sent to another agent; it leaves only when the user approves it. */
+export interface AskProposal {
+	id: string;
+	/** The question whose answer proposed it. */
+	turnId: string;
+	to: AskTarget;
+	text: string;
+	status: "pending" | "sent" | "rejected" | "failed";
+	/** Why delivery failed. */
+	error?: string;
+	at: number;
+}
+
+/** Something the side agent looked at while answering, shown as one line under the answer. */
+export interface AskAction {
+	tool: string;
+	/** What it did, in a few words (language of the app is applied by the panel from `tool`). */
+	detail?: string;
+}
 
 export interface AskTurn {
 	id: string;
@@ -23,6 +52,8 @@ export interface AskTurn {
 	model?: string;
 	/** Epoch ms when the question was asked. */
 	at: number;
+	/** What the agent looked at or proposed while answering. */
+	actions?: AskAction[];
 	/** Set when the answer failed or was stopped. */
 	error?: string;
 	/** True while the answer is still being written. */
@@ -31,6 +62,8 @@ export interface AskTurn {
 
 export interface AskThread {
 	turns: AskTurn[];
+	/** Messages proposed to other agents, oldest first. */
+	proposals?: AskProposal[];
 	/** The model chosen for this thread; absent means the conversation's own (or the first gateway's). */
 	model?: ModelRef;
 }

@@ -1,4 +1,5 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import type { SubagentStep } from "@bambao/protocol";
 import type { RunHooks, RunJob } from "./types.ts";
 
@@ -6,6 +7,8 @@ const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
 type Level = (typeof LEVELS)[number];
 /** Tools a PI child can be given. Plugin tools live in the parent's extensions and do not reach a child. */
 export const PI_CHILD_TOOLS = ["read", "grep", "find", "ls", "bash", "edit", "write"];
+/** The tool that lets a PI child put a question to the agent that delegated it; present only when the host can answer. */
+export const ASK_PARENT_TOOL = "ask_parent";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : undefined);
@@ -82,7 +85,25 @@ export function createPiRunner(deps: PiRunnerDeps) {
 		const thinking = (job.thinking?.trim() as Level | undefined) || level || deps.parentThinking();
 
 		const def = job.def;
-		const tools = def.tools.length ? def.tools.filter((t) => PI_CHILD_TOOLS.includes(t)) : undefined;
+		const askParent = hooks.askParent;
+		const picked = def.tools.length ? def.tools.filter((t) => PI_CHILD_TOOLS.includes(t)) : undefined;
+		// An allowlist has to name the extra tool too, or it would be registered but never offered.
+		const tools = picked && askParent ? [...picked, ASK_PARENT_TOOL] : picked;
+		const customTools = askParent
+			? [
+					{
+						name: ASK_PARENT_TOOL,
+						label: "询问委派者",
+						description:
+							"Ask the agent that gave you this task a question (a fact about the project, what it decided, what it wants when the brief is unclear). A parallel copy of it answers from its record, so it is not interrupted and you can keep going. Do not use it for things you can find out yourself.",
+						parameters: Type.Object({ question: Type.String({ description: "A specific question, with the context needed to answer it" }) }),
+						execute: async (_id: string, params: { question: string }) => {
+							const text = await askParent(params.question).catch((err: unknown) => `Could not get an answer: ${err instanceof Error ? err.message : String(err)}`);
+							return { content: [{ type: "text" as const, text }], details: {} };
+						},
+					},
+				]
+			: undefined;
 		const settingsManager = SettingsManager.create(job.cwd, deps.agentDir);
 		// A child inherits the app's patience: PI's own 3 retries are not enough on a flaky gateway.
 		if (settingsManager.getRetrySettings().maxRetries === 3) settingsManager.applyOverrides({ retry: { maxRetries: 6 } });
@@ -107,6 +128,7 @@ export function createPiRunner(deps: PiRunnerDeps) {
 			...(model ? { model } : {}),
 			...(thinking && (LEVELS as readonly string[]).includes(thinking) ? { thinkingLevel: thinking } : {}),
 			...(tools ? { tools } : {}),
+			...(customTools ? { customTools: customTools as never } : {}),
 		});
 		// A retry must not send the task again: the transcript already holds it and whatever the child did before the
 		// error, and a second copy made it start over (and repeat edits or commands).
@@ -120,6 +142,12 @@ export function createPiRunner(deps: PiRunnerDeps) {
 				if (last?.stopReason === "error") throw new Error(str(last.errorMessage) || "模型请求失败");
 				return session.getLastAssistantText()?.trim() ?? "";
 			}, signal);
+
+		// A message from the parent lands in the child's running turn, after the tool calls it is making now.
+		hooks.inbox?.(async (text) => {
+			if (!session.isStreaming) throw new Error("子代理此刻没有在执行，消息没法插入");
+			await session.steer(text);
+		});
 
 		const open = new Map<string, SubagentStep>();
 		const off = session.subscribe((event) => {

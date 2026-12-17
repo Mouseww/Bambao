@@ -21,6 +21,18 @@ const TOOL_IDLE_TIMEOUT_MS = 10 * 60_000;
 const IDLE_CHECK_MS = 15_000;
 const MAX_STEPS = 400;
 const MAX_OUTPUT = 20_000;
+/** Longest message one agent may send another. */
+const MAX_MESSAGE = 4_000;
+/** Steps of a run the progress digest lists, and the characters of a run's record a question may read. */
+const DIGEST_STEPS = 6;
+const ASK_RECORD_CHARS = 60_000;
+const ASK_STEP_CHARS = 1_500;
+const ASK_SYSTEM = [
+	"You are a subagent, answering a colleague's question while the real you carries on with its task. Your task and your steps so far are inside <record>.",
+	"Speak as yourself (\"I\"), from the record: what you were asked, what you did, found and are doing now. Say plainly when the record does not say.",
+	"You are a parallel copy: you have no tools and cannot do or change anything, and the real run does not see this exchange. Do not promise to do something.",
+	"Be brief and concrete. Reply in the language of the question.",
+].join("\n");
 const PARTIAL_OUTPUT = 4_000;
 const EMIT_MS = 150;
 
@@ -30,6 +42,11 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const isDone = (s: SubagentState) => s === "completed" || s === "failed" || s === "stopped";
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const span = (ms: number): string => {
+	const sec = Math.max(0, Math.round(ms / 1000));
+	return sec < 60 ? `${sec} 秒` : `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+};
 
 /** A run as the panel and the saved tool result see it. */
 interface Entry {
@@ -38,6 +55,8 @@ interface Entry {
 	output?: string;
 	ctrl?: AbortController;
 	finished?: Promise<void>;
+	/** Set while the runner can take a message (see `RunHooks.inbox`). */
+	deliver?: (text: string) => Promise<void> | void;
 }
 
 export interface SubagentRuntimeOptions {
@@ -55,6 +74,16 @@ export interface SubagentRuntimeOptions {
 	maxParallel?: number;
 	/** Shared slots for the whole app, so three chats do not each start their own batch. */
 	capacity?: Capacity;
+	/**
+	 * One model call without tools, for `ask`: answers a question about a run from its record. Absent when the host has
+	 * no model it can call directly; `ask` then says so.
+	 */
+	answer?: (system: string, prompt: string, signal: AbortSignal) => Promise<string>;
+	/**
+	 * A running child's question for the agent that delegated it (`from` names the child). Answered in parallel, so the
+	 * parent is never interrupted. Absent: children get no way to ask.
+	 */
+	askParent?: (question: string, from: string, signal: AbortSignal) => Promise<string>;
 	/** Overrides of the stall watchdog (tests). */
 	idleTimeoutMs?: number;
 	toolIdleTimeoutMs?: number;
@@ -252,13 +281,14 @@ export class SubagentRuntime {
 					description:
 						"Delegate work to subagents that run in their own context. Run one agent ({agent, task}) or several in parallel ({tasks:[{agent, task}]}). " +
 						"Set background:true to return immediately; you are notified when background runs finish. " +
-						'Other actions: {action:"list"} shows the available agents and runs, {action:"status", id}, {action:"wait", id}, {action:"stop", id}. ' +
+						'Other actions: {action:"list"} shows the available agents and runs, {action:"status", id} reports state and progress (what it is doing now, recent steps), {action:"wait", id}, {action:"stop", id}. ' +
+							'{action:"ask", id, question} puts a question to a run: a parallel copy of that agent answers from its record while the real run keeps working, so it is never interrupted; {action:"send", id, message} slips a message into a running PI agent (new facts, a change of plan) and it sees it after its current tool calls. ' +
 						"A subagent sees only the task text, so write a self-contained brief. " +
 						"Parallel runs share one working folder: give writing agents disjoint files, or they overwrite each other's edits. " +
 						this.limitsNote(),
 					promptSnippet: `${SUBAGENT_TOOL}: delegate bounded work to subagents (parallel and background supported)`,
 					parameters: Type.Object({
-						action: Type.Optional(Type.Union([Type.Literal("run"), Type.Literal("list"), Type.Literal("status"), Type.Literal("wait"), Type.Literal("stop")])),
+						action: Type.Optional(Type.Union([Type.Literal("run"), Type.Literal("list"), Type.Literal("status"), Type.Literal("wait"), Type.Literal("stop"), Type.Literal("ask"), Type.Literal("send")])),
 						agent: Type.Optional(Type.String({ description: "Agent name from the list action" })),
 						task: Type.Optional(Type.String({ description: "Self-contained brief for the agent" })),
 						tasks: Type.Optional(
@@ -275,7 +305,9 @@ export class SubagentRuntime {
 						model: Type.Optional(Type.String({ description: "Override the agent's model for this call (provider/model)" })),
 						thinking: Type.Optional(Type.String({ description: "off, minimal, low, medium, high or xhigh" })),
 						background: Type.Optional(Type.Boolean({ description: "Return immediately and report back when done" })),
-						id: Type.Optional(Type.String({ description: "Run id for status, wait and stop" })),
+						id: Type.Optional(Type.String({ description: "Run id for status, wait, stop, ask and send" })),
+							question: Type.Optional(Type.String({ description: "What to know about the run (action ask)" })),
+							message: Type.Optional(Type.String({ description: "What to tell the running agent (action send)" })),
 						timeoutSec: Type.Optional(Type.Number({ description: "Longest wait for action wait" })),
 					}),
 					execute: async (toolCallId, params, signal) => this.execute(toolCallId, (rec(params) ?? {}) as Rec, signal),
@@ -298,6 +330,21 @@ export class SubagentRuntime {
 			return this.reply(`已请求停止 ${str(p.id)}`);
 		}
 		if (action === "wait") return this.wait(str(p.id), Number(p.timeoutSec), signal);
+		if (action === "ask") {
+			try {
+				return this.reply(await this.ask(str(p.id), str(p.question), signal));
+			} catch (err) {
+				return this.reply(err instanceof Error ? err.message : String(err), true);
+			}
+		}
+		if (action === "send") {
+			try {
+				await this.tell(str(p.id), str(p.message), "main");
+				return this.reply(`消息已交给 ${str(p.id)}，它会在当前这批工具调用结束后看到。`);
+			} catch (err) {
+				return this.reply(err instanceof Error ? err.message : String(err), true);
+			}
+		}
 
 		const slots = toSlots(p);
 		if (!slots.length) return this.reply("需要 agent 和 task，或 tasks 数组。先用 action:\"list\" 查看可用的子代理。", true);
@@ -372,8 +419,75 @@ export class SubagentRuntime {
 	private statusText(id: string): string {
 		const e = this.runs.get(id);
 		if (!e) return `没有找到 ${id}`;
+		return `${this.digest(e)}${e.run.error ? `\n错误: ${e.run.error}` : ""}${e.output ? `\n\n${clip(e.output, MAX_OUTPUT)}` : ""}`;
+	}
+
+	/** Where a run stands: state, time, effort, what it is doing and its last few steps. */
+	private digest(e: Entry): string {
 		const r = e.run;
-		return `${r.id} ${r.agent}: ${r.state}${r.currentTool ? ` (正在用 ${r.currentTool})` : ""}${r.error ? `\n错误: ${r.error}` : ""}${e.output ? `\n\n${clip(e.output, MAX_OUTPUT)}` : ""}`;
+		const begun = r.state === "queued" ? undefined : r.startedAt;
+		const facts = [
+			begun ? `已运行 ${span((r.endedAt ?? Date.now()) - begun)}` : "排队中",
+			`${r.toolCount ?? 0} 次工具调用`,
+			...(r.tokens ? [`${r.tokens} tokens`] : []),
+			...(r.model ? [r.model] : []),
+		];
+		const head = `${r.id} ${r.agent}: ${r.state}${r.currentTool ? ` (正在用 ${r.currentTool})` : ""}，${facts.join("，")}`;
+		const recent = e.steps
+			.filter((s) => s.kind !== "thinking")
+			.slice(-DIGEST_STEPS)
+			.map((s) => (s.kind === "tool" ? `- 工具 ${s.tool}${s.args ? ` ${clip(oneLine(s.args), 100)}` : ""}${s.result === undefined ? "（进行中）" : s.isError ? "（出错）" : ""}` : s.kind === "message" ? `- 收到${s.from === "user" ? "用户" : "主对话"}的消息: ${clip(oneLine(s.text), 160)}` : `- 说: ${clip(oneLine(s.text), 200)}`));
+		return [head, `任务: ${clip(oneLine(r.task), 200)}`, ...(recent.length ? ["最近的步骤:", ...recent] : [])].join("\n");
+	}
+
+	/** Progress of every run, or of one, for callers that watch the subagents (the side agent). */
+	progress(id?: string): string {
+		if (id) return this.statusText(id);
+		const all = [...this.runs.values()];
+		return all.length ? all.map((e) => this.digest(e)).join("\n\n") : "这个对话还没有委派过子代理。";
+	}
+
+	/**
+	 * Slips a message into a running agent. Only runners that register an inbox (PI) can take one; the others, and runs
+	 * that are not running, throw with the reason so the sender can tell its user.
+	 */
+	async tell(id: string, text: string, from: "main" | "user"): Promise<void> {
+		const e = this.runs.get(id);
+		if (!e) throw new Error(`没有找到 ${id}`);
+		const message = text.trim();
+		if (!message) throw new Error("消息是空的");
+		if (message.length > MAX_MESSAGE) throw new Error(`消息太长，最多 ${MAX_MESSAGE} 个字符`);
+		if (e.run.state !== "running") throw new Error(`${id} 当前是 ${e.run.state}，只能给运行中的子代理发消息`);
+		if (!e.deliver) throw new Error(`${e.run.agent} 用的运行器不支持中途收消息（只有 PI 子代理可以）`);
+		await e.deliver(`[Message from ${from === "main" ? "the main agent" : "the user"} while you work]\n${message}`);
+		e.steps.push({ kind: "message", text: message, from });
+		this.changed();
+	}
+
+	/** Answers a question put to a run, as a parallel copy of it, from its task and steps. Never reaches the run itself. */
+	async ask(id: string, question: string, signal?: AbortSignal): Promise<string> {
+		const e = this.runs.get(id);
+		if (!e) throw new Error(`没有找到 ${id}`);
+		if (!question.trim()) throw new Error("需要 question");
+		if (!this.opts.answer) throw new Error("现在没有可以直接调用的模型，用 status 看进度摘要。");
+		const steps = e.steps.map((s) => (s.kind === "tool" ? `[tool ${s.tool}] ${s.args ?? ""}${s.result ? `\n=> ${clip(s.result, 600)}` : ""}` : s.kind === "message" ? `[message from ${s.from ?? "main"}] ${s.text}` : `[${s.kind}] ${s.text}`));
+		let used = 0;
+		const kept: string[] = [];
+		for (let i = steps.length - 1; i >= 0 && used < ASK_RECORD_CHARS; i--) {
+			const line = clip(steps[i] as string, ASK_STEP_CHARS);
+			kept.unshift(line);
+			used += line.length;
+		}
+		const record = [this.digest(e), `Task brief:\n${e.run.task}`, `Steps (${kept.length === steps.length ? "all" : `last ${kept.length} of ${steps.length}`}):\n${kept.join("\n") || "(none yet)"}`, ...(e.output ? [`Final report:\n${clip(e.output, MAX_OUTPUT)}`] : [])].join("\n\n");
+		const stopper = new AbortController();
+		const stop = () => stopper.abort();
+		signal?.addEventListener("abort", stop, { once: true });
+		try {
+			const text = await this.opts.answer(ASK_SYSTEM, `<record>\n${record}\n</record>\n\n${question.trim()}`, AbortSignal.any([stopper.signal, AbortSignal.timeout(60_000)]));
+			return text.trim() || "(没有回答)";
+		} finally {
+			signal?.removeEventListener("abort", stop);
+		}
 	}
 
 	private summary(entries: Entry[]): string {
@@ -489,6 +603,10 @@ export class SubagentRuntime {
 						entry.run.model = name;
 						this.changed();
 					},
+					inbox: (handler) => {
+						entry.deliver = handler;
+					},
+					...(this.opts.askParent ? { askParent: (question: string) => (this.opts.askParent as NonNullable<SubagentRuntimeOptions["askParent"]>)(question, `subagent ${def.name}`, ctrl.signal) } : {}),
 				},
 				ctrl.signal,
 			);
@@ -520,6 +638,7 @@ export class SubagentRuntime {
 		entry.run.endedAt = Date.now();
 		entry.run.stoppable = false;
 		entry.run.currentTool = undefined;
+		entry.deliver = undefined;
 		if (output !== undefined) entry.output = output;
 		if (error && state !== "completed") entry.run.error = clip(error, 600);
 		this.changed();

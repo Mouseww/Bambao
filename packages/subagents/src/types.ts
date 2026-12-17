@@ -20,6 +20,16 @@ export interface RunHooks {
 	touch(): void;
 	/** The model that was actually used. */
 	model(name: string): void;
+	/**
+	 * A runner that can take a message while it works registers how here (PI: a steer into the child's turn). Runners that
+	 * never call it cannot be sent anything, and the runtime says so to whoever tries.
+	 */
+	inbox?(handler: (text: string) => Promise<void> | void): void;
+	/**
+	 * Asks the agent that delegated this run a question and returns its answer. A parallel copy of that agent answers, so
+	 * the caller keeps working and the parent is not interrupted. Absent when the host cannot answer.
+	 */
+	askParent?(question: string): Promise<string>;
 }
 
 export type Runner = (job: RunJob, hooks: RunHooks, signal: AbortSignal) => Promise<string>;

@@ -21,6 +21,7 @@ import {
 	parseGoalCommand,
 	parseAskCommand,
 	ASK_COMMAND,
+	type AskTarget,
 	type ImageContent,
 	type MessageRef,
 	type ModelRef,
@@ -95,7 +96,8 @@ import { RemoteAgentRuntime } from "./agent/remote/remote-runtime.ts";
 import type { AgentRuntime, PeerAccess, ResumeInit, RuntimeServices, RuntimeSession, SessionHooks, SessionRef } from "./agent/types.ts";
 import { toModelRef } from "./events.ts";
 import { GoalTracker, type GoalView } from "./goal.ts";
-import { AskService, type AskModel } from "./ask/service.ts";
+import { replyAsMain } from "./ask/parallel-reply.ts";
+import { AskService, completeText, type AskModel } from "./ask/service.ts";
 import { AskStore } from "./ask/store.ts";
 import { listExternalApps, openInExternalApp, openUrlNative, pickFolderNative } from "./native-dialog.ts";
 import { checkImages, imageOnlyTitle, titleWithoutNote } from "./images.ts";
@@ -214,6 +216,10 @@ export function turnStart(messages: readonly { role: string }[], end: number, tu
 	return 0;
 }
 /** Offered in every chat's slash menu, whatever the agent. */
+/** Opens a message the user approved in 问一下 and sent to the main agent, so the chat shows where it came from. */
+const ASK_RELAY_PREFIX = "[Sent from 问一下 with the user's approval]";
+/** Most questions to the agents of one conversation being answered at the same time. */
+const MAX_PARALLEL_REPLIES = 3;
 const ASK_SLASH_COMMAND: CommandInfo = { name: ASK_COMMAND.slice(1), description: "问一下: ask about this conversation in the side panel; nothing is added to the chat", source: "builtin" };
 const GOAL_COMMAND: CommandInfo = { name: "goal", description: "Set an objective; the agent keeps working on its own until it is done (/goal pause | resume | clear)", source: "builtin" };
 
@@ -283,6 +289,17 @@ export class BambaoHost {
 		messages: (id) => this.require(id).session.messages(),
 		model: (id, preferred) => this.askModel(id, preferred ?? this.defaultModelFor("ask")),
 		emit: (id, event) => this.listener.event(id, event),
+		// The side agent can look at the subagents and propose messages; nothing it proposes leaves without the user's approval.
+		link: {
+			progress: (id, run) => this.require(id).subagents.progress(run),
+			subagent: (id, run) => {
+				const found = this.live.get(id)?.subagents.list().find((r) => r.id === run);
+				return found ? { id: found.id, agent: found.agent } : undefined;
+			},
+			deliver: (id, to, text) => this.deliverFromAsk(id, to, text),
+			askMain: (id, question, signal) => this.replyForMain(id, question, "the side assistant", signal),
+			askSubagent: (id, run, question, signal) => this.parallelReply(id, () => this.require(id).subagents.ask(run, question, signal)),
+		},
 	});
 
 	/** One running-slot pool for every chat: ten chats must not mean ten parallel batches. */
@@ -715,7 +732,45 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return reply.content.map((c) => (c.type === "text" ? c.text : "")).join("");
 	}
 
-	/** 问一下: a model call with no tools, for the side thread. */
+	/** Parallel answers being written, per conversation: bounded so a chatty agent cannot pile up model calls. */
+	private readonly replying = new Map<string, number>();
+
+	private async parallelReply<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+		const n = this.replying.get(sessionId) ?? 0;
+		if (n >= MAX_PARALLEL_REPLIES) throw new Error("已经有几个问题在等回答，稍后再问");
+		this.replying.set(sessionId, n + 1);
+		try {
+			return await work();
+		} finally {
+			const left = (this.replying.get(sessionId) ?? 1) - 1;
+			if (left > 0) this.replying.set(sessionId, left);
+			else this.replying.delete(sessionId);
+		}
+	}
+
+	/**
+	 * Answers another agent's question as the main agent, in parallel: it reads the conversation as it is and makes one model
+	 * call of its own. The main run is never prompted, steered, queued on or aborted, so a busy main agent answers without
+	 * losing a step.
+	 */
+	private replyForMain(sessionId: string, question: string, from: string, signal: AbortSignal): Promise<string> {
+		return this.parallelReply(sessionId, async () => {
+			const live = this.require(sessionId);
+			const model = this.askModel(sessionId, this.defaultModelFor("ask"));
+			if (!model) throw new Error("现在没有可以直接调用的模型，没法并行回答。");
+			return replyAsMain({ model, messages: live.session.messages(), busy: live.session.isStreaming, from, question, signal });
+		});
+	}
+
+	/** Hands a message the user approved in the side thread to the main agent or a subagent. */
+	private async deliverFromAsk(sessionId: string, to: AskTarget, text: string): Promise<void> {
+		const live = this.require(sessionId);
+		if (to.kind === "subagent") return live.subagents.tell(to.id, text, "user");
+		// Running: slip it into the turn in progress; idle: it starts a turn. The prefix shows where it came from.
+		await this.prompt(sessionId, `${ASK_RELAY_PREFIX}\n${text}`, undefined, live.session.isStreaming ? "steer" : undefined);
+	}
+
+	/** 问一下: a model call for the side thread; its tools (when given) come from the service's own loop. */
 	private askModel(sessionId: string, preferred?: ModelRef): AskModel | undefined {
 		const found = this.directModel(this.live.get(sessionId), preferred);
 		const pi = this.pi;
@@ -723,7 +778,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return {
 			ref: found.ref,
 			contextWindow: found.model.contextWindow,
-			stream: (context, signal) => pi.streamSimple(found.model, { systemPrompt: context.systemPrompt, messages: context.messages }, { signal }),
+			stream: (context, signal) => pi.streamSimple(found.model, { systemPrompt: context.systemPrompt, messages: context.messages as never, ...(context.tools ? { tools: context.tools as never } : {}) }, { signal }),
 		};
 	}
 
@@ -822,6 +877,14 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			emit: (runs) => this.listener.event(id, { type: "subagents_update", runs }),
 			limits: () => this.subagentCaps(),
 			capacity: this.subagentSlots,
+			// `ask` on a subagent: one tool-less call with the model the side thread uses.
+			// A PI child can ask the main agent a question (tool `ask_parent`); a parallel copy of main answers.
+			askParent: (question, from, signal) => this.replyForMain(id, question, from, signal),
+			answer: async (system, prompt, signal) => {
+				const model = this.askModel(id, this.defaultModelFor("ask"));
+				if (!model) throw new Error("现在没有可以直接调用的模型，用 status 看进度摘要。");
+				return completeText(model, system, prompt, signal);
+			},
 			runners: {
 				// Reads the chat's model and thinking level lazily: the session does not exist yet.
 				pi: this.pi ? this.pi.subagentRunner(() => session) : async () => { throw new AppError("piNotInstalled"); },
@@ -1954,6 +2017,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"ask.model": async ({ sessionId, model }) => this.ask.setModel(sessionId, model),
 		"ask.clear": async ({ sessionId }) => this.ask.clear(sessionId),
 		"ask.restore": async ({ sessionId, undoToken }) => this.ask.restore(sessionId, undoToken),
+		"ask.proposal": async ({ sessionId, proposalId, action, text }) => this.ask.decide(sessionId, proposalId, action, text),
 		"chat.abort": async ({ sessionId }) => {
 			const live = this.require(sessionId);
 			if (live.session.isStreaming) this.signal(live, "abort", {});

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { Collapse } from "./ui.tsx";
-import { Bot, Brain, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ListTree, LoaderCircle, Square, Wrench, X } from "lucide-react";
+import { Bot, Brain, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ListTree, LoaderCircle, MessageSquare, Square, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { groupSubagents, type SubagentDetail, type SubagentRun, type SubagentState, type SubagentStep } from "@bambao/protocol";
 import { fmtTokens } from "../lib/format.ts";
@@ -32,6 +32,8 @@ const M = defineMessages({
 		tools: "{n} 次工具",
 		args: "参数",
 		result: "结果",
+		fromMain: "来自主对话的消息",
+		fromUser: "来自你的消息",
 		queued: "排队中",
 		runningState: "运行中",
 		completed: "已完成",
@@ -57,6 +59,8 @@ const M = defineMessages({
 		tools: "{n} tool calls",
 		args: "Arguments",
 		result: "Result",
+		fromMain: "Message from the main chat",
+		fromUser: "Message from you",
 		queued: "Queued",
 		runningState: "Running",
 		completed: "Completed",
@@ -242,6 +246,17 @@ function StepView({ step }: { step: SubagentStep }) {
 				<Brain className="mt-0.5 size-3.5 shrink-0" />
 				<span className={clsx("min-w-0 flex-1 italic whitespace-pre-wrap", !open && "line-clamp-2")}>{step.text}</span>
 			</button>
+		);
+	}
+	if (step.kind === "message") {
+		return (
+			<div className="flex items-start gap-2 rounded-lg bg-ink-850 px-2.5 py-1.5">
+				<MessageSquare className="mt-0.5 size-3.5 shrink-0 text-ink-500" />
+				<div className="min-w-0 flex-1">
+					<div className="text-xs text-ink-500">{step.from === "user" ? t("fromUser") : t("fromMain")}</div>
+					<div className="text-sm break-words whitespace-pre-wrap text-ink-200">{step.text}</div>
+				</div>
+			</div>
 		);
 	}
 	const hasMore = Boolean(step.args || step.result);

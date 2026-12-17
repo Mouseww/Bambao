@@ -34,6 +34,7 @@ export const ERROR_PARAMS = {
 	messageChanged: [],
 	askBusy: [],
 	askNoModel: [],
+	askProposalGone: [],
 	askUndoExpired: [],
 	messageNotFound: [],
 	messageAlreadySent: [],

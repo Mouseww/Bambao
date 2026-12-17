@@ -72,6 +72,15 @@ export async function undoClearAsk(): Promise<void> {
 	await call((c) => c.rpc("ask.restore", { sessionId, undoToken: undo.token }));
 }
 
+/** The user's call on a message the side agent proposed; the thread comes back with its new state (also pushed as ask_update). */
+export async function decideProposal(proposalId: string, action: "approve" | "reject", text?: string): Promise<boolean> {
+	const sessionId = useAsk.getState().sessionId;
+	if (!sessionId) return false;
+	const state = await call((c) => c.rpc("ask.proposal", { sessionId, proposalId, action, ...(text !== undefined ? { text } : {}) }));
+	if (state && useAsk.getState().sessionId === sessionId) setAsk({ state });
+	return !!state;
+}
+
 /** Puts text in the conversation's composer as a draft (after what is already typed); it is not sent. */
 export function insertIntoComposer(text: string): void {
 	useStore.setState({ editorText: { text, nonce: Date.now(), append: true } });

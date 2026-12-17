@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_UNDO_MS, type AskThread, type AskTurn } from "@bambao/protocol";
+import { ASK_UNDO_MS, type AskProposal, type AskThread, type AskTurn } from "@bambao/protocol";
 
 const FILE_VERSION = 1;
 
@@ -28,12 +28,20 @@ function isTurn(v: unknown): v is AskTurn {
 	return !!t && typeof t.id === "string" && typeof t.question === "string" && typeof t.answer === "string" && typeof t.at === "number";
 }
 
+function isProposal(v: unknown): v is AskProposal {
+	const p = v as AskProposal;
+	return !!p && typeof p.id === "string" && typeof p.turnId === "string" && typeof p.text === "string" && typeof p.status === "string" && !!p.to && typeof p.to.kind === "string";
+}
+
 function parse(text: string): AskThread | undefined {
 	const data = JSON.parse(text) as Partial<AskFile>;
 	if (data?.version !== FILE_VERSION || !Array.isArray(data.turns)) return undefined;
 	// A turn still pending on disk belongs to a run that ended mid-answer; it never finished, so it is dropped.
 	const turns = data.turns.filter(isTurn).filter((t) => !t.pending);
-	return data.model ? { turns, model: data.model } : { turns };
+	// A proposal whose question never finished goes with it; the rest still wait for the user (or show how they went).
+	const ids = new Set(turns.map((t) => t.id));
+	const proposals = (Array.isArray(data.proposals) ? data.proposals : []).filter((p) => isProposal(p) && ids.has(p.turnId));
+	return { turns, ...(proposals.length ? { proposals } : {}), ...(data.model ? { model: data.model } : {}) };
 }
 
 export class AskStore {
@@ -126,7 +134,8 @@ export class AskStore {
 		clearTimeout(entry.timer);
 		this.cleared.delete(token);
 		const now = this.get(sessionId);
-		const thread: AskThread = { ...now, turns: [...entry.thread.turns, ...now.turns] };
+		const proposals = [...(entry.thread.proposals ?? []), ...(now.proposals ?? [])];
+		const thread: AskThread = { ...now, turns: [...entry.thread.turns, ...now.turns], ...(proposals.length ? { proposals } : {}) };
 		this.save(sessionId, thread);
 		return thread;
 	}
