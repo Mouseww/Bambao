@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Star, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
+import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, MonitorSmartphone, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Star, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAndroid, isDesktopShell, isTauri, loadMode } from "../lib/backend.ts";
@@ -23,6 +23,7 @@ import { NetworkSettings } from "./NetworkSettings.tsx";
 import { SharesSettings } from "./share/SharesSettings.tsx";
 import { AgentsSettings } from "./AgentsSettings.tsx";
 import { AccountView } from "./AccountView.tsx";
+import { MyDevicesView } from "./MyDevicesView.tsx";
 import { AboutView } from "./AboutView.tsx";
 import { RuntimesSettings } from "./RuntimesSettings.tsx";
 import { PlatformsView } from "./PlatformsView.tsx";
@@ -50,6 +51,7 @@ const M = defineMessages({
 		general: "通用",
 		agents: "Agent",
 		account: "Bambao 账号",
+		devices: "我的设备",
 		gateways: "AI 网关",
 		mcp: "MCP",
 		connectors: "连接器",
@@ -196,6 +198,7 @@ const M = defineMessages({
 		general: "General",
 		agents: "Agents",
 		account: "Bambao account",
+		devices: "My devices",
 		gateways: "AI Gateways",
 		mcp: "MCP",
 		connectors: "Connectors",
@@ -1011,6 +1014,7 @@ const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; loca
 		{ id: "defaultModels", icon: Star },
 		{ id: "agents", icon: Bot },
 		{ id: "account", icon: UserRound },
+		{ id: "devices", icon: MonitorSmartphone },
 		{ id: "gateways", icon: Network },
 		{ id: "voice", icon: Mic, plugin: "voice" },
 		{ id: "pet", icon: PawPrint, plugin: "pet" },
@@ -1103,6 +1107,7 @@ export function SettingsView() {
 				{tab === "defaultModels" && <DefaultModelsSettings />}
 				{tab === "agents" && <AgentsSettings />}
 				{tab === "account" && <AccountView />}
+				{tab === "devices" && <MyDevicesView />}
 				{tab === "gateways" && <GatewaysView />}
 				{tab === "mcp" && <McpView />}
 				{tab === "connectors" && <ConnectorsView />}

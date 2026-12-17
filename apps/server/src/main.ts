@@ -150,6 +150,7 @@ const host = await BambaoHost.create({
 		uiResolved: (sessionId, requestId) => broadcastToActors({ type: "ui.resolved", sessionId, requestId }, sessionId),
 		sessionsChanged: () => broadcast({ type: "sessions.changed" }),
 		gatewaysChanged: () => broadcast({ type: "gateways.changed" }),
+		devicesChanged: () => broadcast({ type: "devices.changed" }),
 		pluginsChanged: () => broadcast({ type: "plugins.changed" }),
 		pluginNotify: (plugin) => broadcast({ type: "plugin.notify", plugin }),
 		pluginEvent: publishPluginEvent,

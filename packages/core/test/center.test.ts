@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createServer } from "node:http";
 import { createPublicKey, verify } from "node:crypto";
 import { CenterService } from "../src/center.ts";
-import { generateDeviceKey, handshakePayload, isUsableDeviceKey, sessionIdFromJwt } from "../src/center-device-key.ts";
+import { generateDeviceKey, handshakePayload, isUsableDeviceKey, linkPayload, sessionIdFromJwt, signBytes, verifyBytes } from "../src/center-device-key.ts";
 import { signRequest } from "../src/center-proxy.ts";
 import { ConfigStore } from "../src/config.ts";
 
@@ -267,5 +267,62 @@ describe("device key", () => {
 		expect(sessionIdFromJwt(`h.${Buffer.from(JSON.stringify({ sid: "s1" })).toString("base64url")}.x`)).toBe("s1");
 		expect(sessionIdFromJwt("at")).toBeUndefined();
 		expect(sessionIdFromJwt("a.!!!.c")).toBeUndefined();
+	});
+});
+
+describe("device link credentials", () => {
+	const sid = "11111111-2222-3333-4444-555555555555";
+	const jwt = `h.${Buffer.from(JSON.stringify({ sub: "u1", sid })).toString("base64url")}.s`;
+	const signedIn: Handler = (url, init) => (url.pathname === "/api/v1/auth/token" ? { body: { accessToken: jwt, expiresIn: 900, refreshToken: "rt", gatewayKey: "bb-k", user: { id: "u1" } } } : base(url, init));
+
+	it("is undefined signed out and asks the Center nothing", async () => {
+		const { center, calls } = await setup(base);
+		expect(await center.linkCredentials()).toBeUndefined();
+		expect(calls).toEqual([]);
+	});
+
+	it("gives the wss link URL, token, session id and device key after sign-in, and reports auth changes", async () => {
+		const dataDir = await mkdtemp(join(tmpdir(), "center-"));
+		dirs.push(dataDir);
+		const config = new ConfigStore(dataDir);
+		await config.load();
+		let auth = 0;
+		const fetchImpl = (async (input: URL | string, init: RequestInit = {}) => {
+			const r = signedIn(new URL(String(input)), init);
+			return new Response(JSON.stringify(r === "down" ? {} : r.body), { status: r === "down" ? 500 : (r.status ?? 200) });
+		}) as typeof fetch;
+		const center = new CenterService({ dataDir, config, version: "1", gatewayChanged: () => {}, authChanged: () => void auth++, baseUrl: "https://center.test/", fetchImpl });
+		await center.loginStart();
+		await center.loginPoll();
+		expect(auth).toBe(1);
+		const creds = await center.linkCredentials();
+		expect(creds).toMatchObject({ url: "wss://center.test/api/v1/devices/link", token: jwt, sid });
+		expect(isUsableDeviceKey(creds?.key)).toBe(true);
+		await center.logout();
+		expect(auth).toBe(2);
+		expect(await center.linkCredentials()).toBeUndefined();
+		center.dispose();
+	});
+
+	it("uses ws:// for a plain http Center", async () => {
+		const { center } = await setup(signedIn);
+		Object.assign(center, { baseUrl: "http://127.0.0.1:3000" });
+		await center.loginStart();
+		await center.loginPoll();
+		expect((await center.linkCredentials())?.url).toBe("ws://127.0.0.1:3000/api/v1/devices/link");
+		center.dispose();
+	});
+});
+
+describe("link signing", () => {
+	it("signs the link payload so the Center can verify it with the registered key", () => {
+		const key = generateDeviceKey();
+		expect(linkPayload("s1", 1700000000)).toBe("bambao-link/v1\ns1\n1700000000");
+		const sig = signBytes(key, linkPayload("s1", 1700000000));
+		const pub = createPublicKey({ key: Buffer.from(key.publicKey, "base64url"), format: "der", type: "spki" });
+		expect(verify(null, Buffer.from("bambao-link/v1\ns1\n1700000000"), pub, Buffer.from(sig, "base64url"))).toBe(true);
+		expect(verifyBytes(key.publicKey, linkPayload("s1", 1700000000), sig)).toBe(true);
+		expect(verifyBytes(key.publicKey, linkPayload("s2", 1700000000), sig)).toBe(false);
+		expect(verifyBytes("junk", "x", sig)).toBe(false);
 	});
 });

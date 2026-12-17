@@ -55,6 +55,8 @@ export interface BambaoConfig {
 	recycleDays: number;
 	/** The user hid the default Bambao gateway; it is then never registered. */
 	centerGatewayHidden: boolean;
+	/** This machine serves the account's other devices (My devices). */
+	devicesOpen: boolean;
 	/** Models the user hid from every picker, as `provider/modelId`. */
 	hiddenModels: string[];
 	/** Models chosen in Settings, by place (see DEFAULT_MODEL_SURFACES). */
@@ -86,7 +88,7 @@ export function defaultDataDir(): string {
 	return resolveDataDir().dataDir;
 }
 
-const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false, hiddenModels: [], defaultModels: {} };
+const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false, devicesOpen: true, hiddenModels: [], defaultModels: {} };
 
 /** config.json holds API keys, so it is always written owner-only. */
 export class ConfigStore {
@@ -121,6 +123,7 @@ export class ConfigStore {
 				worktreeAutoPull: raw.worktreeAutoPull === true,
 				recycleDays: typeof raw.recycleDays === "number" && raw.recycleDays >= 1 ? Math.floor(raw.recycleDays) : 0,
 				centerGatewayHidden: raw.centerGatewayHidden === true,
+				devicesOpen: raw.devicesOpen !== false,
 				defaultModels: normalizeDefaultModels(raw.defaultModels),
 				hiddenModels: Array.isArray(raw.hiddenModels) ? raw.hiddenModels.filter((k): k is string => typeof k === "string") : [],
 				goalTurns: typeof raw.goalTurns === "number" && raw.goalTurns >= 1 ? Math.floor(raw.goalTurns) : 0,
@@ -156,6 +159,11 @@ export class ConfigStore {
 
 	async setCenterGatewayHidden(hidden: boolean): Promise<void> {
 		this.config.centerGatewayHidden = hidden;
+		await this.persist();
+	}
+
+	async setDevicesOpen(open: boolean): Promise<void> {
+		this.config.devicesOpen = open;
 		await this.persist();
 	}
 

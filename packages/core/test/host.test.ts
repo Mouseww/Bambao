@@ -82,6 +82,16 @@ afterAll(async () => {
 });
 
 describe("BambaoHost RPC (characterization)", () => {
+	it("devices.*: signed out the list is empty and nothing connects; the open switch persists; guests are refused", async () => {
+		expect(await host.call("devices.list", {})).toEqual({ signedIn: false, connected: false, open: true, devices: [], serving: [] });
+		await host.call("devices.setOpen", { open: false });
+		expect(host.runtime.config.get().devicesOpen).toBe(false);
+		expect((await host.call("devices.list", {})).open).toBe(false);
+		await host.call("devices.setOpen", { open: true });
+		await expect(host.call("devices.ping", { id: "x" })).rejects.toMatchObject({ code: "centerNotLoggedIn" });
+		await expect(host.call("devices.list", {}, { identity: { share: { grantId: "g1" } } } as never)).rejects.toBeDefined();
+	});
+
 	it("rejects unknown methods", async () => {
 		await expect(host.call("no.such.method" as never, {} as never)).rejects.toMatchObject({ code: "notFound" });
 	});

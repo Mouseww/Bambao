@@ -1951,6 +1951,47 @@ export interface NetworkPatch {
 	tunnelMode?: TunnelMode;
 }
 
+// ---------- My devices (own-device link through the Center) ----------
+
+/** One device signed in to the same Bambao account, as listed under Settings > My devices. */
+export interface MyDeviceInfo {
+	/** The Center's device session id. */
+	id: string;
+	name: string;
+	platform: string;
+	appVersion: string;
+	online: boolean;
+	/** Open to the account's other devices. */
+	open: boolean;
+	/** Epoch ms; null when the Center did not say. */
+	lastSeenAt: number | null;
+	/** Security code: the first 8 hex characters of sha256 of the public key, upper case, in two groups ("7F3A 21C9"). */
+	fingerprint: string;
+	/** This machine. */
+	self: boolean;
+}
+
+/** A device this machine is currently running work for. */
+export interface ServingInfo {
+	deviceId: string;
+	deviceName: string;
+	sessions: number;
+	/** Epoch ms of the earliest running session. */
+	since: number;
+	models: string[];
+}
+
+export interface DevicesState {
+	signedIn: boolean;
+	/** The link to the Center is up. */
+	connected: boolean;
+	/** This device's id, once the Center has welcomed it. */
+	self?: string;
+	open: boolean;
+	devices: MyDeviceInfo[];
+	serving: ServingInfo[];
+}
+
 export interface RpcMethods {
 	"host.info": { params: Record<string, never>; result: HostInfo };
 
@@ -1986,6 +2027,13 @@ export interface RpcMethods {
 	"runtime.models": { params: { runtime: RuntimeKind; agent?: string }; result: ModelInfo[] };
 	/** Replaces the list of other machines whose agents this one may use; only the machine itself may call it. */
 	"device.sync": { params: { devices: DeviceCredential[] }; result: null };
+	/** My devices: the account's devices, this machine's open switch and whom it is running for. Local user only. */
+	"devices.list": { params: Record<string, never>; result: DevicesState };
+	"devices.setOpen": { params: { open: boolean }; result: null };
+	/** Round trip through the Center with a full E2E handshake and one inner ping. */
+	"devices.ping": { params: { id: string }; result: { ms: number } };
+	/** Ends what this machine is running for that device and drops the encrypted session. */
+	"devices.disconnect": { params: { id: string }; result: null };
 	"agent.list": { params: Record<string, never>; result: AgentProfile[] };
 	"agent.save": { params: { agent: AgentProfile }; result: AgentProfile };
 	"agent.delete": { params: { id: string }; result: null };
@@ -2251,6 +2299,8 @@ export type ServerFrame =
 	 */
 	| { type: "plugin.event"; plugin: string; topic: string; data: unknown; binary?: Uint8Array }
 	| { type: "gateways.changed" }
+	/** My devices changed (list, presence, open switch, serving); clients re-read `devices.list`. */
+	| { type: "devices.changed" }
 	/** Sent to a share guest when the owner changed its grant (level, mode ceiling, label) while it stays usable. */
 	| { type: "share.changed"; grant: ShareGrantView }
 	| { type: "pong" }

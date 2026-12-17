@@ -52,6 +52,8 @@ export interface CenterOptions {
 	version: string;
 	/** Called after the default gateway was added, updated or removed, so models and clients refresh. */
 	gatewayChanged: () => void;
+	/** Called after a sign-in completed or the login was dropped (sign-out, rejected refresh), so the device link follows. */
+	authChanged?: () => void;
 	baseUrl?: string;
 	fetchImpl?: typeof fetch;
 }
@@ -250,6 +252,7 @@ export class CenterService {
 		delete s.tunnelToken;
 		delete s.user;
 		await this.save();
+		this.opts.authChanged?.();
 		await this.syncGateway().catch(() => {});
 	}
 
@@ -306,6 +309,7 @@ export class CenterService {
 		this.ticketCache = undefined;
 		this.handshakeFailedAt = 0;
 		await this.save();
+		this.opts.authChanged?.();
 		// The login stands even if the gateway cannot be set up right now; status() retries.
 		await this.syncGateway().catch(() => {});
 		return { state: "done" };
@@ -556,6 +560,23 @@ export class CenterService {
 		const host = str(r.host);
 		if (!serverAddr || !subdomain || !host) throw new AppError("centerUnreachable");
 		return { serverAddr, serverPort: num(r.serverPort) ?? 7000, subdomain, host, token };
+	}
+
+	/**
+	 * What the device link (/api/v1/devices/link) needs: its WebSocket URL, a fresh access token, this device's session id
+	 * and key. Undefined when signed out or when this login has no usable device key; a network failure while refreshing
+	 * the token throws, so the caller retries later.
+	 */
+	async linkCredentials(): Promise<{ url: string; token: string; sid: string; key: DeviceKey } | undefined> {
+		const s = await this.load();
+		if (!s.refreshToken || !isUsableDeviceKey(s.deviceKey)) return undefined;
+		const key = s.deviceKey;
+		const token = await this.accessToken();
+		const sid = token ? sessionIdFromJwt(token) : undefined;
+		if (!token || !sid) return undefined;
+		const base = new URL(this.baseUrl);
+		const url = `${base.protocol === "https:" ? "wss:" : "ws:"}//${base.host}${base.pathname.replace(/\/+$/, "")}/api/v1/devices/link`;
+		return { url, token, sid, key };
 	}
 
 	async signedIn(): Promise<boolean> {

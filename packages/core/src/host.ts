@@ -83,6 +83,7 @@ import { installOptionalPackage, isOptionalPackage, OPTIONAL_PACKAGES, type Opti
 import { isPiMissing, piAgentDir } from "./pi-paths.ts";
 import { buildHandoff, handoffBlock } from "./agent/handoff.ts";
 import { CenterService } from "./center.ts";
+import { DeviceHub } from "./devices/index.ts";
 import { PluginMarket } from "./plugin-market.ts";
 import { GatewayRelay } from "./agent/relay/gateway-relay.ts";
 import { SessionIndex } from "./agent/session-index.ts";
@@ -143,6 +144,8 @@ export interface HostListener {
 	pluginNotify(plugin: string): void;
 	/** Live data for clients watching a plugin topic (PluginContext.stream); hosts without live clients leave it out. */
 	pluginEvent?(plugin: string, topic: string, data: unknown, options?: StreamPublishOptions): void;
+	/** My devices changed (list, presence, open switch, serving); hosts without live clients leave it out. */
+	devicesChanged?(): void;
 }
 
 export interface BambaoHostOptions {
@@ -244,6 +247,8 @@ export class BambaoHost {
 	private readonly listener: HostListener;
 	private readonly workspaces: WorkspaceStore;
 	private readonly center: CenterService;
+	/** My devices: the Center link, E2E sessions with the account's other devices, and the work run for them. */
+	readonly deviceHub: DeviceHub;
 	private readonly pluginMarket: PluginMarket;
 	private readonly pluginMarketTimers: ReturnType<typeof setTimeout>[] = [];
 	private readonly worktrees: WorktreeManager;
@@ -313,6 +318,15 @@ export class BambaoHost {
 				this.pi?.syncGateways();
 				this.listener.gatewaysChanged();
 			},
+			authChanged: () => this.deviceHub.authChanged(),
+		});
+		this.deviceHub = new DeviceHub({
+			credentials: () => this.center.linkCredentials(),
+			signedIn: () => this.center.signedIn(),
+			isOpen: () => runtime.config.get().devicesOpen,
+			appVersion: BAMBAO_VERSION,
+			onChanged: () => this.listener.devicesChanged?.(),
+			log: (m) => console.info(m),
 		});
 		this.worktrees = new WorktreeManager(runtime.dataDir);
 		this.syncLedger = new SyncLedger(join(runtime.dataDir, "sessions", "sync-ledger.json"));
@@ -396,6 +410,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		await Promise.all([host.index.load(), host.worktrees.load(), host.permissions.load(), host.shares.store.load(), host.devices.load()]);
 		pi?.syncGateways();
 		void pruneUploads().catch(() => {});
+		// Connects only while signed in; signed out it asks nothing of the Center.
+		host.deviceHub.start();
 		return host;
 	}
 
@@ -410,6 +426,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			return this.shares.filterResult(grantId, method, result) as RpcResult<M>;
 		}
 		return handler(params ?? ({} as RpcParams<M>), caller);
+	}
+
+	/** My devices belong to the machine's own user: a share guest may never see or steer them. */
+	private ownerOnly(method: string, caller: Caller | undefined): void {
+		if (isShareIdentity(caller?.identity)) throw new AppError("shareForbidden", { method });
 	}
 
 	/** The file a `file.link` ticket stands for (consumed by the HTTP download route). */
@@ -428,6 +449,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	async dispose(): Promise<void> {
+		this.deviceHub.stop();
 		this.center.dispose();
 		for (const t of this.pluginMarketTimers) clearInterval(t);
 		this.goals.dispose();
@@ -2165,6 +2187,25 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				this.catalogs.set(source, { at: Date.now(), catalog });
 			}
 			return { source, defaults: matchModelDefaults(catalog, models) };
+		},
+		"devices.list": (_params, caller) => {
+			this.ownerOnly("devices.list", caller);
+			return this.deviceHub.state();
+		},
+		"devices.setOpen": async ({ open }, caller) => {
+			this.ownerOnly("devices.setOpen", caller);
+			await this.runtime.config.setDevicesOpen(open === true);
+			this.deviceHub.openChanged();
+			return null;
+		},
+		"devices.ping": ({ id }, caller) => {
+			this.ownerOnly("devices.ping", caller);
+			return this.deviceHub.ping(String(id ?? ""));
+		},
+		"devices.disconnect": ({ id }, caller) => {
+			this.ownerOnly("devices.disconnect", caller);
+			this.deviceHub.disconnect(String(id ?? ""));
+			return null;
 		},
 		"center.status": ({ refresh }) => this.center.status(refresh === true),
 		"center.notifications": () => this.center.notices(),

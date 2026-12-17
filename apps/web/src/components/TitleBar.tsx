@@ -8,13 +8,15 @@ import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { requestReview } from "../lib/sessionChanges.ts";
 import { openFolderInFiles } from "../lib/native.ts";
-import { call, NO_SUBAGENTS, openFolderTab, pluginActive, toggleSubagentPanel, toggleWorkbenchKind, toggleWorkbenchPanel, useSessionPick, useStore } from "../lib/store.ts";
+import { call, NO_SUBAGENTS, openFolderTab, openSettings, pluginActive, toggleSubagentPanel, toggleWorkbenchKind, toggleWorkbenchPanel, useSessionPick, useStore } from "../lib/store.ts";
 import { TURN_DONE_EVENT } from "../lib/notify.ts";
 import { SpaceSwitcher } from "./SpaceSwitcher.tsx";
 import { useStudioCrumbs } from "./studio/crumbs.ts";
 import { BrandMark } from "./ui.tsx";
 import { ShareDialog } from "./share/ShareDialog.tsx";
 import { setPrefs, usePrefs } from "../lib/prefs.ts";
+import { pillLabel, useDevices, useNow } from "../lib/devices.ts";
+import { ServingRow } from "./MyDevicesView.tsx";
 
 /** The brand mark glows while the agent works and pops once when a turn finishes. */
 function LiveBrandMark({ live, className = "size-5 max-md:size-6" }: { live: boolean; className?: string }) {
@@ -64,6 +66,11 @@ const M = defineMessages({
 		running: "运行中",
 		thinkingOn: "详细视图：正在显示思考和全部步骤（点击切回简洁）",
 		thinkingOff: "切换到详细视图，查看思考过程和全部步骤",
+		servingOne: "正在为 {name} 运行",
+		servingMany: "正在为 {n} 台设备运行",
+		servingTitle: "其他设备正在使用本机",
+		servingHint: "它们的会话、文件和审批都在自己那边，本机只提供模型和登录。",
+		manageDevices: "管理我的设备…",
 	},
 	en: {
 		changes: "File changes",
@@ -97,6 +104,11 @@ const M = defineMessages({
 		running: "Running",
 		thinkingOn: "Detailed view: showing thinking and every step (click for the calm view)",
 		thinkingOff: "Switch to the detailed view to see thinking and every step",
+		servingOne: "Running for {name}",
+		servingMany: "Running for {n} devices",
+		servingTitle: "Other devices are using this machine",
+		servingHint: "Their chats, files and approvals stay on their side; this machine only provides models and sign-ins.",
+		manageDevices: "Manage my devices…",
 	},
 });
 
@@ -454,6 +466,58 @@ function SessionTools() {
 	);
 }
 
+/** Shown while this machine runs for other devices of the same account; the popover lists them, each with "断开". */
+function DevicesPill() {
+	const t = useT(M);
+	const serving = useDevices((s) => s.state?.serving);
+	const label = pillLabel(serving);
+	const { open, setOpen, ref } = usePopover();
+	const now = useNow();
+	const empty = !label || !serving;
+	// The pill disappears while open when the last device goes; it must come back closed next time.
+	useEffect(() => {
+		if (empty) setOpen(false);
+	}, [empty, setOpen]);
+	if (!label || !serving) return null;
+	const text = label.key === "servingOne" ? t("servingOne", { name: label.name }) : t("servingMany", { n: label.n });
+	return (
+		<div ref={ref} className="relative">
+			<button
+				type="button"
+				onClick={() => setOpen(!open)}
+				aria-expanded={open}
+				className="flex h-[26px] items-center gap-1.5 rounded-[9px] bg-ember-500/12 px-2.5 text-xs whitespace-nowrap text-ember-300 transition-colors hover:bg-ember-500/18"
+			>
+				<span className="size-1.5 shrink-0 rounded-full bg-moss-400" />
+				<span className="max-w-48 truncate">{text}</span>
+			</button>
+			{open && (
+				<div className="absolute top-full right-0 z-40 mt-2 w-[300px] animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen">
+					<div className="px-4 pt-3 pb-2">
+						<div className="text-sm font-medium text-ink-100">{t("servingTitle")}</div>
+						<div className="text-xs text-ink-500">{t("servingHint")}</div>
+					</div>
+					<div className="divide-y divide-[rgb(var(--hair)/var(--hair-a))] border-t hairline">
+						{serving.map((s) => (
+							<ServingRow key={s.deviceId} s={s} now={now} />
+						))}
+					</div>
+					<button
+						type="button"
+						onClick={() => {
+							setOpen(false);
+							openSettings("devices");
+						}}
+						className="block w-full border-t hairline px-4 py-2 text-left text-xs text-ink-400 transition-colors hover:bg-[rgb(var(--hair)/0.05)] hover:text-ink-100"
+					>
+						{t("manageDevices")}
+					</button>
+				</div>
+			)}
+		</div>
+	);
+}
+
 function WindowControls() {
 	const t = useT(M);
 	const act = async (op: "minimize" | "toggleMaximize" | "close") => {
@@ -600,6 +664,7 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 				{heading}
 			</div>
 			{!bare && !onGroups && !onStudio && <SessionTools />}
+			<DevicesPill />
 			{desktop && !mac ? <WindowControls /> : <span className="w-2" />}
 		</header>
 	);

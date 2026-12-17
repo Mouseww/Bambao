@@ -28,3 +28,4 @@ export { type BeforeCall, type BusSession, type BusSessionOptions, type BusToolE
 export { insideWorkspace, openWebAccess, WEB_ACCESS_ID, webAccessGuard, webAccessTools } from "./agent/bus/web-access.ts";
 export { GatewayRelay, type GatewayRelayOptions, type RelayExchange, type RelayGrant, type RelayRequestInfo, type ResponseRewriter } from "./agent/relay/gateway-relay.ts";
 export { UIBridge } from "./ui-bridge.ts";
+export { DeviceHub, type DeviceHubOptions, fingerprintOf, type InboundSession, type PeerCallContext, type PeerMethod, PeerRpcError } from "./devices/index.ts";

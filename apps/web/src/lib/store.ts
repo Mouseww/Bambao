@@ -51,6 +51,7 @@ import { localizeError } from "./errors.ts";
 import { defineMessages, tr } from "./i18n.ts";
 import { appliesNextTurn } from "./parity.ts";
 import { noteToolResult } from "./runtimes.ts";
+import { handleDevicesFrame, loadDevices } from "./devices.ts";
 import { noteUse } from "./star.ts";
 import { handleAskEvent } from "./ask.ts";
 import { choiceFor, submitChoice } from "./choice.ts";
@@ -200,7 +201,7 @@ function savedSort(): SubagentSort {
 	return v === "started" || v === "ended" ? v : "status";
 }
 
-export type SettingsTab = "general" | "appearance" | "chat" | "defaultModels" | "agents" | "account" | "gateways" | "mcp" | "connectors" | "skills" | "modes" | "subagents" | "market" | "veil" | "logs" | "plugins" | "voice" | "pet" | "channels" | "network" | "shares" | "runtimes" | "platforms" | "ssh" | "usage" | "about";
+export type SettingsTab = "general" | "appearance" | "chat" | "defaultModels" | "agents" | "account" | "devices" | "gateways" | "mcp" | "connectors" | "skills" | "modes" | "subagents" | "market" | "veil" | "logs" | "plugins" | "voice" | "pet" | "channels" | "network" | "shares" | "runtimes" | "platforms" | "ssh" | "usage" | "about";
 /** A question a delegated run asked and is waiting on (plugins/assistant/src/ask.ts). */
 export interface PendingQuestion {
 	id: string;
@@ -603,6 +604,9 @@ export function handleFrame(frame: ServerFrame): void {
 				if (!open) void refreshDraftModels();
 				else void refreshSessionModels(open.runtime ?? "pi", open.agent, open.id);
 			}
+			return;
+		case "devices.changed":
+			handleDevicesFrame(frame, get().client);
 			return;
 		case "plugins.changed":
 			void refreshPlugins().then(() => Promise.all([refreshAssistant(), refreshGroupsInfo()]));
@@ -1992,6 +1996,8 @@ async function onConnected(): Promise<void> {
 	// The agent list is the one slow answer: the server starts every agent to check it is usable (a handshake takes seconds), and
 	// the first screen does not need it. It fills in afterwards and the untouched new-chat page then re-picks its agent.
 	void refreshRuntimes().then(resetDraftAgent);
+	// My devices: only the title bar pill and the settings page read it, so nothing waits for it.
+	void loadDevices(get().client);
 	// The chat that was open last time: its workspace is the only one that has to be listed to reopen it.
 	const lastWorkspace = get().booted || get().session ? null : localStorage.getItem("bambao.lastWorkspace");
 	if (lastWorkspace) loadedWorkspaces.add(lastWorkspace);
