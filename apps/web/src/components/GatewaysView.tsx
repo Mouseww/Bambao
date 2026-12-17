@@ -327,7 +327,7 @@ export function GatewaysView() {
 					) : (
 						<div className={clsx("grid gap-3", !editing && !picking && !piOpen && !subsOpen && !managedOpen && "@3xl:grid-cols-2 @5xl:grid-cols-3")}>
 							{list.map((g) => (
-								<div key={g.id} className="relative">
+								<div key={g.id} className="relative flex min-w-0 animate-rise">
 								<button
 									type="button"
 									onClick={() => {
@@ -337,7 +337,7 @@ export function GatewaysView() {
 										setEditing({ gateway: structuredClone(g), isNew: false });
 									}}
 									className={clsx(
-										"group animate-rise rounded-xl border bg-ink-900/60 p-4 text-left transition-colors hover:border-ink-600",
+										"group min-w-0 flex-1 self-stretch rounded-xl border bg-ink-900/60 p-4 text-left transition-colors hover:border-ink-600",
 										editing?.gateway.id === g.id ? "border-ember-500/50" : "hairline",
 									)}
 								>
