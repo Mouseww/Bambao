@@ -1,9 +1,9 @@
 // Sign in to AI vendors with their own OAuth page (Claude Pro/Max, ChatGPT, Codex, Copilot, SuperGrok, Kimi Code...).
 // The sign-in runs on the server through PI; this panel polls it and shows whatever it waits on: a page to open,
 // a device code to type, or a code / address to paste back.
-import { Copy, ExternalLink, KeyRound, LoaderCircle, LogOut, RefreshCw, SlidersHorizontal, X } from "lucide-react";
+import { Copy, ExternalLink, KeyRound, LoaderCircle, LogOut, Plus, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "@bambao/protocol";
+import type { SubscriptionAccount, SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "@bambao/protocol";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -56,6 +56,18 @@ const M = defineMessages({
 		quotaFailed: "额度读取失败：{error}",
 		claudeNote: "Anthropic 可能将第三方客户端使用 Claude 订阅视为违规，请自行评估账号风险。",
 		antigravityRisk: "Google 发现 Antigravity 账号在其他 Agent 中使用时，可能会封停该账号。请使用一个丢了也不心疼的 Google 账号。继续登录？",
+		accounts: "{n} 个账号",
+		current: "当前",
+		switchTo: "切换到这个账号",
+		addAccount: "再登录一个账号",
+		addHint: "当前账号会先收起来，登录成功后新账号加进列表，不自动切换。登录页如果还记着上一个账号，请先在那里退出。",
+		rename: "重命名",
+		remove: "移除",
+		confirmRemove: "移除账号「{name}」？它的登录凭据会被删掉。",
+		renamed: "已重命名",
+		removed: "已移除账号「{name}」",
+		switched: "已切换到「{name}」",
+		quotaExhausted: "额度已用完",
 	},
 	en: {
 		title: "Subscription sign-in",
@@ -96,6 +108,18 @@ const M = defineMessages({
 		quotaFailed: "Could not read the allowance: {error}",
 		claudeNote: "Anthropic may treat a Claude subscription used from another client as a terms violation; weigh the risk to your account.",
 		antigravityRisk: "Google may suspend an Antigravity account it sees used from another agent. Use a Google account you can afford to lose. Continue?",
+		accounts: "{n} accounts",
+		current: "Current",
+		switchTo: "Use this account",
+		addAccount: "Sign in another account",
+		addHint: "The current account is put away first and the new one is added to the list once signed in; it does not become current. If the sign-in page still remembers the last account, sign out there first.",
+		rename: "Rename",
+		remove: "Remove",
+		confirmRemove: "Remove the account \"{name}\"? Its sign-in is deleted.",
+		renamed: "Renamed",
+		removed: "Removed \"{name}\"",
+		switched: "Now using \"{name}\"",
+		quotaExhausted: "Allowance spent",
 	},
 });
 
@@ -108,6 +132,9 @@ export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
 	const [list, setList] = useState<SubscriptionInfo[] | null>(null);
 	const [flow, setFlow] = useState<SubscriptionLoginState | null>(null);
 	const [managing, setManaging] = useState<string | null>(null);
+	/** Bumped after a sign-in, switch or removal, so the account lists and quota bars are read again. */
+	const [accountsRev, setAccountsRev] = useState(0);
+	const [quotaRev, setQuotaRev] = useState(0);
 
 	const load = useCallback(async () => {
 		const r = await call((c) => c.rpc("subscription.list", {}));
@@ -123,16 +150,19 @@ export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
 		setFlow(null);
 		if (s.status === "done") {
 			toast(t("done", { name: nameOf(s.provider) }));
+			setAccountsRev((n) => n + 1);
 			await Promise.all([load(), refreshModels()]);
 		} else if (s.status === "failed") toast(t("failed", { error: s.error ?? "" }));
 		else toast(t("canceled"));
+		// A canceled "another" sign-in must put the account in use back.
+		setAccountsRev((n) => n + 1);
 	};
 
-	const start = async (provider: string) => {
+	const start = async (provider: string, another = false) => {
 		// Google may suspend an Antigravity account used from another agent (magpie asks the same before adding one).
 		if (provider === "google-antigravity" && !(await confirmDialog(t("antigravityRisk")))) return;
 		if (flow) await call((c) => c.rpc("subscription.cancel", { id: flow.id }));
-		const s = await call((c) => c.rpc("subscription.login", { provider }));
+		const s = await call((c) => c.rpc("subscription.login", another ? { provider, another } : { provider }));
 		if (s) setFlow(s);
 	};
 
@@ -191,7 +221,19 @@ export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
 									{s.signedIn ? t("signInAgain") : (s.loginLabel ?? t("signIn"))}
 								</Button>
 							</div>
-							{s.signedIn && <QuotaBars provider={s.id} />}
+							{s.signedIn && (
+								<AccountsRow
+									provider={s.id}
+									revision={accountsRev}
+									flow={flow?.provider === s.id ? flow : null}
+									onStartAnother={() => void start(s.id, true)}
+									onSwitched={() => {
+										setQuotaRev((n) => n + 1);
+										void refreshModels();
+									}}
+								/>
+							)}
+							{s.signedIn && <QuotaBars key={`${s.id}-${quotaRev}`} provider={s.id} />}
 							{s.signedIn && managing === s.id && <ModelManager provider={s.id} />}
 							{s.id === "anthropic" && flow?.provider === s.id && <p className="mt-2 text-xs text-ink-500">{t("claudeNote")}</p>}
 							{flow?.provider === s.id && <LoginFlow key={flow.id} initial={flow} onFinished={(end) => void finished(end)} />}
@@ -343,6 +385,121 @@ function LoginFlow({ initial, onFinished }: LoginFlowProps) {
 					<X className="size-4" /> {t("cancel")}
 				</Button>
 			</div>
+		</div>
+	);
+}
+
+interface AccountsRowProps {
+	provider: string;
+	/** Bumped when a sign-in, switch or removal happened, so the list is read again. */
+	revision: number;
+	/** The sign-in running for this vendor, if any. */
+	flow: SubscriptionLoginState | null;
+	onStartAnother: () => void;
+	/** Tells the parent an account is now current, so its quota bar is read again. */
+	onSwitched: () => void;
+}
+
+/**
+ * The sign-ins of one vendor: the current one is in use by every chat and every PI terminal. Another can be made
+ * current at once, and when the current plan runs out mid-turn Bambao moves to the next one by itself.
+ */
+function AccountsRow({ provider, revision, flow, onStartAnother, onSwitched }: AccountsRowProps) {
+	const t = useT(M);
+	const [accounts, setAccounts] = useState<SubscriptionAccount[] | null>(null);
+	const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
+
+	const load = useCallback(async () => {
+		const r = await call((c) => c.rpc("subscription.accounts", { provider }));
+		setAccounts(r?.accounts ?? []);
+	}, [provider]);
+	useEffect(() => {
+		void load();
+	}, [load, revision]);
+
+	if (accounts === null || accounts.length === 0) return null;
+	const single = accounts.length === 1;
+
+	const switchTo = async (id: string) => {
+		const r = await call((c) => c.rpc("subscription.switchAccount", { provider, id }));
+		if (!r) return;
+		setAccounts(r.accounts);
+		const next = r.accounts.find((a) => a.id === id);
+		toast(t("switched", { name: next?.name ?? id }));
+		onSwitched();
+	};
+
+	const commitRename = async () => {
+		if (!renaming) return;
+		const r = await call((c) => c.rpc("subscription.renameAccount", { provider, id: renaming.id, name: renaming.text }));
+		setRenaming(null);
+		if (!r) return;
+		setAccounts(r.accounts);
+		toast(t("renamed"));
+	};
+
+	const remove = async (a: SubscriptionAccount) => {
+		if (!(await confirmDialog(t("confirmRemove", { name: a.name })))) return;
+		const r = await call((c) => c.rpc("subscription.removeAccount", { provider, id: a.id }));
+		if (!r) return;
+		setAccounts(r.accounts);
+		toast(t("removed", { name: a.name }));
+		if (a.current) onSwitched();
+	};
+
+	return (
+		<div className="mt-3 space-y-1 rounded-lg border hairline bg-ink-950/40 p-2 text-sm">
+			<div className="flex items-center justify-between px-1 pb-1">
+				<span className="text-xs text-ink-400">{t("accounts", { n: accounts.length })}</span>
+				<Button variant="outline" disabled={Boolean(flow)} onClick={onStartAnother}>
+					<Plus className="size-4" /> {t("addAccount")}
+				</Button>
+			</div>
+			{accounts.map((a) => (
+				<div
+					key={a.id}
+					className={a.current ? "flex items-center gap-2.5 rounded-md bg-ember-500/10 px-2 py-1.5 shadow-[inset_2px_0_0] shadow-ember-500" : "flex items-center gap-2.5 rounded-md px-2 py-1.5"}
+				>
+					<button
+						type="button"
+						className={a.current ? "size-3.5 shrink-0 rounded-full border-[4px] border-ember-500" : "size-3.5 shrink-0 rounded-full border-[1.5px] border-ink-600 hover:border-ember-400"}
+						title={single || a.current ? undefined : t("switchTo")}
+						aria-label={t("switchTo")}
+						aria-disabled={a.current || single || undefined}
+						onClick={() => {
+							if (!a.current && !single) void switchTo(a.id);
+						}}
+					/>
+					<div className="min-w-0 flex-1">
+						{renaming?.id === a.id ? (
+							<Input
+								className="max-w-64"
+								value={renaming.text}
+								autoFocus
+								onChange={(e) => setRenaming({ id: a.id, text: e.target.value })}
+								onBlur={() => void commitRename()}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") void commitRename();
+									if (e.key === "Escape") setRenaming(null);
+								}}
+							/>
+						) : (
+							<div className="flex items-center gap-1.5">
+								<span className="truncate">{a.name}</span>
+								{a.current && <Badge tone="ember">{t("current")}</Badge>}
+							</div>
+						)}
+						{a.email && a.email !== a.name && <div className="truncate font-mono text-xs text-ink-500">{a.email}</div>}
+					</div>
+					<Button variant="ghost" onClick={() => setRenaming({ id: a.id, text: a.name })}>
+						{t("rename")}
+					</Button>
+					<Button variant="ghost" onClick={() => void remove(a)}>
+						{t("remove")}
+					</Button>
+				</div>
+			))}
+			<p className="px-1 pt-1 text-xs text-ink-500">{t("addHint")}</p>
 		</div>
 	);
 }

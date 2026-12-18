@@ -11,6 +11,34 @@ export interface QuotaSource {
 	getAuth(providerId: string): Promise<{ auth: { apiKey?: string } } | undefined>;
 }
 
+/** A token taken straight from a stored credential, for asking about an account that is not the current one. */
+export function tokenOf(credential: { type?: string; access?: string; key?: string } | undefined): string | undefined {
+	if (!credential) return undefined;
+	return credential.type === "oauth" ? credential.access : credential.key;
+}
+
+/** Reads an allowance with a token Bambao already has (another account's stored credential). */
+export async function readQuotaWithToken(provider: string, token: string, fetchFn: FetchFn = fetch): Promise<SubscriptionQuota> {
+	const base = { provider, fetchedAt: new Date().toISOString() };
+	const fetcher = FETCHERS[provider];
+	if (!fetcher) return { ...base, supported: false, windows: [] };
+	try {
+		return { ...base, supported: true, ...(await fetcher(token, fetchFn, AbortSignal.timeout(TIMEOUT_MS))) };
+	} catch (err) {
+		return { ...base, supported: true, windows: [], error: err instanceof Error ? err.message : String(err) };
+	}
+}
+
+/**
+ * Whether a provider error means the account's allowance is gone, not a transient failure. The vendors answer a spent
+ * plan with 429 and a specific body: Anthropic says "usage limit", OpenAI "usage limit / quota", Copilot "rate limit".
+ * A bare 429 without such words is left alone, since it may be a short throttle that clears by itself.
+ */
+export function isQuotaExhaustedError(message: string | undefined): boolean {
+	if (!message) return false;
+	return /usage limit|usage_limit|exceeded.{0,40}(quota|limit)|rate limit exceeded|insufficient_quota|quota exceeded|已用完|额度(已|不足)/i.test(message);
+}
+
 const TIMEOUT_MS = 15_000;
 
 interface Fetcher {

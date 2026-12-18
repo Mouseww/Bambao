@@ -6,7 +6,7 @@
 // type a device code, paste the code or address the page ends on, pick an option) is kept on the flow as state,
 // and answers come back through `answer`.
 import { randomUUID } from "node:crypto";
-import { AppError, type SubscriptionInfo, type SubscriptionLoginState, type SubscriptionPrompt } from "@bambao/protocol";
+import { AppError, type SubscriptionAccount, type SubscriptionInfo, type SubscriptionLoginState, type SubscriptionPrompt } from "@bambao/protocol";
 
 /** The parts of PI's AuthPrompt / AuthEvent a sign-in flow uses. Kept structural so tests need no PI. */
 export type AuthPromptLike = { signal?: AbortSignal } & (
@@ -52,6 +52,16 @@ export interface SubscriptionLoginsOptions {
 	onChange?: () => void;
 	/** How long a flow waits for the user before it fails. */
 	timeoutMs?: number;
+	/** The extra accounts per vendor and switching between them; absent means one sign-in per vendor, as before. */
+	accounts?: AccountSwitcher;
+}
+
+/** Several sign-ins per vendor: what the sign-ins and the automatic failover need of them. */
+export interface AccountSwitcher {
+	accounts(provider: string): Promise<SubscriptionAccount[]>;
+	switchTo(provider: string, id: string): Promise<void>;
+	/** Keeps the sign-in about to start apart from the current account, so it is added rather than replacing it. */
+	prepareExtra?(provider: string): Promise<void>;
 }
 
 /** Vendors magpie signs in to come first, in its order; the rest follow by name. */
@@ -100,6 +110,7 @@ export class SubscriptionLogins {
 	private readonly deviceId?: () => string;
 	private readonly onChange?: () => void;
 	private readonly timeoutMs: number;
+	private readonly switcher?: AccountSwitcher;
 	private readonly flows = new Map<string, Flow>();
 
 	constructor(options: SubscriptionLoginsOptions) {
@@ -107,6 +118,45 @@ export class SubscriptionLogins {
 		this.deviceId = options.deviceId;
 		this.onChange = options.onChange;
 		this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+		this.switcher = options.accounts;
+	}
+
+	/** The sign-ins of one vendor, current one marked. Empty without the account store. */
+	accounts(provider: string): Promise<SubscriptionAccount[]> {
+		return this.switcher ? this.switcher.accounts(provider) : Promise.resolve([]);
+	}
+
+	/** Makes another sign-in of the vendor current. */
+	async switchTo(provider: string, id: string): Promise<void> {
+		if (!this.switcher) throw new AppError("notSupported");
+		await this.switcher.switchTo(provider, id);
+	}
+
+	/**
+	 * Signs in to another account of a vendor that already has one. The current credential is put away first, so the
+	 * new sign-in lands in auth.json as a new entry instead of overwriting the account in use.
+	 */
+	async startAnother(provider: string): Promise<SubscriptionLoginState> {
+		await this.switcher?.prepareExtra?.(provider);
+		return this.start(provider);
+	}
+
+	/**
+	 * Moves off an account whose allowance ran out, to the next sign-in of the same vendor that still has room. Returns
+	 * the provider's new current account, or undefined when there is nowhere to go. Used when a turn fails on a spent plan.
+	 */
+	async failover(provider: string, spent: (account: SubscriptionAccount) => Promise<boolean>): Promise<SubscriptionAccount | undefined> {
+		if (!this.switcher) return undefined;
+		const all = await this.switcher.accounts(provider);
+		const current = all.find((a) => a.current);
+		if (!current) return undefined;
+		for (const account of all) {
+			if (account.id === current.id) continue;
+			if (await spent(account)) continue;
+			await this.switcher.switchTo(provider, account.id);
+			return account;
+		}
+		return undefined;
 	}
 
 	list(): SubscriptionInfo[] {

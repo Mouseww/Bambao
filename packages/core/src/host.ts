@@ -240,6 +240,11 @@ type Handlers = { [M in Exclude<RpcMethod, ServerRpcMethod>]: (params: RpcParams
 
 /** Embeddable Bambao host: one agent runtime, many sessions, all exposed through the RPC surface. */
 export class BambaoHost {
+	/** Tells every client the gateway and sign-in state changed (models may differ now). */
+	notifyGatewaysChanged(): void {
+		this.listener.gatewaysChanged();
+	}
+
 	readonly runtime: Runtime;
 	/** Null when the PI agent is not installed: the other runtimes keep working and PI is offered for install. */
 	private readonly pi: PiRuntime | null;
@@ -444,6 +449,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			console.warn("[prometheus] PI agent is not installed; only the other agent runtimes are available");
 		}
 		const host = new BambaoHost(runtime, pi, options);
+		// An automatic account switch (a spent plan) changes which models are available: tell the clients.
+		pi?.onAccountsChanged(() => host.notifyGatewaysChanged());
 		// Four separate files with no ordering between them: read them side by side.
 		progress("sessions");
 		await Promise.all([host.index.load(), host.worktrees.load(), host.permissions.load(), host.shares.store.load(), host.devices.load()]);
@@ -2359,7 +2366,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		},
 
 		"subscription.list": () => (this.pi ? this.pi.subscriptionLogins(() => this.listener.gatewaysChanged()).list() : []),
-		"subscription.login": ({ provider }) => this.subscriptions.start(provider),
+		// `another`: the vendor already has an account in use; put it away first so this sign-in is added, not replacing it.
+		"subscription.login": ({ provider, another }) => (another ? this.subscriptions.startAnother(provider) : this.subscriptions.start(provider)),
 		"subscription.status": ({ id }) => this.subscriptions.status(id),
 		"subscription.answer": ({ id, promptId, value }) => this.subscriptions.answer(id, promptId, value),
 		"subscription.cancel": ({ id }) => this.subscriptions.cancel(id),
@@ -2373,6 +2381,24 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"subscription.logout": async ({ provider }) => {
 			await this.subscriptions.logout(provider);
 			return null;
+		},
+		"subscription.accounts": async ({ provider }) => (this.pi ? { provider, accounts: await this.pi.accounts.accounts(provider) } : { provider, accounts: [] }),
+		"subscription.switchAccount": async ({ provider, id }) => {
+			await this.subscriptions.switchTo(provider, id);
+			// Another account: its own models and its own allowance.
+			this.pi?.syncGateways();
+			return { provider, accounts: await (this.pi?.accounts.accounts(provider) ?? []) };
+		},
+		"subscription.removeAccount": async ({ provider, id }) => {
+			if (!this.pi) return null;
+			await this.pi.accounts.remove(provider, id);
+			this.pi.syncGateways();
+			return { provider, accounts: await this.pi.accounts.accounts(provider) };
+		},
+		"subscription.renameAccount": async ({ provider, id, name }) => {
+			if (!this.pi) return null;
+			await this.pi.accounts.rename(provider, id, name);
+			return { provider, accounts: await this.pi.accounts.accounts(provider) };
 		},
 
 		"sync.export": async ({ scopes }) => {

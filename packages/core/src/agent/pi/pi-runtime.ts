@@ -16,7 +16,7 @@ import {
 	VERSION as PI_VERSION,
 } from "@earendil-works/pi-coding-agent";
 import { parsePiModels, toProviderConfig } from "@bambao/gateway";
-import { AppError, encodeError, type ModelInfo, type ThinkingLevel, type UsageStats } from "@bambao/protocol";
+import { AppError, encodeError, type ModelInfo, type SubscriptionAccount, type ThinkingLevel, type UsageStats } from "@bambao/protocol";
 import { createPiRunner, type SubagentRuntime } from "@bambao/subagents";
 import { oversizedImageGuard, skipPiImageAutoResize } from "../../images.ts";
 import type { PermissionGate } from "../../permission-gate.ts";
@@ -31,8 +31,9 @@ import { FreehandController } from "./freehand-extension.ts";
 import { raiseRetryBudget } from "./retry.ts";
 import { PiRuntimeSession } from "./pi-session.ts";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { readQuota } from "./subscription-quota.ts";
+import { readQuota, readQuotaWithToken, tokenOf } from "./subscription-quota.ts";
 import { SubscriptionLogins } from "./subscriptions.ts";
+import { MultiAccountStorage } from "./subscription-accounts.ts";
 import { geminiCliProvider } from "./gemini-cli/provider.ts";
 import { antigravityProvider } from "./antigravity/provider.ts";
 import { createDeviceProvider, type DeviceLink, type DeviceProviderSpec } from "../../devices/pi-provider.ts";
@@ -54,6 +55,8 @@ export interface PiRuntimeOptions {
 	runtime: Runtime;
 	/** Working directory for host-level settings. */
 	cwd: string;
+	/** The user's sign-ins changed (an account switch or failover): model lists may need a refresh. */
+	onAccountsChanged?: () => void;
 }
 
 export class PiRuntime implements AgentRuntime {
@@ -62,26 +65,34 @@ export class PiRuntime implements AgentRuntime {
 	readonly agentDir: string;
 	private readonly runtime: Runtime;
 	private readonly cwd: string;
+	/** The host's change notice; set once the host exists. */
+	private accountsChanged: () => void = () => undefined;
 	private registered = new Set<string>();
 	private settingsManager: SettingsManager | undefined;
 	/** Managers of forked sessions that have not been resumed yet; dropped when the session that made them is disposed. */
 	private readonly forks = new PendingForks();
 	private subscriptions: SubscriptionLogins | undefined;
+	/** Several sign-ins per vendor: a CredentialStore over PI's auth.json plus Bambao's extra accounts. */
+	readonly accounts: MultiAccountStorage;
 	/** Provider id (`device:<id>`) -> the device it stands for, with B's models. */
 	private devices = new Map<string, DeviceProviderSpec>();
 	private deviceOnline: (deviceId: string) => boolean = () => false;
 
-	private constructor(options: PiRuntimeOptions, agentDir: string, modelRuntime: ModelRuntime) {
+	private constructor(options: PiRuntimeOptions, agentDir: string, modelRuntime: ModelRuntime, accounts: MultiAccountStorage) {
+		this.accountsChanged = options.onAccountsChanged ?? (() => undefined);
 		this.runtime = options.runtime;
 		this.cwd = options.cwd;
 		this.agentDir = agentDir;
 		this.modelRuntime = modelRuntime;
+		this.accounts = accounts;
 	}
 
 	static async start(options: PiRuntimeOptions): Promise<PiRuntime> {
 		const agentDir = getAgentDir();
-		// Shares PI's auth.json/models.json so `/login` credentials from the TUI work here too.
-		const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
+		// Shares PI's auth.json/models.json so `/login` credentials from the TUI work here too; the extra accounts of a
+		// vendor live in Bambao's own file next to auth.json.
+		const accounts = new MultiAccountStorage({ authPath: join(agentDir, "auth.json"), file: join(agentDir, "bambao-accounts.json") });
+		const modelRuntime = await ModelRuntime.create({ credentials: accounts, modelsPath: join(agentDir, "models.json") });
 		// Subscriptions PI does not carry itself (it dropped Gemini CLI and Antigravity in 0.71); a failure only loses that vendor.
 		const own: [string, () => Parameters<typeof modelRuntime.registerNativeProvider>[0]][] = [
 			["Gemini CLI", () => geminiCliProvider(modelRuntime.getModels("google"))],
@@ -94,7 +105,7 @@ export class PiRuntime implements AgentRuntime {
 				console.warn(`[prometheus] ${name} provider unavailable: ${err instanceof Error ? err.message : err}`);
 			}
 		}
-		const runtime = new PiRuntime(options, agentDir, modelRuntime);
+		const runtime = new PiRuntime(options, agentDir, modelRuntime, accounts);
 		runtime.prewarm();
 		return runtime;
 	}
@@ -273,13 +284,44 @@ export class PiRuntime implements AgentRuntime {
 
 	/** OAuth sign-ins to subscription vendors; their credentials go into PI's auth.json like the TUI's `/login`. */
 	subscriptionLogins(onChange: () => void): SubscriptionLogins {
-		this.subscriptions ??= new SubscriptionLogins({ runtime: this.modelRuntime, deviceId: () => this.settings().getOrCreateDeviceId(), onChange });
+		this.subscriptions ??= new SubscriptionLogins({ runtime: this.modelRuntime, deviceId: () => this.settings().getOrCreateDeviceId(), onChange, accounts: this.accounts });
 		return this.subscriptions;
 	}
 
-	/** Live plan allowance of a signed-in subscription vendor. */
+	/** Live plan allowance of a signed-in subscription vendor (the current account). */
 	subscriptionQuota(provider: string): ReturnType<typeof readQuota> {
 		return readQuota(this.modelRuntime, provider);
+	}
+
+	/** Whether a stored account of this vendor has nothing left in any reported window; unknown is "not spent". */
+	async accountSpent(provider: string, id: string): Promise<boolean> {
+		const credential = await this.accounts.credentialOf(provider, id);
+		const token = tokenOf(credential as { type?: string; access?: string; key?: string } | undefined);
+		if (!token) return false;
+		const quota = await readQuotaWithToken(provider, token);
+		return quota.supported && !quota.error && quota.windows.length > 0 && quota.windows.some((w) => w.usedPercent >= 100);
+	}
+
+	/** True when the provider the chat is on may switch to another signed-in account after a spent-plan error. */
+	async canFailover(provider: string): Promise<boolean> {
+		const all = await this.accounts.accounts(provider);
+		return all.length > 1 && all.some((a) => a.current);
+	}
+
+	/** Moves to the next account of `provider` that still has room; undefined when there is none. */
+	failover(provider: string, onChange: () => void): Promise<SubscriptionAccount | undefined> {
+		return this.subscriptionLogins(onChange).failover(provider, (a) => this.accountSpent(provider, a.id));
+	}
+
+	/** The host's way in, once it exists: its `gatewaysChanged`, so a switch reaches every client. */
+	onAccountsChanged(fn: () => void): void {
+		this.accountsChanged = fn;
+	}
+
+	/** {@link failover}, but only for a vendor with more than one sign-in. */
+	private async failoverIfSeveral(provider: string, onChange: () => void): Promise<SubscriptionAccount | undefined> {
+		if (!(await this.canFailover(provider))) return undefined;
+		return this.failover(provider, onChange);
 	}
 
 	/** Cancels sign-ins still waiting for the browser. */
@@ -469,6 +511,8 @@ export class PiRuntime implements AgentRuntime {
 			autoCompaction: policy?.autoCompaction,
 			compactPercent: policy?.compactPercent ?? this.compactPercent(),
 			freehand,
+			// Only when the vendor really has more than one sign-in: a single account has nowhere to fail over to.
+			failover: (provider) => this.failoverIfSeveral(provider, () => this.accountsChanged()),
 		});
 		// The threshold is a share of this model's window, so it is set after the session knows its model.
 		adapter.syncCompaction();

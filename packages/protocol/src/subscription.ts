@@ -52,6 +52,26 @@ export interface SubscriptionModel {
 	hidden: boolean;
 }
 
+/** One sign-in to a subscription vendor. A vendor can have several; one of them is current. */
+export interface SubscriptionAccount {
+	id: string;
+	/** The user's name for it, the account email by default. */
+	name: string;
+	email?: string;
+	/** The plan the token reports (Max, Pro, Plus...), when it does. */
+	plan?: string;
+	/** This is the account in PI's auth.json, whose models and quota are in use. */
+	current: boolean;
+}
+
+/** What changed about a vendor's accounts: the list and, when known, why Bambao moved off one. */
+export interface SubscriptionAccountsResult {
+	provider: string;
+	accounts: SubscriptionAccount[];
+	/** The account switched away from and the reason, when this call did a switch. */
+	switched?: { from: string; to: string; reason: "quota" | "manual" };
+}
+
 /** One rolling allowance window of a plan (5 hours, a week, one model...). */
 export interface SubscriptionQuotaWindow {
 	id: string;

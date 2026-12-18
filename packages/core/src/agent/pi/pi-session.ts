@@ -26,6 +26,7 @@ import type { PermissionGate } from "../../permission-gate.ts";
 import { EXIT_PLAN_MODE } from "../../permissions.ts";
 import type { LaunchPolicy } from "../launch-policy.ts";
 import type { PolicyApplyResult } from "../policy-coordinator.ts";
+import type { SubscriptionAccount } from "@bambao/protocol";
 import type { PromptDelivery, RuntimeCapabilities, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionRef, UserInput } from "../types.ts";
 import { applyCompactionPolicy, type CompactionAware, DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
 import { CONTEXT_MODE_ENTRY, PI_CAPABILITIES } from "./capabilities.ts";
@@ -34,6 +35,7 @@ import type { FreehandStats, TimedEntry } from "./freehand.ts";
 import type { FreehandController } from "./freehand-extension.ts";
 import { buildFreehandReport, isFreehandTidy } from "./freehand-report.ts";
 import { FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
+import { isQuotaExhaustedError } from "./subscription-quota.ts";
 import { consoleLog, type PiLog } from "./log.ts";
 import { ShellWatchdog, type StuckCall } from "./shell-watchdog.ts";
 import { contextBreakdown, estimateTokens, hasReportedUsage, lastReply } from "./tokens.ts";
@@ -65,6 +67,11 @@ export interface PiSessionOptions {
 	freehand?: FreehandController;
 	/** Where non-fatal failures are reported; defaults to the console with the `[prometheus]` prefix. */
 	log?: PiLog;
+	/**
+	 * Another signed-in account of the vendor that still has allowance, after a turn ran out on the current one.
+	 * Absent when the vendor has only one sign-in or failover is off.
+	 */
+	failover?: (provider: string) => Promise<SubscriptionAccount | undefined>;
 }
 
 const ALL_POLICY_KEYS: readonly LaunchPolicyKey[] = ["autoCompaction", "compactPercent", "mode", "veil", "skills", "mcp"];
@@ -118,6 +125,8 @@ export class PiRuntimeSession implements RuntimeSession {
 	private readonly shellWatchdog = new ShellWatchdog((call) => void this.recoverStuckShell(call));
 	/** Consecutive automatic resumes after a stuck shell command; reset by any user prompt. */
 	private autoResumes = 0;
+	/** A failover is being tried, so a burst of failed retries does not switch several times. */
+	private failingOver = false;
 	/** Where the chat stood before the last `rewind`, so a failed resubmit can put it back. */
 	private rewound?: { from: string; to: string | null };
 	/** The user's auto-compaction choice; FreeHand overrides it while on. Undefined until known. */
@@ -181,6 +190,7 @@ export class PiRuntimeSession implements RuntimeSession {
 		else if (e.type === "tool_execution_end") this.shellWatchdog.end(e.toolCallId);
 		else if (e.type === "agent_settled") this.shellWatchdog.dispose();
 		else if (e.type === "entry_appended") this.announceTidy(e.entry);
+		else if (e.type === "auto_retry_end" && !e.success) this.maybeFailover(e.finalError);
 		const slim = slimEvent(e);
 		if (slim) this.emit(slim);
 		const hooks = this.opts.hooks;
@@ -298,6 +308,26 @@ export class PiRuntimeSession implements RuntimeSession {
 		// save here would also drop the threshold override. FreeHand keeps compaction on for overflow recovery.
 		this.autoCompaction = enabled;
 		this.syncCompaction();
+	}
+
+	/**
+	 * A turn ended on a spent plan: move this chat to another signed-in account of the same vendor, if one has room,
+	 * and say so. The failed turn is not re-run here — a re-run would repeat any tools it already used; the user sends
+	 * the message again and it goes out on the new account.
+	 */
+	private maybeFailover(finalError: string | undefined): void {
+		const hook = this.opts.failover;
+		const provider = this.session.model?.provider;
+		if (!hook || !provider || !finalError || !isQuotaExhaustedError(finalError) || this.failingOver) return;
+		this.failingOver = true;
+		hook(provider)
+			.then((account) => {
+				if (account) this.opts.notifyError(`当前账号的额度已用完，已切换到「${account.name}」。请重新发送刚才的消息。`);
+			})
+			.catch((err: unknown) => this.log.warn(`失败切换账号失败: ${err instanceof Error ? err.message : err}`))
+			.finally(() => {
+				this.failingOver = false;
+			});
 	}
 
 	/** Every launch policy key takes effect at once on PI: compaction here, the rest through PI's own extensions. */

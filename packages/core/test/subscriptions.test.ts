@@ -154,3 +154,43 @@ describe("SubscriptionLogins", () => {
 		expect(onChange).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe("failover to another sign-in", () => {
+	const account = (id: string, current: boolean) => ({ id, name: id, current });
+
+	it("moves to the first other account that still has room", async () => {
+		const { runtime } = fakeRuntime();
+		const accounts = [account("work", true), account("full", false), account("personal", false)];
+		const switchTo = vi.fn(async (_provider: string, id: string) => {
+			for (const a of accounts) a.current = a.id === id;
+		});
+		const logins = new SubscriptionLogins({ runtime, accounts: { accounts: async () => accounts.map((a) => ({ ...a })), switchTo } });
+		const moved = await logins.failover("anthropic", async (a) => a.id === "full");
+		expect(moved?.id).toBe("personal");
+		expect(switchTo).toHaveBeenCalledWith("anthropic", "personal");
+	});
+
+	it("stays put when every other account is spent too", async () => {
+		const { runtime } = fakeRuntime();
+		const accounts = [account("work", true), account("full", false)];
+		const switchTo = vi.fn();
+		const logins = new SubscriptionLogins({ runtime, accounts: { accounts: async () => accounts.map((a) => ({ ...a })), switchTo } });
+		expect(await logins.failover("anthropic", async () => true)).toBeUndefined();
+		expect(switchTo).not.toHaveBeenCalled();
+	});
+
+	it("does nothing without several accounts", async () => {
+		const { runtime } = fakeRuntime();
+		const logins = new SubscriptionLogins({ runtime });
+		expect(await logins.failover("anthropic", async () => false)).toBeUndefined();
+	});
+
+	it("startAnother puts the current account away before the new sign-in", async () => {
+		const { runtime } = fakeRuntime();
+		const prepareExtra = vi.fn(async () => undefined);
+		const logins = new SubscriptionLogins({ runtime, accounts: { accounts: async () => [], switchTo: vi.fn(), prepareExtra } });
+		logins.startAnother("anthropic");
+		await tick();
+		expect(prepareExtra).toHaveBeenCalledWith("anthropic");
+	});
+});

@@ -16,7 +16,7 @@ import { type GoalState, parseGoalDirective } from "./goal.ts";
 import type { ContextMode, LaunchPolicyKey } from "./parity.ts";
 import type { FreehandReport, FreehandTidy } from "./freehand.ts";
 import type { AskState } from "./ask.ts";
-import type { SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "./subscription.ts";
+import type { SubscriptionAccountsResult, SubscriptionInfo, SubscriptionLoginState, SubscriptionModel, SubscriptionQuota } from "./subscription.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -2215,8 +2215,11 @@ export interface RpcMethods {
 
 	/** AI vendors that can be signed in to with OAuth (subscription plans), and whether each one is. */
 	"subscription.list": { params: Record<string, never>; result: SubscriptionInfo[] };
-	/** Start the vendor's sign-in; a newer one for the same vendor cancels the older. Poll `subscription.status`. */
-	"subscription.login": { params: { provider: string }; result: SubscriptionLoginState };
+	/**
+	 * Start the vendor's sign-in; a newer one for the same vendor cancels the older. Poll `subscription.status`. With
+	 * `another`, the account in use is put away first so the sign-in is added beside it instead of replacing it.
+	 */
+	"subscription.login": { params: { provider: string; another?: boolean }; result: SubscriptionLoginState };
 	"subscription.status": { params: { id: string }; result: SubscriptionLoginState };
 	/** Answer the sign-in's open prompt (`prompt.id`): a pasted code or callback address, text, or a picked option id. */
 	"subscription.answer": { params: { id: string; promptId: string; value: string }; result: SubscriptionLoginState };
@@ -2229,6 +2232,13 @@ export interface RpcMethods {
 	"subscription.setHidden": { params: { provider: string; hidden: string[] }; result: SubscriptionModel[] };
 	/** Live plan allowance (used share and reset time per window) of a signed-in vendor. */
 	"subscription.quota": { params: { provider: string }; result: SubscriptionQuota };
+	/** Every sign-in of a vendor, current one marked. */
+	"subscription.accounts": { params: { provider: string }; result: SubscriptionAccountsResult };
+	/** Make one sign-in current: its models and allowance are the ones used from then on. */
+	"subscription.switchAccount": { params: { provider: string; id: string }; result: SubscriptionAccountsResult };
+	/** Forget one sign-in; when it was current, another becomes current, or the vendor is signed out. */
+	"subscription.removeAccount": { params: { provider: string; id: string }; result: SubscriptionAccountsResult | null };
+	"subscription.renameAccount": { params: { provider: string; id: string; name: string }; result: SubscriptionAccountsResult | null };
 
 	/** The syncable settings, gateways and projects of this platform, plus a light list of its sessions (no messages). */
 	"sync.export": { params: { scopes: SyncScope[] }; result: SyncBundle & { sessionList?: SessionSummary[] } };
