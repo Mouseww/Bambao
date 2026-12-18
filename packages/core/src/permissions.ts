@@ -10,8 +10,9 @@ export type ToolKind = "read" | "edit" | "exec" | "safe" | "other";
 const READ = new Set(["read", "grep", "find", "ls"]);
 const EDIT = new Set(["edit", "write"]);
 const EXEC = new Set(["bash", "powershell"]);
-// codemode only forwards to other tools, and every nested call passes through the gate itself.
-const SAFE = new Set(["codemode", "tool_search", "knowledge_search", "memory_search", "memory_save", "memory_forget", EXIT_PLAN_MODE, TODO_TOOL, OPEN_FILE_TOOL]);
+// codemode and batch only forward to other tools, and every nested call passes through the gate itself.
+// shell_poll / shell_kill only touch background commands that an earlier (already permitted) command left behind.
+const SAFE = new Set(["codemode", "batch", "shell_poll", "shell_kill", "tool_search", "knowledge_search", "memory_search", "memory_save", "memory_forget", EXIT_PLAN_MODE, TODO_TOOL, OPEN_FILE_TOOL]);
 
 export function toolKind(name: string): ToolKind {
 	if (READ.has(name)) return "read";

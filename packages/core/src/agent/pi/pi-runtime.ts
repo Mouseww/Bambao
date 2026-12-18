@@ -28,6 +28,12 @@ import { PendingForks } from "./forks.ts";
 import { SessionScanner } from "./session-scan.ts";
 import { DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
 import { FreehandController } from "./freehand-extension.ts";
+import { batchExtension } from "./batch.ts";
+import { enableCodemode } from "./codemode.ts";
+import { consoleLog } from "./log.ts";
+import { searchHabitsExtension } from "./search-habits.ts";
+import { ShellJobs } from "./shell-jobs.ts";
+import { shellExtension } from "./soft-shell.ts";
 import { raiseRetryBudget } from "./retry.ts";
 import { PiRuntimeSession } from "./pi-session.ts";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
@@ -408,6 +414,10 @@ export class PiRuntime implements AgentRuntime {
 				const s = parent();
 				return s instanceof PiRuntimeSession ? s.inherited().thinking : undefined;
 			},
+			childExtensions: (cwd) => {
+				const jobs = new ShellJobs();
+				return { extensions: [shellExtension(cwd, jobs, consoleLog), batchExtension(), searchHabitsExtension()], dispose: () => jobs.dispose() };
+			},
 		});
 	}
 
@@ -444,8 +454,11 @@ export class PiRuntime implements AgentRuntime {
 		// "Image omitted: could not be resized". The web UI already shrinks attachments.
 		skipPiImageAutoResize(settingsManager);
 		raiseRetryBudget(settingsManager);
+		enableCodemode(settingsManager);
 		const sessionId = sessionManager.getSessionId();
 		const policy = await init.policy?.(sessionId).catch(() => undefined);
+		// Background shell commands of this chat; the session stops them when it is disposed.
+		const jobs = new ShellJobs();
 		// Built before the session (its extension goes into the loader); the session binds itself to it.
 		const freehand = new FreehandController({ file: join(this.runtime.dataDir, "runtimes", "pi", sessionId, "context.md") });
 		// The model edits that file with its file tools; while FreeHand is on (the session keeps gate.contextFile in step) no approval is asked.
@@ -455,7 +468,7 @@ export class PiRuntime implements AgentRuntime {
 			modelRuntime: this.modelRuntime,
 			sessionManager,
 			settingsManager,
-			resourceLoader: await this.loader(cwd, gate, subagents, [freehand.extension()]),
+			resourceLoader: await this.loader(cwd, gate, subagents, [freehand.extension(), shellExtension(cwd, jobs, consoleLog), batchExtension(), searchHabitsExtension()]),
 		});
 		const adapter = new PiRuntimeSession({
 			session,
@@ -464,7 +477,10 @@ export class PiRuntime implements AgentRuntime {
 			hooks,
 			notifyError: (message) => bridge.context().notify(message, "error"),
 			keepFork: (manager) => this.forks.keep(session.sessionId, manager),
-			onDispose: () => this.forks.dropFrom(session.sessionId),
+			onDispose: () => {
+				this.forks.dropFrom(session.sessionId);
+				jobs.dispose();
+			},
 			settingsManager,
 			autoCompaction: policy?.autoCompaction,
 			compactPercent: policy?.compactPercent ?? this.compactPercent(),

@@ -1,4 +1,4 @@
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { InlineExtension, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { SubagentStep } from "@bambao/protocol";
 import type { RunHooks, RunJob } from "./types.ts";
@@ -7,6 +7,14 @@ const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
 type Level = (typeof LEVELS)[number];
 /** Tools a PI child can be given. Plugin tools live in the parent's extensions and do not reach a child. */
 export const PI_CHILD_TOOLS = ["read", "grep", "find", "ls", "bash", "edit", "write"];
+/** What the host's extensions add on top of an allowlist: shell_poll / shell_kill go with bash, batch with any read or command tool. */
+export function extraTools(picked: readonly string[], hasExtra: boolean): string[] {
+	if (!hasExtra) return [];
+	const out: string[] = [];
+	if (picked.includes("bash")) out.push("shell_poll", "shell_kill");
+	if (picked.some((t) => ["read", "grep", "find", "ls", "bash"].includes(t))) out.push("batch");
+	return out;
+}
 /** The tool that lets a PI child put a question to the agent that delegated it; present only when the host can answer. */
 export const ASK_PARENT_TOOL = "ask_parent";
 
@@ -47,6 +55,11 @@ export interface PiRunnerDeps {
 	/** The model Settings picks for subagents (`provider/id`); wins over the chat's model when the agent names none. */
 	defaultModel?: () => string | undefined;
 	parentThinking: () => Level | undefined;
+	/**
+	 * Extra extensions for one child run (the soft-timeout shell, batch), built by the host because they live in core.
+	 * `dispose` runs when the run ends and stops anything the extensions left running.
+	 */
+	childExtensions?: (cwd: string) => { extensions: InlineExtension[]; dispose: () => void };
 }
 
 /** Provider hiccups a child should survive on its own instead of failing the whole delegation. */
@@ -85,10 +98,11 @@ export function createPiRunner(deps: PiRunnerDeps) {
 		const thinking = (job.thinking?.trim() as Level | undefined) || level || deps.parentThinking();
 
 		const def = job.def;
+		const extra = deps.childExtensions?.(job.cwd);
 		const askParent = hooks.askParent;
 		const picked = def.tools.length ? def.tools.filter((t) => PI_CHILD_TOOLS.includes(t)) : undefined;
 		// An allowlist has to name the extra tool too, or it would be registered but never offered.
-		const tools = picked && askParent ? [...picked, ASK_PARENT_TOOL] : picked;
+		const tools = picked && [...picked, ...(askParent ? [ASK_PARENT_TOOL] : []), ...extraTools(picked, !!extra)];
 		const customTools = askParent
 			? [
 					{
@@ -111,6 +125,7 @@ export function createPiRunner(deps: PiRunnerDeps) {
 			cwd: job.cwd,
 			agentDir: deps.agentDir,
 			noExtensions: true,
+			...(extra ? { extensionFactories: extra.extensions } : {}),
 			noPromptTemplates: true,
 			noThemes: true,
 			noSkills: !def.inheritSkills,
