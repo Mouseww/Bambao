@@ -177,6 +177,9 @@ export class BambaoClient {
 			this.lastCheck = now;
 			if (this.state === "connecting" && now - this.connectingSince > 12_000) return this.drop("connect-timeout");
 			if (this.state !== "open") return;
+			// This machine's own server over loopback cannot die without a close event, so a silent socket only means a busy page or server;
+			// dropping it would turn a stall into a disconnect (and failed clicks). Only a real close counts here.
+			if (this.local) return;
 			// A hidden window, a tray-parked app or a sleeping laptop stretches this timer to a minute or more. Silence over such a gap says
 			// nothing about the socket, so ask it once and judge only the answer (a dead one then fails the next check).
 			if (gap > 30_000) return this.probe();

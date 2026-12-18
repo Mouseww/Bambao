@@ -564,15 +564,19 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 	ws.on("pong", () => {
 		alive = true;
 	});
-	const heartbeat = setInterval(() => {
-		if (!alive) return ws.terminate();
-		alive = false;
-		try {
-			ws.ping();
-		} catch {
-			ws.terminate();
-		}
-	}, HEARTBEAT_MS);
+	// A loopback socket cannot die silently (no Wi-Fi, NAT or proxy in between; the OS closes it when either process exits), so the
+	// heartbeat can only misjudge it: a server or page stalled for tens of seconds would have its healthy connection cut.
+	const heartbeat = access.local
+		? undefined
+		: setInterval(() => {
+				if (!alive) return ws.terminate();
+				alive = false;
+				try {
+					ws.ping();
+				} catch {
+					ws.terminate();
+				}
+			}, HEARTBEAT_MS);
 
 	// Without a listener a socket error (bad frame, oversized message) is thrown as an uncaught exception and kills the server.
 	ws.on("error", (err) => {
@@ -690,6 +694,19 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 		}
 	}
 });
+
+// A stalled main thread (heavy synchronous work) shows up on clients as a dropped or unresponsive link; say so in the log, with how long.
+{
+	const TICK_MS = 1_000;
+	const STALL_LOG_MS = 2_000;
+	let last = Date.now();
+	setInterval(() => {
+		const now = Date.now();
+		const stall = now - last - TICK_MS;
+		last = now;
+		if (stall >= STALL_LOG_MS) console.error(`[prometheus] 主线程卡顿 ${stall}ms（此期间所有连接无响应）`);
+	}, TICK_MS).unref();
+}
 
 // A stray error from a plugin or an agent must not take the whole server (and every connection) down.
 process.on("uncaughtException", (err) => console.error("[prometheus] uncaughtException", err));

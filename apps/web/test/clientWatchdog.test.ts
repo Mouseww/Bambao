@@ -64,6 +64,24 @@ describe("connection watchdog", () => {
 		c.close();
 	});
 
+	it("never drops this machine's own server over silence: only a real close counts", () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("WebSocket", FakeSocket);
+		const c = make();
+		c.connect();
+		const socket = FakeSocket.last!;
+		socket.readyState = 1;
+		socket.onmessage?.({ data: JSON.stringify({ type: "hello", authRequired: false, local: true }) });
+		expect(c.state).toBe("open");
+		// Nothing is ever answered for five minutes (a stalled server or page): the link stays up.
+		vi.advanceTimersByTime(300_000);
+		expect(c.state).toBe("open");
+		// A real close still reconnects.
+		socket.onclose?.({ code: 1006 });
+		expect(c.state).toBe("closed");
+		c.close();
+	});
+
 	it("lets a pong that arrived during a page freeze land before judging the ping unanswered", () => {
 		vi.useFakeTimers();
 		vi.stubGlobal("WebSocket", FakeSocket);
