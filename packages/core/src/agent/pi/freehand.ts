@@ -357,13 +357,10 @@ export function statusLine(stats: FreehandStats): string {
 export interface SectionLimits {
 	/** Model calls after a tidy before an unscheduled edit applies. */
 	cooldownCalls: number;
-	/** Tokens an edit must free. */
-	minFreed: number;
 }
 
 /** The `freehand` system prompt section: what the mode means, where the file is, and the status line. */
 export function freehandSection(path: string, status: string, limits: SectionLimits): string {
-	const minFreed = `${Math.round(limits.minFreed / 1_000)}k`;
 	return [
 		"# FreeHand context",
 		"You manage your own context window. Your conversation so far (everything except this system prompt) is saved in",
@@ -377,9 +374,7 @@ export function freehandSection(path: string, status: string, limits: SectionLim
 		"Bambao asks you for a tidy pass at good moments (when the prompt cache has expired or a lot has piled up).",
 		`At other times edits apply only ${limits.cooldownCalls} model calls after the last tidy; earlier ones are undone with a note.`,
 		"If the user asks for a tidy before then, say you cannot tidy yet and when you can.",
-		`An edit must free at least about ${minFreed} tokens, and the most recent steps are readonly.`,
-		"Editing a block makes everything after it be cached again, so prefer removing or shortening recent bulky output",
-		"(logs, install output, large file reads), make all edits in one pass, and keep older blocks unless they are large.",
+		"The most recent steps are readonly.",
 		`Status: ${status}`,
 	].join("\n");
 }

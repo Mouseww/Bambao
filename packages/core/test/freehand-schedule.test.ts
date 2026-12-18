@@ -6,15 +6,12 @@ import { FREEHAND_NUDGE_ENTRY, type PrunableBlock } from "../src/agent/pi/freeha
 import {
 	cooldownLeft,
 	askDetails,
-	DEFAULT_TIDY_LIMITS,
 	editableBulkiest,
 	lastBulkyReplyId,
 	editsAllowed,
 	FREEHAND_SCHEDULE_ENTRY,
 	FREEHAND_TIDY_ASK_TYPE,
-	freedTokens,
 	isTidyDue,
-	minFreedOk,
 	PROTECTED_STEPS,
 	protectedEntryIds,
 	type ScheduleState,
@@ -24,7 +21,6 @@ import {
 	TIDY_COLD_MS,
 	TIDY_COOLDOWN_CALLS,
 	TIDY_GROWTH,
-	TIDY_MIN_FREED,
 	TIDY_MIN_GROWTH,
 	tidyAskText,
 	tidyPassProtectedIds,
@@ -77,7 +73,7 @@ const chat = (bigWords = 30_000): ProjectedEntryLike[] => [
 
 describe("tidy constants", () => {
 	it("are the decided values", () => {
-		expect([TIDY_COLD_MS, TIDY_MIN_GROWTH, TIDY_GROWTH, TIDY_BULKY_STEP, TIDY_COOLDOWN_CALLS, TIDY_MIN_FREED, PROTECTED_STEPS]).toEqual([300_000, 20_000, 40_000, 20_000, 20, 2_000, 3]);
+		expect([TIDY_COLD_MS, TIDY_MIN_GROWTH, TIDY_GROWTH, TIDY_BULKY_STEP, TIDY_COOLDOWN_CALLS, PROTECTED_STEPS]).toEqual([300_000, 20_000, 40_000, 20_000, 20, 3]);
 	});
 });
 
@@ -177,24 +173,12 @@ describe("isTidyDue", () => {
 });
 
 describe("edit limits", () => {
-	it("cooldownLeft, editsAllowed and minFreedOk", () => {
+	it("cooldownLeft and editsAllowed", () => {
 		expect(cooldownLeft(5)).toBe(15);
 		expect(cooldownLeft(25)).toBe(0);
 		expect(editsAllowed(true, 0)).toBe(true);
 		expect(editsAllowed(false, 19)).toBe(false);
 		expect(editsAllowed(false, 20)).toBe(true);
-		expect(minFreedOk(1_999)).toBe(false);
-		expect(minFreedOk(2_000)).toBe(true);
-		expect(minFreedOk(10, { ...DEFAULT_TIDY_LIMITS, minFreed: 0 })).toBe(true);
-	});
-
-	it("freedTokens: a dropped entry frees all of it, a rewrite the difference", () => {
-		const entries = chat(1_000);
-		const r1 = estimateTranscript(entries[2]?.messages ?? []);
-		expect(freedTokens(entries, [{ targetId: "r1", replacement: null }])).toBe(r1);
-		const short = { content: [{ type: "text", text: "built ok" }] };
-		const after = estimateTranscript([{ role: "toolResult", toolCallId: "c1", toolName: "bash", content: short.content }]);
-		expect(freedTokens(entries, [{ targetId: "r1", replacement: short }, { targetId: "gone", replacement: null }])).toBe(r1 - after);
 	});
 
 	it("protects the last three steps and the newest user message with the custom messages after it", () => {
@@ -242,10 +226,10 @@ describe("edit limits", () => {
 		const blocks: PrunableBlock[] = [{ id: "r1", label: "bash: npm i", tokens: 37_000, recent: false }];
 		const text = tidyAskText({ file: FILE, status: "STATUS", blocks });
 		expect(text).toContain("tidy your context FIRST");
-		expect(text).toContain(`edit ${FILE} once`);
+		expect(text).toContain(`edit ${FILE},`);
+		expect(text).not.toMatch(/\bonce\b|at least/);
 		expect(text).toContain("r1 bash: npm i 37k (older)");
 		expect(text).toContain("only the newest user message, this note and your previous final reply are readonly");
-		expect(text).toContain("at least about 2k tokens");
 		expect(text).toContain("continue with it directly");
 		expect(text).not.toContain(String.fromCharCode(0x2014));
 	});
@@ -300,7 +284,7 @@ describe("FreehandController tidy schedule", () => {
 		const out = await h.start();
 		expect(out?.message).toMatchObject({ customType: FREEHAND_TIDY_ASK_TYPE, display: false, details: { baseline: total(chat()) } });
 		expect(out?.message.content).toContain("tidy your context FIRST");
-		expect(out?.message.content).toMatch(/Largest: r1 bash: word word.* 38k \(/);
+		expect(out?.message.content).toMatch(/Blocks by size: r1 bash: word word.* 38k \(/);
 		// The previous final reply stays readonly in the pass, so it is not listed; the earlier steps are.
 		expect(out?.message.content).not.toMatch(/\ba4 /);
 		expect(out?.message.content).toMatch(/\ba3 running tests/);
@@ -398,12 +382,11 @@ describe("FreehandController tidy schedule", () => {
 		expect((await h.endStep())?.entries[0]).toMatchObject({ type: "context_edit", targetId: "r1" });
 	});
 
-	it("undoes an edit that frees under 2k tokens, even in the window", async () => {
+	it("applies an edit in the window however little it frees", async () => {
 		const h = setup({ branch: coldBranch() });
 		await h.start();
 		h.edit((t) => withBody(t, "r1", "word ".repeat(29_000)));
-		const out = await h.endStep();
-		expect(out?.entries[0]?.content).toMatch(/free only about \d+ tokens; an edit must free at least 2000/);
+		expect((await h.endStep())?.entries[0]).toMatchObject({ type: "context_edit", targetId: "r1" });
 	});
 
 	it("outside a tidy pass exports the last three steps and the newest user message readonly, and rejects edits to them", async () => {

@@ -8,7 +8,6 @@ import { estimateTranscript } from "./tokens.ts";
 export const FREEHAND_NUDGE_ENTRY = "bambao.freehandNudge";
 /** Blocks in the last part of the context (by tokens) count as recent: editing them re-caches little. */
 const RECENT_SHARE = 0.2;
-const LISTED_BLOCKS = 5;
 
 /** One editable block of the exported context, sized. */
 export interface PrunableBlock {
@@ -87,9 +86,9 @@ export function prunableAfter(blocks: readonly PrunableBlock[], edits: readonly 
 	}, 0);
 }
 
-/** Total editable size and the largest blocks by id, label, size and position. */
+/** Total editable size and every editable block, largest first, by id, label, size and position. */
 export function nudgeText(blocks: readonly PrunableBlock[]): string {
-	const largest = [...blocks].sort((a, b) => b.tokens - a.tokens).slice(0, LISTED_BLOCKS);
-	const listed = largest.map((b) => `${b.id} ${b.label || "(no text)"} ${compactTokens(b.tokens)} (${b.recent ? "recent" : "older"})`);
-	return `Editable context ${compactTokens(prunableTotal(blocks))}. Largest: ${listed.join(", ")}.`;
+	const sorted = [...blocks].sort((a, b) => b.tokens - a.tokens);
+	const listed = sorted.map((b) => `${b.id} ${b.label || "(no text)"} ${compactTokens(b.tokens)} (${b.recent ? "recent" : "older"})`);
+	return `Editable context ${compactTokens(prunableTotal(blocks))}. Blocks by size: ${listed.join(", ")}.`;
 }

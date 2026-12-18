@@ -34,11 +34,11 @@ describe("prunableBlocks with protected entries", () => {
 });
 
 describe("nudgeText", () => {
-	it("lists the five largest blocks with id, label, size and position", () => {
+	it("lists every block, largest first, with id, label, size and position", () => {
 		const blocks = [block("e1", 1_000), block("e37", 48_000, false, "read: index.d.ts"), block("e52", 12_000, true, "bash: npx vitest run"), block("e60", 9_000, true), block("e61", 8_000, true), block("e62", 7_000, true), block("e63", 500, true, "")];
 		const text = nudgeText(blocks);
-		expect(text).toBe(
-			"Editable context 86k. Largest: e37 read: index.d.ts 48k (older), e52 bash: npx vitest run 12k (recent), e60 bash: e60 9k (recent), e61 bash: e61 8k (recent), e62 bash: e62 7k (recent).",
+		expect(text).toMatch(
+			/^Editable context 86k\. Blocks by size: e37 read: index\.d\.ts 48k \(older\), e52 bash: npx vitest run 12k \(recent\), e60 bash: e60 9k \(recent\), e61 bash: e61 8k \(recent\), e62 bash: e62 7k \(recent\), e1 \S.* 1k \((recent|older)\), e63 \(no text\) 500 \(recent\)\.$/,
 		);
 		expect(nudgeText([block("e1", 500, true, "")])).toContain("e1 (no text) 500 (recent)");
 		expect(text).not.toMatch(/\u2014/);

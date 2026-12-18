@@ -173,7 +173,7 @@ describe("status line and prompt section", () => {
 	});
 
 	it("names the file and carries the status", () => {
-		const section = freehandSection("/data/ctx.md", "STATUS", { cooldownCalls: 20, minFreed: 2_000 });
+		const section = freehandSection("/data/ctx.md", "STATUS", { cooldownCalls: 20 });
 		expect(section).toContain("edits apply only 20 model calls after the last tidy");
 		expect(section).toContain("say you cannot tidy yet and when you can");
 		expect(section).toContain("`/data/ctx.md`");
@@ -181,7 +181,8 @@ describe("status line and prompt section", () => {
 		expect(section).toContain("read, edit and write tools");
 		expect(section).toContain("may be held for approval");
 		expect(section).toContain("Bambao asks you for a tidy pass");
-		expect(section).toContain("at least about 2k tokens");
+		expect(section).toContain("The most recent steps are readonly.");
+		expect(section).not.toMatch(/at least|in one pass|keep older blocks/);
 		expect(section).not.toMatch(/Tidy as soon/);
 		expect(section).not.toContain(String.fromCharCode(0x2014));
 	});
@@ -192,7 +193,7 @@ describe("status line and prompt section", () => {
 type Handler = (event: any, ctx: any) => unknown;
 
 /** Limits that let every edit through, for tests of the edit mechanics. */
-const OPEN: Partial<TidyLimits> = { cooldownCalls: 0, minFreed: 0, protectedSteps: 0 };
+const OPEN: Partial<TidyLimits> = { cooldownCalls: 0, protectedSteps: 0 };
 
 function harness(active = true, limits: Partial<TidyLimits> = OPEN) {
 	const files = new Map<string, string>();

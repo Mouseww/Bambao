@@ -1,10 +1,9 @@
 // FreeHand context mode: Bambao decides WHEN the model tidies, the model decides WHAT. Pure; the controller reads the
 // schedule state from the chat's branch (so it survives restarts), asks for a tidy pass at the start of a run when one is
 // due, and holds every edit to the limits here.
-import type { ContextReplacement, ProjectedEntryLike } from "./freehand.ts";
+import type { ProjectedEntryLike } from "./freehand.ts";
 import { contextFileCalls, nudgeText, type PrunableBlock, stepToolTokens } from "./freehand-nudge.ts";
 import { FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
-import { estimateTranscript } from "./tokens.ts";
 
 /** The prompt cache counts as cold this long after the last model reply. */
 export const TIDY_COLD_MS = 5 * 60_000;
@@ -16,8 +15,6 @@ export const TIDY_GROWTH = 40_000;
 export const TIDY_BULKY_STEP = 20_000;
 /** Model calls between tidies; outside a scheduled tidy an edit applies only after this many. */
 export const TIDY_COOLDOWN_CALLS = 20;
-/** An edit set must free at least this many tokens. */
-export const TIDY_MIN_FREED = 2_000;
 /** The most recent model steps whose blocks are readonly. */
 export const PROTECTED_STEPS = 3;
 /** Steps of a run that got a tidy instruction in which its edit is accepted without the cooldown. */
@@ -34,7 +31,6 @@ export interface TidyLimits {
 	growth: number;
 	bulkyStep: number;
 	cooldownCalls: number;
-	minFreed: number;
 	protectedSteps: number;
 	windowSteps: number;
 }
@@ -45,7 +41,6 @@ export const DEFAULT_TIDY_LIMITS: TidyLimits = {
 	growth: TIDY_GROWTH,
 	bulkyStep: TIDY_BULKY_STEP,
 	cooldownCalls: TIDY_COOLDOWN_CALLS,
-	minFreed: TIDY_MIN_FREED,
 	protectedSteps: PROTECTED_STEPS,
 	windowSteps: TIDY_WINDOW_STEPS,
 };
@@ -228,29 +223,6 @@ export function editsAllowed(inWindow: boolean, callsSinceTidy: number, limits: 
 	return inWindow || cooldownLeft(callsSinceTidy, limits) === 0;
 }
 
-/** Whether an edit set frees enough to be worth re-caching the context after it. */
-export function minFreedOk(freed: number, limits: TidyLimits = DEFAULT_TIDY_LIMITS): boolean {
-	return freed >= limits.minFreed;
-}
-
-export interface FreedEdit {
-	targetId: string;
-	replacement: ContextReplacement;
-}
-
-/** Estimated tokens the edits free: each edited entry's size before minus after (a dropped one frees all of it). */
-export function freedTokens(entries: readonly ProjectedEntryLike[], edits: readonly FreedEdit[]): number {
-	const byId = new Map(entries.map((e) => [e.sourceEntry.id, e] as const));
-	return edits.reduce((n, edit) => {
-		const entry = byId.get(edit.targetId);
-		if (!entry) return n;
-		const before = estimateTranscript(entry.messages);
-		const message = entry.messages.find((m) => isRecord(m) && m.role !== "system");
-		const after = edit.replacement && isRecord(message) ? estimateTranscript([{ ...message, content: edit.replacement.content }]) : 0;
-		return n + Math.max(0, before - after);
-	}, 0);
-}
-
 const roleOf = (entry: ProjectedEntryLike): unknown => {
 	const message = entry.messages.find((m) => isRecord(m) && m.role !== "system");
 	return isRecord(message) ? message.role : undefined;
@@ -337,12 +309,11 @@ export interface AskInput {
 
 /** The hidden instruction that starts a scheduled tidy pass. */
 export function tidyAskText(input: AskInput): string {
-	const limits = input.limits ?? DEFAULT_TIDY_LIMITS;
 	return [
 		`FreeHand tidy pass, scheduled by Bambao. Status: ${input.status}.`,
-		`Before you work on the user's message, tidy your context FIRST: edit ${input.file} once, removing or shortening finished work and bulky tool output you no longer need.`,
+		`Before you work on the user's message, tidy your context FIRST: edit ${input.file}, removing or shortening finished work and bulky tool output you no longer need.`,
 		nudgeText(input.blocks),
-		`During this pass only the newest user message, this note and your previous final reply are readonly. An edit must free at least about ${Math.round(limits.minFreed / 1_000)}k tokens.`,
+		"During this pass only the newest user message, this note and your previous final reply are readonly.",
 		"Then continue with the user's request. If nothing is worth removing, continue with it directly.",
 	].join("\n");
 }

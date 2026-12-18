@@ -20,9 +20,7 @@ import {
 	editsAllowed,
 	FREEHAND_SCHEDULE_ENTRY,
 	FREEHAND_TIDY_ASK_TYPE,
-	freedTokens,
 	isTidyDue,
-	minFreedOk,
 	protectedEntryIds,
 	type ScheduleState,
 	scheduleStateOf,
@@ -30,7 +28,7 @@ import {
 	tidyAskText,
 	tidyPassProtectedIds,
 } from "./freehand-schedule.ts";
-import { type AppliedEdit, buildTidy, FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
+import { buildTidy, FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
 
 /** Custom type of the hidden note that tells the model its edit was undone. */
 export const FREEHAND_NOTE_TYPE = "bambao.freehand";
@@ -213,15 +211,13 @@ export class FreehandController {
 		return { customType: FREEHAND_TIDY_ASK_TYPE, content, display: false, details };
 	}
 
-	/** Why an edit set may not apply now (outside the schedule, or too small), or undefined when it may. */
-	private holdReason(projection: Projection, edits: readonly AppliedEdit[]): string | undefined {
+	/** Why an edit set may not apply now (outside the schedule), or undefined when it may. */
+	private holdReason(): string | undefined {
 		const calls = this.schedule().callsSinceTidy;
 		if (!editsAllowed(this.tidyWindow > 0, calls, this.limits)) {
 			const left = cooldownLeft(calls, this.limits);
 			return `tidies are scheduled by Bambao; outside a scheduled tidy an edit applies only ${this.limits.cooldownCalls} model calls after the last tidy, ${left} more to go. If the user asked for this tidy, tell the user you cannot tidy yet and when you can (after ${left} more model calls)`;
 		}
-		const freed = freedTokens(projection.entries, edits);
-		if (!minFreedOk(freed, this.limits)) return `it would free only about ${Math.round(freed)} tokens; an edit must free at least ${this.limits.minFreed}`;
 		return undefined;
 	}
 
@@ -230,7 +226,7 @@ export class FreehandController {
 		const entries = await this.collectEdits(projection);
 		const edits = entries.flatMap((e) => (e.type === "context_edit" ? [{ targetId: e.targetId, replacement: e.replacement }] : []));
 		if (!edits.length) return entries;
-		const held = this.holdReason(projection, edits);
+		const held = this.holdReason();
 		if (held) return this.reject(projection, held);
 		const at = this.now();
 		const tidy = buildTidy({
