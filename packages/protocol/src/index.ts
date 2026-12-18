@@ -642,6 +642,8 @@ export interface HostSettings {
 	goalTurns?: number;
 	/** Context fill, in percent, at which a long conversation is compacted; unset means the built-in 80. Older servers omit it. */
 	compactPercent?: number;
+	/** Context mode new chats start in: `freehand` or `auto` (the default). Only agents offering FreeHand start in it. Older servers omit it. */
+	defaultContextMode?: ContextMode;
 	/** Whether new chats get their own git worktree: `off`, `ask` (the new-chat switch decides) or `on` (always). `ask` when unset. Older servers omit it. */
 	worktreeMode?: WorktreeSetting;
 	/** With `ask`: whether the new-chat switch starts on. True when unset. */

@@ -1598,7 +1598,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	private hostSettings(): HostSettings {
-		return { autoCompaction: this.autoCompaction(), workspaceRoot: this.workspaceRoot(), defaultAgent: this.defaultAgent(), defaultPermission: this.defaultPermission(), defaultThinking: this.defaultThinking(), goalTurns: this.runtime.config.get().goalTurns || GOAL_DEFAULT_TURNS, compactPercent: this.compactPercent(), worktreeMode: this.worktreeMode(), worktreeDefault: this.runtime.config.get().worktreeDefault, worktreeStrategy: this.worktreeStrategy(), worktreeAutoPull: this.runtime.config.get().worktreeAutoPull, recycleDays: this.runtime.config.get().recycleDays, defaultModels: this.runtime.config.get().defaultModels };
+		return { autoCompaction: this.autoCompaction(), workspaceRoot: this.workspaceRoot(), defaultAgent: this.defaultAgent(), defaultPermission: this.defaultPermission(), defaultThinking: this.defaultThinking(), goalTurns: this.runtime.config.get().goalTurns || GOAL_DEFAULT_TURNS, compactPercent: this.compactPercent(), worktreeMode: this.worktreeMode(), worktreeDefault: this.runtime.config.get().worktreeDefault, worktreeStrategy: this.worktreeStrategy(), worktreeAutoPull: this.runtime.config.get().worktreeAutoPull, recycleDays: this.runtime.config.get().recycleDays, defaultContextMode: this.runtime.config.get().defaultContextMode === "freehand" ? "freehand" : "auto", defaultModels: this.runtime.config.get().defaultModels };
 	}
 
 	/** The permission mode new chats start in; unknown values (a hand-edited config) fall back to asking first. */
@@ -1910,7 +1910,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		},
 
 		"settings.get": () => this.hostSettings(),
-		"settings.set": async ({ defaultModels, autoCompaction, workspaceRoot, defaultAgent, defaultPermission, defaultThinking, goalTurns, compactPercent, worktreeMode, worktreeDefault, worktreeStrategy, worktreeAutoPull, recycleDays }) => {
+		"settings.set": async ({ defaultModels, autoCompaction, workspaceRoot, defaultAgent, defaultPermission, defaultThinking, goalTurns, compactPercent, defaultContextMode, worktreeMode, worktreeDefault, worktreeStrategy, worktreeAutoPull, recycleDays }) => {
 			if (typeof autoCompaction === "boolean") {
 				// Bambao's config is the source for every runtime; PI's settings.json mirrors it for the TUI.
 				await this.runtime.config.setAutoCompaction(autoCompaction);
@@ -1940,6 +1940,10 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			for (const [surface, model] of Object.entries(defaultModels ?? {})) await this.runtime.config.setDefaultModel(surface, model);
 			if (typeof recycleDays === "number") await this.runtime.config.setRecycleDays(recycleDays);
 			if (typeof compactPercent === "number") await this.runtime.config.setCompactPercent(compactPercent);
+			if (typeof defaultContextMode === "string") {
+				if (!CONTEXT_MODES.includes(defaultContextMode as ContextMode)) throw new AppError("contextModeUnsupported");
+				await this.runtime.config.setDefaultContextMode(defaultContextMode);
+			}
 			if (typeof autoCompaction === "boolean" || typeof compactPercent === "number") this.policies.invalidate();
 			if (typeof defaultThinking === "string") {
 				// An empty string clears it: new chats then keep whatever level their model starts at.

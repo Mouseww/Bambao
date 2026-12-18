@@ -43,6 +43,8 @@ export interface BambaoConfig {
 	compactPercent: number;
 	/** Auto-compaction for every runtime; absent means not set yet (PI's own settings.json, else on). */
 	autoCompaction?: boolean;
+	/** Context mode new chats start in; "" means "auto" (the classic behavior). */
+	defaultContextMode: string;
 	/** Whether new chats get their own git worktree: "off", "ask" or "on"; "" means the built-in "ask". */
 	worktreeMode: string;
 	/** With "ask": whether the new-chat switch starts on. */
@@ -88,7 +90,7 @@ export function defaultDataDir(): string {
 	return resolveDataDir().dataDir;
 }
 
-const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false, devicesOpen: true, hiddenModels: [], defaultModels: {} };
+const EMPTY: BambaoConfig = { gateways: [], agents: [], plugins: [], disabledPlugins: [], pluginSettings: {}, network: normalizeNetwork(undefined), workspaceRoot: "", defaultAgent: "", defaultPermission: "", defaultThinking: "", goalTurns: 0, compactPercent: 0, defaultContextMode: "", worktreeMode: "", worktreeDefault: true, worktreeStrategy: "", worktreeAutoPull: false, recycleDays: 0, centerGatewayHidden: false, devicesOpen: true, hiddenModels: [], defaultModels: {} };
 
 /** config.json holds API keys, so it is always written owner-only. */
 export class ConfigStore {
@@ -127,6 +129,7 @@ export class ConfigStore {
 				defaultModels: normalizeDefaultModels(raw.defaultModels),
 				hiddenModels: Array.isArray(raw.hiddenModels) ? raw.hiddenModels.filter((k): k is string => typeof k === "string") : [],
 				goalTurns: typeof raw.goalTurns === "number" && raw.goalTurns >= 1 ? Math.floor(raw.goalTurns) : 0,
+				defaultContextMode: raw.defaultContextMode === "freehand" ? "freehand" : "",
 				// Out-of-range values are dropped rather than clamped: the caller falls back to the default.
 				compactPercent:
 					typeof raw.compactPercent === "number" && Number.isFinite(raw.compactPercent) && raw.compactPercent >= MIN_COMPACT_PERCENT && raw.compactPercent <= MAX_COMPACT_PERCENT
@@ -189,6 +192,12 @@ export class ConfigStore {
 	/** Compaction threshold in percent; 0 (or anything out of range) restores the built-in default. */
 	async setCompactPercent(percent: number): Promise<void> {
 		this.config.compactPercent = Number.isFinite(percent) && percent >= MIN_COMPACT_PERCENT && percent <= MAX_COMPACT_PERCENT ? Math.round(percent) : 0;
+		await this.persist();
+	}
+
+	/** Context mode new chats start in; anything other than "freehand" means "auto". */
+	async setDefaultContextMode(mode: string): Promise<void> {
+		this.config = { ...this.config, defaultContextMode: mode === "freehand" ? "freehand" : "" };
 		await this.persist();
 	}
 

@@ -1,4 +1,5 @@
-import type { ContextMode } from "@bambao/protocol";
+import { type ContextMode, decodeError } from "@bambao/protocol";
+import { useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { agentLabel, onlySupported } from "../lib/parity.ts";
 import { usePrefs } from "../lib/prefs.ts";
@@ -12,6 +13,7 @@ const M = defineMessages({
 		auto: "自动压缩",
 		freehand: "FreeHand",
 		hint: "让模型自己整理上下文。适合能力强的模型。",
+		busy: "回答结束后才能切换上下文模式",
 		unsupported: "{only}，当前对话用的是 {agent}",
 	},
 	en: {
@@ -19,6 +21,7 @@ const M = defineMessages({
 		auto: "Auto-compact",
 		freehand: "FreeHand",
 		hint: "Let the model tidy its own context. Suits strong models.",
+		busy: "Wait for the reply to finish before switching context mode",
 		unsupported: "{only}; this chat uses {agent}",
 	},
 });
@@ -37,6 +40,19 @@ export function ContextModeRow({ agentName }: { agentName?: string }) {
 	const lang = usePrefs((s) => s.lang);
 	const { modes, value } = useContextMode();
 	const freehand = modes.includes("freehand");
+	// The server refuses a switch while a reply streams (`waitForReply`); the toggle used to just snap back silently.
+	// The button is disabled for the rest of that reply so the title can say why.
+	const [blockedFor, setBlockedFor] = useState<string | null>(null);
+	const streaming = useStore((s) => Boolean(s.session?.isStreaming));
+	const sessionId = useStore((s) => s.session?.id);
+	const busy = blockedFor !== null && blockedFor === sessionId && streaming;
+	const switchTo = (mode: ContextMode): void => {
+		setBlockedFor(null);
+		void setContextMode(mode).catch((err) => {
+			// The failure toast already went out from `call`; this only keeps the toggle from looking dead.
+			if (decodeError(err instanceof Error ? err.message : String(err))?.code === "waitForReply") setBlockedFor(useStore.getState().session?.id ?? null);
+		});
+	};
 	return (
 		<div className="px-3.5 py-1.5">
 			<div className="flex min-h-9 items-center gap-3">
@@ -47,20 +63,20 @@ export function ContextModeRow({ agentName }: { agentName?: string }) {
 				<div className="flex min-w-0 flex-1 items-center justify-end">
 					<Segmented<ContextMode>
 						value={value}
-						onChange={(mode) => void setContextMode(mode)}
+						onChange={switchTo}
 						options={[
-							{ value: "auto", label: t("auto") },
+							{ value: "auto", label: t("auto"), disabled: busy, title: busy ? t("busy") : undefined },
 							{
 								value: "freehand",
 								label: t("freehand"),
-								disabled: !freehand,
-								title: freehand ? undefined : t("unsupported", { only: onlySupported("contextMode", lang), agent: agentLabel(agentName, lang) }),
+								disabled: !freehand || busy,
+								title: !freehand ? t("unsupported", { only: onlySupported("contextMode", lang), agent: agentLabel(agentName, lang) }) : busy ? t("busy") : undefined,
 							},
 						]}
 					/>
 				</div>
 			</div>
-			<div className="text-xs text-ink-500">{t("hint")}</div>
+			<div className="text-xs text-ink-500">{busy ? t("busy") : t("hint")}</div>
 		</div>
 	);
 }

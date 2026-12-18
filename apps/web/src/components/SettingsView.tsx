@@ -151,6 +151,8 @@ const M = defineMessages({
 		closeToTrayHint: "关闭窗口后 Bambao 继续在后台运行，会话不会中断；点击托盘图标查看运行中的会话，右键可显示、隐藏或退出。",
 		autoCompact: "自动压缩上下文",
 		autoCompactHint: "对所有 Agent 生效。{list} 的对话从下一轮开始生效。",
+		defaultContextMode: "新对话默认开启 FreeHand",
+		defaultContextModeHint: "新对话直接用让模型自己整理上下文的模式；只对支持 FreeHand 的 Agent（{list}）生效。在对话的「上下文模式」里也可以逐个切换。",
 		compactLimits: "ACP：需要对方 Agent 报告上下文用量才能自动压缩。\n远程设备：跟随对方设备的设置。\nClaude Code 的阈值最高为上下文窗口减 13k。",
 		compactPercent: "压缩阈值",
 		reset: "恢复默认",
@@ -300,6 +302,8 @@ const M = defineMessages({
 		closeToTrayHint: "Closing the window keeps Bambao running in the background so sessions are not interrupted. Click the tray icon to see running sessions; right-click to show, hide or quit.",
 		autoCompact: "Auto-compact context",
 		autoCompactHint: "Applies to every agent. {list} chats pick it up from their next turn.",
+		defaultContextMode: "Start new chats in FreeHand",
+		defaultContextModeHint: "New chats let the model tidy its own context from the start. Only agents that offer FreeHand ({list}) use it; each chat can switch in its own context mode row.",
 		compactLimits: "ACP: auto-compaction needs the agent to report its context usage.\nRemote devices: follow that device's settings.\nClaude Code's threshold is at most the context window minus 13k.",
 		compactPercent: "Compaction threshold",
 		reset: "Reset",
@@ -972,6 +976,11 @@ function ChatSettings() {
 						>
 							<Toggle checked={host?.autoCompaction ?? false} disabled={!host} onChange={(v) => void updateHostSettings({ autoCompaction: v })} />
 						</Row>
+						{runtimesAt("contextMode", "full").length > 0 && (
+							<Row label={t("defaultContextMode")} hint={t("defaultContextModeHint", { list: joinRuntimes(runtimesAt("contextMode", "full"), prefs.lang) })}>
+								<Toggle checked={host?.defaultContextMode === "freehand"} disabled={!host} onChange={(v) => void updateHostSettings({ defaultContextMode: v ? "freehand" : "auto" })} />
+							</Row>
+						)}
 						<CompactPercentRow />
 						<RecycleDaysRow />
 						<Row label={t("sendMode")} hint={t("sendModeHint")}>
