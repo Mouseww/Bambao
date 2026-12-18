@@ -2017,6 +2017,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"ask.model": async ({ sessionId, model }) => this.ask.setModel(sessionId, model),
 		"ask.clear": async ({ sessionId }) => this.ask.clear(sessionId),
 		"ask.restore": async ({ sessionId, undoToken }) => this.ask.restore(sessionId, undoToken),
+		"ask.relay": async ({ sessionId, turnId }) => this.ask.relay(sessionId, turnId),
 		"ask.proposal": async ({ sessionId, proposalId, action, text }) => this.ask.decide(sessionId, proposalId, action, text),
 		"chat.abort": async ({ sessionId }) => {
 			const live = this.require(sessionId);

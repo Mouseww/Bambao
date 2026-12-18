@@ -114,6 +114,13 @@ export const ASK_AGENT_SYSTEM_PROMPT = [
 	"Be brief and concrete. Reply in the language of the question.",
 ].join("\n");
 
+const RELAY_SYSTEM_PROMPT = [
+	"You write one message from a user to the main AI agent of their conversation. The conversation and your earlier answers are given for context.",
+	"Output only the message, addressed to the main agent, in the language of the conversation. Keep just what it needs to know or do, self-contained, without greetings and without mentioning this side thread.",
+	"Do not repeat the whole answer or explanations meant for the user.",
+].join("\n");
+const RELAY_INSTRUCTION = "Write the message the user wants to send to the main agent, based on your answer to the question below.";
+
 const TOOLS: AskTool[] = [
 	{
 		name: "subagent_status",
@@ -354,6 +361,36 @@ export class AskService {
 		this.deps.store.save(sessionId, { ...thread, turns });
 		this.announce(sessionId);
 	}
+
+	/**
+	 * Writes the message for the main agent that follows from one answer: only what it needs to know or do, not the answer
+	 * itself. Always ends in a pending proposal (or an error), so it does not depend on the model choosing to call a tool.
+	 */
+	async relay(sessionId: string, turnId: string): Promise<AskState> {
+		if (this.running.has(sessionId) || this.drafting.has(sessionId)) throw new AppError("askBusy");
+		const thread = this.deps.store.get(sessionId);
+		const turn = thread.turns.find((t) => t.id === turnId);
+		if (!turn || turn.pending || !turn.answer) throw new AppError("askProposalGone");
+		const model = this.deps.model(sessionId, thread.model);
+		if (!model) throw new AppError("askNoModel");
+		const open = (thread.proposals ?? []).filter((p) => p.status === "pending");
+		if (open.length >= ASK_PROPOSAL_MAX_PENDING) throw new AppError("askProposalGone");
+		const prompt = askPrompt(this.deps.messages(sessionId), thread.turns, `${RELAY_INSTRUCTION}\n\nThe answer to relay came from this question: ${turn.question}`, model.contextWindow, thread.proposals);
+		this.drafting.add(sessionId);
+		let text: string;
+		try {
+			text = (await completeText(model, RELAY_SYSTEM_PROMPT, prompt, AbortSignal.timeout(ANSWER_TIMEOUT_MS))).trim();
+		} finally {
+			this.drafting.delete(sessionId);
+		}
+		if (!text) throw new AppError("messageEmpty");
+		const proposal: AskProposal = { id: randomUUID(), turnId, to: { kind: "main" }, text: text.slice(0, ASK_PROPOSAL_MAX_CHARS), status: "pending", at: Date.now() };
+		this.deps.store.save(sessionId, { ...this.deps.store.get(sessionId), proposals: [...(this.deps.store.get(sessionId).proposals ?? []), proposal] });
+		this.announce(sessionId);
+		return this.state(sessionId);
+	}
+
+	private readonly drafting = new Set<string>();
 
 	/** Proposals being delivered right now, so a double click cannot send one twice. */
 	private readonly delivering = new Set<string>();

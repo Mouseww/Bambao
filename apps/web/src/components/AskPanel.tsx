@@ -3,13 +3,13 @@
 // user approves it here. Nothing is added to the conversation unless the user puts it in the composer or approves a draft.
 import { ASK_PROPOSAL_MAX_CHARS, type AskAction, type AskProposal, type AskTurn, type ModelInfo } from "@bambao/protocol";
 import clsx from "clsx";
-import { ArrowUp, Check, Copy, CornerDownLeft, Lock, RefreshCw, Send, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Check, Copy, Lock, RefreshCw, Send, Square, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { clearAsk, decideProposal, insertIntoComposer, loadAsk, newMessagesSince, pickAskModel, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
+import { clearAsk, decideProposal, loadAsk, newMessagesSince, pickAskModel, relayToMain, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { call, openSettings, toast, useStore } from "../lib/store.ts";
+import { call, openSettings, useStore } from "../lib/store.ts";
 import { Markdown } from "./Markdown.tsx";
 
 const M = defineMessages({
@@ -25,8 +25,8 @@ const M = defineMessages({
 		stop: "停止",
 		copy: "复制",
 		copied: "已复制",
-		insert: "放进输入框",
-		inserted: "已放进输入框，发不发由你决定",
+		relay: "转告主对话（只写需要它知道的内容，你确认后才发）",
+		relaying: "正在整理要转告的内容…",
 		basedOn: "基于前 {n} 条消息",
 		updated: "对话有 {n} 条新消息，下次提问会用最新内容",
 		examples: "问关于这段对话的任何事，例如：",
@@ -70,8 +70,8 @@ const M = defineMessages({
 		stop: "Stop",
 		copy: "Copy",
 		copied: "Copied",
-		insert: "Put in the message box",
-		inserted: "Put in the message box; sending is up to you",
+		relay: "Tell the main agent (writes only what it needs; sent after you approve)",
+		relaying: "Writing what to pass on…",
 		basedOn: "Based on the first {n} messages",
 		updated: "{n} new messages in the conversation; the next question uses them",
 		examples: "Ask anything about this conversation, for example:",
@@ -214,9 +214,14 @@ function Turn({ turn, proposals, t }: { turn: AskTurn; proposals: AskProposal[];
 		setCopied(true);
 		setTimeout(() => setCopied(false), 1200);
 	};
-	const insert = () => {
-		insertIntoComposer(turn.answer);
-		toast(t("inserted"));
+	const [relaying, setRelaying] = useState(false);
+	const relay = async () => {
+		setRelaying(true);
+		try {
+			await relayToMain(turn.id);
+		} finally {
+			setRelaying(false);
+		}
 	};
 	return (
 		<div className="space-y-2">
@@ -238,8 +243,8 @@ function Turn({ turn, proposals, t }: { turn: AskTurn; proposals: AskProposal[];
 								<button type="button" onClick={() => void copy()} className="grid size-6 place-items-center rounded hover:bg-ink-800 hover:text-ink-100" title={copied ? t("copied") : t("copy")} aria-label={t("copy")}>
 									{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
 								</button>
-								<button type="button" onClick={insert} className="grid size-6 place-items-center rounded hover:bg-ink-800 hover:text-ink-100" title={t("insert")} aria-label={t("insert")}>
-									<CornerDownLeft className="size-3.5" />
+								<button type="button" onClick={() => void relay()} disabled={relaying} className="grid size-6 place-items-center rounded hover:bg-ink-800 hover:text-ink-100 disabled:opacity-50" title={relaying ? t("relaying") : t("relay")} aria-label={t("relay")}>
+									<Send className="size-3.5" />
 								</button>
 							</>
 						)}

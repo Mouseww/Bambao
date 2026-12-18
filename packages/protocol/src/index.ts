@@ -2157,6 +2157,8 @@ export interface RpcMethods {
 	"ask.clear": { params: { sessionId: string }; result: { undoToken: string } };
 	"ask.restore": { params: { sessionId: string; undoToken: string }; result: AskState };
 	/** Approve (optionally with edited text) or reject a message the side agent proposed for another agent. */
+	/** Have the side agent write, from one of its answers, only what the main agent needs to be told; it comes back as a pending proposal. */
+	"ask.relay": { params: { sessionId: string; turnId: string }; result: AskState };
 	"ask.proposal": { params: { sessionId: string; proposalId: string; action: "approve" | "reject"; text?: string }; result: AskState };
 
 	"model.list": { params: Record<string, never>; result: ModelInfo[] };

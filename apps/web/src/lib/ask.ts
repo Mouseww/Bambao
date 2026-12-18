@@ -72,6 +72,15 @@ export async function undoClearAsk(): Promise<void> {
 	await call((c) => c.rpc("ask.restore", { sessionId, undoToken: undo.token }));
 }
 
+/** Has the side agent write what the main agent needs to be told from one answer; the draft shows up as a proposal card. */
+export async function relayToMain(turnId: string): Promise<boolean> {
+	const sessionId = useAsk.getState().sessionId;
+	if (!sessionId) return false;
+	const state = await call((c) => c.rpc("ask.relay", { sessionId, turnId }));
+	if (state && useAsk.getState().sessionId === sessionId) setAsk({ state });
+	return !!state;
+}
+
 /** The user's call on a message the side agent proposed; the thread comes back with its new state (also pushed as ask_update). */
 export async function decideProposal(proposalId: string, action: "approve" | "reject", text?: string): Promise<boolean> {
 	const sessionId = useAsk.getState().sessionId;

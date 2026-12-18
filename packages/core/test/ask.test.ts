@@ -470,3 +470,17 @@ describe("AskService as an agent", () => {
 		await expect(h.service.decide("s1", "nope", "approve")).rejects.toThrow(/askProposalGone/);
 	});
 });
+
+describe("AskService.relay", () => {
+	it("turns one answer into a pending proposal for the main agent, from a model call without tools", async () => {
+		const { model, contexts } = scriptedModel([{ text: "The answer, long." }, { text: "Use plan B." }]);
+		const h = agentHarness(model);
+		h.service.send("s1", "what should change?");
+		const first = await h.settled();
+		const state = await h.service.relay("s1", first.turns[0]!.id);
+		expect(state.proposals).toMatchObject([{ to: { kind: "main" }, text: "Use plan B.", status: "pending", turnId: first.turns[0]!.id }]);
+		expect(contexts[1]!.tools).toBeUndefined();
+		expect(h.delivered).toEqual([]);
+		await expect(h.service.relay("s1", "nope")).rejects.toThrow(/askProposalGone/);
+	});
+});
