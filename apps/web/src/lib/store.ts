@@ -725,6 +725,7 @@ function activate(snapshot: SessionSnapshot): void {
 			...snapshot.pendingUI.filter((r) => !["notify", "setStatus", "setWidget", "setTitle", "setEditorText"].includes(r.method)).map((request) => ({ sessionId: snapshot.id, request })),
 		],
 	});
+	resetDraftContextMode();
 	const runtime = snapshot.runtime ?? "pi";
 	const fromElsewhere = previous && ((previous.runtime ?? "pi") !== "pi" || isSharedChat(previous.id));
 	if (runtime !== "pi" || isSharedChat(snapshot.id) || fromElsewhere) void refreshSessionModels(runtime, snapshot.agent, snapshot.id);
@@ -959,6 +960,8 @@ export async function updateHostSettings(patch: Partial<Omit<HostSettings, "defa
 	// A switch flipped earlier on the new-chat page would keep overriding the setting just changed: start from the setting again.
 	if (hostSettings && (patch.worktreeMode !== undefined || patch.worktreeDefault !== undefined) && get().draftWorktree !== null) set({ draftWorktree: null });
 	if (hostSettings && patch.recycleDays !== undefined) void refreshSessions();
+	// The untouched new-chat page starts in the new default (a mode picked there by hand stays picked).
+	if (hostSettings && patch.defaultContextMode !== undefined && !get().session && !draftContextTouched) set({ draftContextMode: startingContextMode(get()) });
 }
 
 export async function refreshModels(): Promise<void> {
@@ -1100,6 +1103,24 @@ export function draftContextModes(s: Pick<State, "runtimes" | "draftAgentId" | "
 	return info?.capabilities.contextModes ?? AUTO_ONLY;
 }
 
+/**
+ * The context mode a new-chat draft starts in: the one chosen in conversation settings, unless the agent picked for the
+ * draft cannot use it (FreeHand is PI only). Untouched drafts follow a change of the setting.
+ */
+function startingContextMode(s: Pick<State, "hostSettings" | "runtimes" | "draftAgentId" | "draftRuntime">): ContextMode | null {
+	const mode = s.hostSettings?.defaultContextMode ?? "auto";
+	return mode !== "auto" && draftContextModes(s).includes(mode) ? mode : null;
+}
+
+/** Set once the user picks a context mode on the new-chat page, so a later change of the default leaves that pick alone. */
+let draftContextTouched = false;
+
+/** The draft's mode when a new draft begins: the setting, and the draft counts as untouched again. */
+function resetDraftContextMode(): void {
+	draftContextTouched = false;
+	set({ draftContextMode: startingContextMode(get()) });
+}
+
 /** The new-chat context mode to send, only when it is not the default and the chosen agent offers it. */
 function draftContextModeFor(s: State): ContextMode | undefined {
 	const mode = s.draftContextMode;
@@ -1112,7 +1133,10 @@ function draftContextModeFor(s: State): ContextMode | undefined {
  */
 export async function setContextMode(mode: ContextMode): Promise<void> {
 	const session = get().session;
-	if (!session || session.messages.length === 0) set({ draftContextMode: mode });
+	if (!session || session.messages.length === 0) {
+		draftContextTouched = true;
+		set({ draftContextMode: mode });
+	}
 	if (!session) return;
 	const ok = await call((c) => c.rpc("session.setContextMode", { sessionId: session.id, mode }));
 	const current = get().session;
@@ -1162,6 +1186,11 @@ function takePrepared(path: string): Promise<SessionSnapshot | undefined> | unde
 
 /** The new-chat page changed agent or model (the worktree switch re-picks the folder itself): the chat made in the background no longer fits, make another. */
 function followDraft(s: State, prev: State): void {
+	// The agent changed: an untouched draft takes the new agent's default mode (FreeHand is PI only).
+	if (!draftContextTouched && (s.draftRuntime !== prev.draftRuntime || s.draftAgentId !== prev.draftAgentId)) {
+		const mode = startingContextMode(s);
+		if (mode !== s.draftContextMode) set({ draftContextMode: mode });
+	}
 	if (s.session || !s.draftWorkspace || !prepared) return;
 	if (s.draftRuntime === prev.draftRuntime && s.draftAgentId === prev.draftAgentId && s.draftModel === prev.draftModel && s.draftContextMode === prev.draftContextMode) return;
 	prepareWorkspace(s.draftWorkspace);
@@ -1346,14 +1375,101 @@ export async function loadEarlier(): Promise<void> {
 	}
 }
 
+/** Where the prompts of the last conversation asked about sit; lets a far jump plan its pages up front. */
+let promptCache: { sessionId: string; ats: number[] } | null = null;
+
 /** Every prompt of a conversation in short, the ones not loaded yet included; undefined when the server predates it. */
 export async function fetchPrompts(sessionId: string): Promise<PromptMark[] | undefined> {
-	return (await callNewer("session.prompts", (c) => c.rpc("session.prompts", { sessionId })))?.prompts;
+	const prompts = (await callNewer("session.prompts", (c) => c.rpc("session.prompts", { sessionId })))?.prompts;
+	if (prompts) promptCache = { sessionId, ats: prompts.map((p) => p.at) };
+	return prompts;
 }
 
-/** Loads earlier pages until message `at` of the open conversation is in memory. False when that did not happen. */
+/** The server's page size (PAGE_TURNS in core); asking for more gets no more. */
+const JUMP_PAGE_TURNS = 10;
+/** Page requests a far jump keeps in flight at once: about one round trip in total, well inside the relay's frame limits. */
+const JUMP_PARALLEL = 6;
+
+/**
+ * Fetches messages [at, end) as pages planned from the prompt positions, all at once (the page holding `at` asked first),
+ * and puts them in front in one go. Undefined when the pages do not fit together, so the caller falls back to paging.
+ */
+async function loadRange(sessionId: string, at: number, end: number, marks: readonly number[]): Promise<boolean | undefined> {
+	const client = get().client;
+	if (!client) return false;
+	const starts = [at, ...marks.filter((x) => x > at && x < end).sort((a, b) => a - b)];
+	// Oldest first; each range ends where the next one starts.
+	const ranges: { low: number; high: number; turns: number }[] = [];
+	for (let hi = starts.length; hi > 0; hi -= JUMP_PAGE_TURNS) {
+		const lo = Math.max(0, hi - JUMP_PAGE_TURNS);
+		ranges.unshift({ low: starts[lo] ?? at, high: hi === starts.length ? end : (starts[hi] ?? end), turns: hi - lo });
+	}
+	// A page can come back short (the byte cap, or turns the host sent itself that have no prompt mark): fetch the gap after it.
+	const fetchRange = async ({ low, high, turns }: { low: number; high: number; turns: number }): Promise<ChatMessage[] | null> => {
+		const pages: ChatMessage[][] = [];
+		let before = high;
+		let ask: number | undefined = turns;
+		while (before > low) {
+			const page = await client.rpc("session.messages", { sessionId, before, ...(ask ? { turns: ask } : {}) });
+			let { messages, offset } = page;
+			// Reached past the range (prompt positions out of date): keep only this range's part, the older range has the rest.
+			if (offset < low) {
+				messages = messages.slice(low - offset);
+				offset = low;
+			}
+			if (offset >= before) return null;
+			pages.unshift(messages);
+			before = offset;
+			ask = undefined;
+		}
+		return pages.flat();
+	};
+	const results: (ChatMessage[] | null)[] = new Array(ranges.length).fill(null);
+	// The range holding the target is the oldest one: it goes out first.
+	let next = 0;
+	const worker = async () => {
+		while (next < ranges.length) {
+			const i = next++;
+			const r = ranges[i];
+			if (r) results[i] = await fetchRange(r);
+		}
+	};
+	loadingEarlier = true;
+	try {
+		await Promise.all(Array.from({ length: Math.min(JUMP_PARALLEL, ranges.length) }, worker));
+	} catch (err) {
+		toast(errorText(err), "error");
+		return false;
+	} finally {
+		loadingEarlier = false;
+	}
+	if (results.some((r) => r === null)) return undefined;
+	const loaded = (results as ChatMessage[][]).flat();
+	if (loaded.length !== end - at) return undefined;
+	const now = get().session;
+	// The conversation changed underneath (another one opened, or it was reset): the pages no longer fit.
+	if (!now || now.id !== sessionId || now.messageOffset !== end) return false;
+	set({ session: { ...now, messages: [...loaded, ...now.messages], messageOffset: at } });
+	return true;
+}
+
+/** Loads earlier messages until message `at` of the open conversation is in memory. False when that did not happen. */
 export async function loadUntil(at: number): Promise<boolean> {
 	const id = get().session?.id;
+	// A page the list is already fetching (the user scrolled up): let it land first.
+	for (let tries = 0; loadingEarlier && tries < 200; tries++) await new Promise((r) => setTimeout(r, 50));
+	const s = get().session;
+	if (!s || s.id !== id) return false;
+	if (s.messageOffset <= at) return true;
+	if (!loadingEarlier && promptCache?.sessionId === s.id) {
+		const done = await loadRange(s.id, at, s.messageOffset, promptCache.ats);
+		if (done !== undefined) return done;
+	}
+	return loadPageByPage(at, id);
+}
+
+/** One page at a time, each from where the last one stopped: for servers without prompt positions, or pages that did not fit. */
+async function loadPageByPage(at: number, id: string | undefined): Promise<boolean> {
 	for (let tries = 0; tries < 500; tries++) {
 		const s = get().session;
 		if (!s || s.id !== id) return false;
@@ -1384,7 +1500,8 @@ export function startNewChat(): void {
 	const draft = defaultDraft();
 	// A shared chat's model is the owner's: never carry it over to a chat on this machine.
 	const wasPi = draft.draftRuntime === "pi" && get().draftRuntime === "pi" && (current.runtime ?? "pi") === "pi" && !isSharedChat(current.id);
-	set({ session: null, commands: [], draftModel: wasPi ? current.model : null, draftPermission: defaultPermission(), draftWorktree: null, draftWorkspace: null, draftThinking: null, draftContextMode: null, ...draft });
+	set({ session: null, commands: [], draftModel: wasPi ? current.model : null, draftPermission: defaultPermission(), draftWorktree: null, draftWorkspace: null, draftThinking: null, ...draft });
+	resetDraftContextMode();
 	dropPrepared();
 	if (!wasPi) void refreshDraftModels();
 }
@@ -2033,6 +2150,7 @@ async function onConnected(): Promise<void> {
 			set({ ...draft, draftModel: null });
 			void refreshDraftModels();
 		}
+		resetDraftContextMode();
 	}
 	// The personal space has no folder to pick on the new-chat page: start on a blank chat in the assistant's home instead.
 	if (!get().session && effectiveSpace(get().space, get().assistant?.home ?? null) === "personal") void startPersonalChat();
