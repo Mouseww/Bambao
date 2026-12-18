@@ -6,6 +6,7 @@ import { petCall, type PetLive, usePetLive } from "../lib/petLive.ts";
 import { speak as petSpeak, stopSpeaking } from "../lib/petVoice.ts";
 import { useWake, type WakeStatus } from "../lib/petWake.ts";
 import { PetPlayer, type PetStateDef } from "../lib/petPlayer.ts";
+import { FeetAnchor } from "../lib/petAnchor.ts";
 import { loadSizeIndex, PET_SIZES, petDims, saveHidden, saveSizeIndex, saveWinPos } from "../lib/petPrefs.ts";
 import { openSession, openSettings } from "../lib/store.ts";
 import { RigPuppet, type RigData } from "../lib/petRig.ts";
@@ -57,29 +58,43 @@ async function openMain(): Promise<void> {
 }
 
 /**
- * Where her feet are (bottom centre of the window, physical px). Resizes are anchored to this instead of re-reading the window, so
- * rounding at fractional DPI and overlapping resizes (the card grows and shrinks in steps) cannot make her creep across the screen.
+ * Resizes are anchored to where her feet were put (see petAnchor.ts), not to a re-read of the window, so rounding at
+ * fractional DPI and overlapping resizes (the card grows and shrinks in steps) cannot make her creep across the screen.
  */
-let feet: { cx: number; bottom: number } | null = null;
+const anchor = new FeetAnchor();
 let resizeChain: Promise<void> = Promise.resolve();
-let quietUntil = 0; // moves reported before this time are our own resize, not the user dragging
+let resizing = 0; // resizes queued or running: window moves reported meanwhile are our own
+let quietUntil = 0; // and for a moment after, while the last move events arrive
 
 /** Keep the feet where they are when the window changes size. Calls run one after another. */
 function resizeWindow(w: number, h: number): Promise<void> {
+	resizing++;
 	resizeChain = resizeChain
 		.then(async () => {
 			const { getCurrentWindow } = await tauriWindow();
 			const { LogicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
 			const win = getCurrentWindow();
-			const [pos, size, f] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
-			if (!feet) feet = { cx: pos.x + size.width / 2, bottom: pos.y + size.height };
-			quietUntil = Date.now() + 60_000; // until this resize is done
+			const read = async () => {
+				const [p, s] = await Promise.all([win.outerPosition(), win.outerSize()]);
+				return { x: p.x, y: p.y, width: s.width, height: s.height };
+			};
+			anchor.anchor(await read());
 			await win.setSize(new LogicalSize(w, h));
-			await win.setPosition(new PhysicalPosition(Math.round(feet.cx - (w * f) / 2), Math.round(feet.bottom - h * f)));
-			quietUntil = Date.now() + 400; // the move events arrive a little later
+			// The system may not give exactly the size asked for (scaling, rounding): place her by the size it really has.
+			const real = await win.outerSize();
+			const at = anchor.place(real);
+			await win.setPosition(new PhysicalPosition(at.x, at.y));
+			// Read it back once: if something moved or clamped the window, put it right again.
+			const now = await read();
+			if (!anchor.holds(now)) {
+				const again = anchor.place({ width: now.width, height: now.height });
+				await win.setPosition(new PhysicalPosition(again.x, again.y));
+			}
 		})
-		.catch(() => {
-			quietUntil = 0;
+		.catch(() => undefined)
+		.finally(() => {
+			resizing--;
+			quietUntil = Date.now() + 400; // the move events arrive a little later
 		});
 	return resizeChain;
 }
@@ -264,10 +279,12 @@ export function PetApp({ floating = false }: { floating?: boolean }) {
 				// (not of the window, which is taller while the card is open) so she comes back to the same place.
 				void win
 					.onMoved(({ payload }) => {
-						if (Date.now() < quietUntil) return;
-						void Promise.all([win.outerSize(), win.scaleFactor()]).then(([s, f]) => {
-							feet = { cx: payload.x + s.width / 2, bottom: payload.y + s.height };
-							saveWinPos({ x: Math.round(feet.cx - (dimsRef.current.w * f) / 2), y: Math.round(feet.bottom - dimsRef.current.h * f) });
+						// Our own resize (even one whose event comes late) is not the user dragging.
+						if (resizing > 0 || Date.now() < quietUntil || anchor.isOurs(payload)) return;
+						void win.outerSize().then((s) => {
+							if (resizing > 0) return;
+							anchor.moved({ x: payload.x, y: payload.y, width: s.width, height: s.height });
+							void win.scaleFactor().then((f) => saveWinPos({ x: Math.round(payload.x + (s.width - dimsRef.current.w * f) / 2), y: Math.round(payload.y + s.height - dimsRef.current.h * f) }));
 						});
 					})
 					.then((off) => (dead ? off() : undo.push(off)));
