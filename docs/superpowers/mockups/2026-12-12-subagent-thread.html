@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主代理 / 子代理对话流 · mockup</title>
+<style>
+:root{--font:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;--mono:ui-monospace,Consolas,monospace;--xs:12px;--sm:13px;--base:14px;
+--ink-950:#1b1b1d;--ink-900:#212124;--ink-850:#252528;--ink-800:#2e2e32;--ink-500:#74747c;--ink-400:#a6a6ae;--ink-300:#c3c3ca;--ink-100:#f3f3f5;
+--ember:#ff5a1f;--moss:#9bc77a;--rose:#f0767a;--hair:255 255 255;--hl:rgb(var(--hair)/.09)}
+:root[data-theme=light]{--hair:0 0 0;--ink-950:#fff;--ink-900:#f7f7f8;--ink-850:#f4f4f5;--ink-800:#ececef;--ink-500:#8e8e93;--ink-400:#5d5d63;--ink-300:#46464b;--ink-100:#0d0d0f;--moss:#3f8a2b;--rose:#d23a42;--ember:#e8501a}
+*{box-sizing:border-box;margin:0;padding:0}button{background:none;border:0;cursor:pointer;font:inherit;color:inherit}
+body{background:var(--ink-900);color:var(--ink-100);font:var(--base)/1.65 var(--font)}
+.bar{display:flex;gap:12px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--hl);font-size:var(--sm)}
+.bar button{padding:3px 10px;border:1px solid var(--hl);border-radius:8px;color:var(--ink-300)}
+.note{padding:12px 16px;font-size:var(--sm);color:var(--ink-400);max-width:1100px}.note b{color:var(--ink-100)}.note li{margin-left:18px}
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 16px 32px}
+@media(max-width:1100px){.stage{grid-template-columns:1fr}}
+.frame{border:1px solid var(--hl);border-radius:14px;overflow:hidden;background:var(--ink-950)}
+.cap{padding:6px 14px;font-size:var(--xs);color:var(--ink-500);border-bottom:1px solid var(--hl);background:var(--ink-900)}
+.chat{padding:20px 28px 28px;display:flex;flex-direction:column;gap:10px}
+.say{font-size:var(--base);color:var(--ink-100)}
+.mono{font-family:var(--mono)}
+.dim{color:var(--ink-500)}
+/* BEFORE */
+.b-tools{font-size:var(--sm);color:var(--ink-400)}.b-tools i{font-style:normal;color:var(--ink-500);font-family:var(--mono);margin-left:4px}
+.b-card{border:1px solid var(--hl);border-radius:12px;background:var(--ink-900);overflow:hidden}
+.b-card .h{padding:6px 12px;font-size:var(--xs);color:var(--ink-500);border-bottom:1px solid var(--hl)}
+.b-card .r{display:flex;gap:10px;padding:8px 12px;align-items:center;font-size:var(--xs)}
+.b-card .r .t{flex:1;color:var(--ink-400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* AFTER: rail */
+.rail{position:relative;padding-left:22px;display:flex;flex-direction:column;gap:10px}
+.rail:before{content:"";position:absolute;left:6px;top:8px;bottom:8px;width:1px;background:var(--hl)}
+.step{position:relative;font-size:var(--sm);color:var(--ink-400)}
+.step:before{content:"";position:absolute;left:-19px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--ink-800);border:1px solid var(--hl)}
+.step b{font-weight:500;color:var(--ink-300)}
+.sa{position:relative;border:1px solid var(--hl);border-radius:12px;background:var(--ink-900);overflow:hidden}
+.sa:before{content:"";position:absolute;left:-19px;top:14px;width:7px;height:7px;border-radius:50%;background:var(--moss)}
+.sa.run:before{background:var(--ember);box-shadow:0 0 0 3px rgb(232 80 26/.2);animation:p 1.4s infinite}
+@keyframes p{50%{box-shadow:0 0 0 6px rgb(232 80 26/0)}}
+.sa-h{display:flex;align-items:center;gap:8px;padding:9px 12px;width:100%;text-align:left}
+.sa-h .name{font-size:var(--xs);font-family:var(--mono);padding:1px 8px;border-radius:99px;background:var(--ink-800);color:var(--ink-300)}
+.sa-h .ttl{flex:1;min-width:0;font-size:var(--sm);font-weight:500;color:var(--ink-100);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa-h .tm{font-size:var(--xs);font-family:var(--mono);color:var(--ink-500)}
+.sa-h .ok{color:var(--moss)}.sa-h .run{color:var(--ember)}
+.sa-h .chev{color:var(--ink-500);transition:.15s}.sa.open .chev{transform:rotate(90deg)}
+.sa-sum{padding:0 12px 10px;font-size:var(--xs);color:var(--ink-400);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pill{padding:0 8px;border-radius:99px;background:var(--ink-800);font-size:var(--xs);color:var(--ink-400)}
+.live{display:flex;align-items:center;gap:8px;padding:0 12px 10px;font-size:var(--xs);color:var(--ink-400)}
+.bar2{height:2px;background:var(--ink-800);margin:0}.bar2 i{display:block;height:100%;width:40%;background:var(--ember);animation:s 1.6s infinite ease-in-out}
+@keyframes s{0%{margin-left:-40%}100%{margin-left:100%}}
+.sa-body{display:none;border-top:1px solid var(--hl);background:var(--ink-950)}.sa.open .sa-body{display:block}
+.sec{padding:10px 12px;border-bottom:1px solid var(--hl);font-size:var(--xs)}.sec:last-child{border:0}
+.sec h6{font-size:11px;font-weight:600;color:var(--ink-500);letter-spacing:.04em;margin-bottom:4px}
+.sec p{color:var(--ink-300);line-height:1.6}
+.trace{display:flex;flex-direction:column;gap:2px;font-family:var(--mono);color:var(--ink-400)}
+.trace div{display:flex;gap:8px}.trace span:first-child{color:var(--ink-500);width:34px}
+.sec .more{color:var(--ember);margin-top:6px;display:inline-block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mini{border:1px solid var(--hl);border-radius:10px;padding:8px 10px;background:var(--ink-900);font-size:var(--xs)}
+.mini .t{display:flex;gap:6px;align-items:center;margin-bottom:2px}.mini .t b{font-weight:500;color:var(--ink-100);font-size:var(--sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.mini .s{color:var(--ink-400)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--moss);flex:none}.dot.r{background:var(--ember)}
+
+.raw{border:1px solid var(--hl);border-radius:10px;overflow:hidden;font-size:var(--xs)}
+.raw .h{padding:7px 12px;color:var(--ink-300);display:flex;gap:8px;border-bottom:1px solid var(--hl)}
+.raw .kv{display:grid;grid-template-columns:70px 1fr;gap:2px 10px;padding:8px 12px;font-family:var(--mono);color:var(--ink-400)}
+.raw .kv span:nth-child(odd){color:var(--ink-500)}
+.raw .out{padding:8px 12px;border-top:1px solid var(--hl);color:var(--ink-300);white-space:pre-wrap;word-break:break-all}
+.wait{display:flex;align-items:center;gap:8px;font-size:var(--sm);color:var(--ink-400)}
+.wait .pill b{font-weight:500;color:var(--ink-300);font-family:var(--mono)}
+.res{border-left:2px solid var(--moss);padding:2px 0 2px 12px;font-size:var(--xs);color:var(--ink-300);display:flex;flex-direction:column;gap:4px}
+.res li{list-style:none}.res code{font-family:var(--mono);background:var(--ink-800);padding:0 5px;border-radius:5px;color:var(--ink-100)}
+.rail{padding-left:0}.rail:before,.step:before,.sa:before{display:none}
+.sa-h .model{font-size:11px;font-family:var(--mono);color:var(--ink-500);border:1px solid var(--hl);padding:0 7px;border-radius:6px;white-space:nowrap}
+.sa-h .st{width:8px;height:8px;border-radius:50%;background:var(--moss);flex:none}.sa.run .sa-h .st{background:var(--ember);animation:p 1.4s infinite}
+.sa{margin:2px 0}
+.ln{display:flex;align-items:center;gap:8px;padding:4px 8px;margin:0 -8px;border-radius:8px;font-size:var(--sm);color:var(--ink-400);cursor:pointer}
+.ln:hover{background:var(--ink-850)}.ln .st{width:7px;height:7px;border-radius:50%;background:var(--moss);flex:none}.ln .st.r{background:var(--ember);animation:p 1.4s infinite}
+.ln b{font-weight:500;color:var(--ink-300);font-family:var(--mono);font-size:var(--xs)}.ln .m{font-size:11px;font-family:var(--mono);color:var(--ink-500)}
+.ln .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-400)}.ln .d{font-family:var(--mono);font-size:var(--xs);color:var(--ink-500)}
+</style></head>
+<body>
+<div class="bar"><b>主代理 / 子代理对话流</b><button onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme=='light'?'dark':'light'">切换明暗</button></div>
+<div class="note"><b>现状问题</b>
+<ul><li>子代理卡片标题是被截断的任务原文（"仅新增 engine/tools/check_intake_browser.py 和必要的…"），看不出做了什么、结果如何。</li>
+<li>"已调用工具 N 次"、子代理卡片、"使用 subagent"、"使用 codemode" 四种样式混排，主线叙述被切碎，没有层级。</li>
+<li>结束后只有耗时，没有结论/改动摘要；必须点开右侧面板才知道结果。</li><li><b>管理调用（wait / status / ask / send / stop）</b>当前走通用工具卡：展开是原始 JSON，空字段和超长 call id 全列出，OUT 是整段原始 markdown。改成一行语义化文案（「等待 worker 完成」），挂回对应子代理卡片，结果进卡片的「返回结果」。</li>
+</ul>
+<b>方案</b>
+<ul><li><b>不做竖轨</b>：保持现有平铺流，只升级子代理卡片本身。</li>
+<li><b>显示模型</b>：卡片头部固定显示 agent 名 + 模型（如 gpt-6.1-sol · medium），展开的「派发任务」里显示完整 provider/model 与 thinking 等级。</li>
+<li><b>子代理卡片：短标题 + 摘要</b>：标题取任务首句（或 agent 给的 title），完整任务折叠；结束后显示「结果一句话 + 改动文件/工具次数」。</li>
+<li><b>行内展开</b>：点卡片就地展开「派发任务 / 过程 / 返回结果」；右侧面板保留给完整过程（按钮"在右侧打开"）。</li>
+<li><b>运行态</b>：脉冲圆点 + 当前动作一行 + 细进度条；并行多个时用 2 列小卡片。</li>
+<li><b>低噪声工具行</b>：连续工具调用折叠为一行 "读取 3 个文件 · 执行 2 条命令"，subagent / codemode 这类"包装工具"不再单独出一行。</li></ul></div>
+
+<div class="stage">
+<div class="frame"><div class="cap">BEFORE · 现状</div><div class="chat">
+ <div class="b-tools">已调用工具 3 次 <i>47.1s</i> ›</div>
+ <div class="b-card"><div class="h">子代理 &nbsp;1 个已结束</div><div class="r"><span style="color:var(--moss)">✓</span><b class="mono">worker</b><span class="t">仅新增 engine/tools/check_intake_browser.py 和必要的本地测试入口文件于 engine/tools/。第一阶段真实浏览器上传验收。使用本机 Chrome 与 Python playwrig…</span><span class="mono dim">13m 10s</span></div></div>
+ <div class="b-tools">已调用工具 2 次 <i>294.4s</i> ›</div>
+ <div class="say">六张填色图的能力不同。海东两张能解析里程和高程；红辛、海红的填色图缺少独立计算条件……</div>
+ <div class="b-tools">已调用工具 1 次 <i>18.6s</i> ›</div>
+ <div class="b-card"><div class="h">子代理 &nbsp;1 个已结束</div><div class="r"><span style="color:var(--moss)">✓</span><b class="mono">worker</b><span class="t">第一阶段主辅图选择生产修复。仅改 engine/tbm_engine/pipeline.py s_layers、intake_probe.py、新增 tests/…</span><span class="mono dim">8m 39s</span></div></div>
+ <div class="b-tools">已调用工具 2 次 <i>258.2s</i> ›</div>
+ <div class="b-tools">✓ 使用 subagent ›</div>
+ <div class="say">对照图复算发现，双凤左、右单线图的实距分别是 815.218 米和 827.530 米……</div>
+ <div class="b-tools" style="color:var(--ember)">◌ 使用 codemode 63.8s ›</div>
+</div></div>
+
+<div class="frame"><div class="cap">AFTER · 摘要卡（无竖轨）+ 显示模型（点击行内展开，第一张为展开态）</div><div class="chat">
+ <div class="rail">
+  <div class="step"><b>读取 2 个文件 · 执行 1 条命令</b> <span class="dim mono">47s</span></div>
+
+  <div class="sa open" onclick="this.classList.toggle('open')">
+   <button class="sa-h"><span class="st"></span><span class="name">worker</span><span class="model">gpt-6.1-sol · medium</span><span class="ttl">第一阶段：真实浏览器上传验收脚本</span><span class="tm ok">✓ 13m 10s</span><span class="chev">›</span></button>
+   <div class="sa-sum"><span class="pill">新增 2 个文件</span><span class="pill">工具 41 次</span><span>脚本已通过 6 张图的上传验收，红辛/海红需补独立计算条件。</span></div>
+   <div class="sa-body">
+    <div class="sec"><h6>派发任务 · agirouter-oai/gpt-6.1-sol · thinking medium</h6><p>仅新增 engine/tools/check_intake_browser.py 和必要的本地测试入口文件。使用本机 Chrome 与 Python playwright 做第一阶段真实浏览器上传验收……<br><span class="more">展开全文</span></p></div>
+    <div class="sec"><h6>过程 · 最近 3 步</h6><div class="trace"><div><span>12:03</span>write check_intake_browser.py</div><div><span>12:09</span>bash python check_intake_browser.py</div><div><span>12:14</span>read 上传结果 json</div></div><span class="more">完整过程在右侧打开 →</span></div>
+    <div class="sec"><h6>返回结果</h6><p>新增 engine/tools/check_intake_browser.py（+212）、tests/entry.py（+18）。6 张图均能上传，海东 2 张解析出里程与高程……</p></div>
+   </div>
+  </div>
+
+  <div class="step"><b>执行 2 条命令</b> <span class="dim mono">294s</span></div>
+  <div class="say" style="margin-left:-22px">六张填色图的能力不同。海东两张能解析里程和高程；红辛、海红缺少独立计算条件……</div>
+
+  <div class="grid">
+   <div class="mini" style="grid-column:1/-1;border:0;background:none;padding:0;color:var(--ink-500)">并行子代理 · 2 个</div>
+   <div class="mini"><div class="t"><span class="dot"></span><b>主辅图选择生产修复</b></div><div class="s">worker · gpt-6.1-sol · 8m 39s</div></div>
+   <div class="mini"><div class="t"><span class="dot r"></span><b>复核双凤实距</b></div><div class="s">reviewer · claude-sonnet-5-5 · bash · 1m 12s</div></div>
+  </div>
+
+  <div class="sa run">
+   <button class="sa-h"><span class="st"></span><span class="name">reviewer</span><span class="model">claude-sonnet-5-5 · high</span><span class="ttl">核对右线实际选取的桩号前缀</span><span class="tm run">● 63.8s</span><span class="chev">›</span></button>
+   <div class="live">正在 grep "ZK" in engine/…</div>
+   <div class="bar2"><i></i></div>
+  </div>
+ </div>
+</div></div>
+</div>
+<div class="stage" style="padding-top:0">
+<div class="frame"><div class="cap">BEFORE · subagent 管理调用展开（第二张截图）</div><div class="chat">
+ <div class="b-tools">✓ 使用 subagent ⌄</div>
+ <div class="raw"><div class="kv">
+  <span>action</span><span>wait</span><span>agent</span><span>worker</span><span>background</span><span>false</span>
+  <span>id</span><span>call_99bd2d340e664a02aaae9034487c6b20|fc_079ee16020be25aa016b2672ebd0d087d08e5fed4354e6b9eb#0</span>
+  <span>message</span><span></span><span>model</span><span>agirouter-oai/gpt-6.1-sol</span><span>question</span><span></span><span>task</span><span></span><span>tasks</span><span>[]</span><span>thinking</span><span>medium</span><span>timeoutSec</span><span>180</span></div>
+  <div class="out">## worker (call_99bd2d34…#0) — completed
+已完成返修，仅修改指定两处文件，保留原有改动。
+- [intake_manifest.py](E:/projects/…/intake_manifest.py): 区分完整相对路径冲突与分目录同名……
+- [test_intake_manifest.py](…): 新增回归测试……</div></div>
+</div></div>
+
+<div class="frame"><div class="cap">AFTER · 管理调用折叠为一行，结果并入子代理卡片</div><div class="chat"><div class="rail">
+ <div class="step wait"><span>等待 <span class="pill"><b>worker</b></span> 完成</span><span class="dim mono">超时 180s · 2m 47s</span></div>
+ <div class="sa open" onclick="this.classList.toggle('open')">
+  <button class="sa-h"><span class="st"></span><span class="name">worker</span><span class="model">gpt-6.1-sol · medium</span><span class="ttl">第一阶段：格式路由（xls 实为 OOXML）</span><span class="tm ok">✓ 2m 47s</span><span class="chev">›</span></button>
+  <div class="sa-sum"><span class="pill">改 3 个文件</span><span class="pill">新增 1 个测试</span><span>按真实文件格式选读取器，4 份 .xls 已正确解析。</span></div>
+  <div class="sa-body">
+   <div class="sec"><h6>返回结果</h6><ul class="res"><li><code>intake_manifest.py</code> 区分完整相对路径冲突与分目录同名，保留各文件 ID</li><li><code>test_intake_manifest.py</code> 新增回归测试：同名异摘要、顺序变化、角色分发</li><li>仅静态复核，未执行命令</li></ul></div>
+   <div class="sec"><h6>调用详情</h6><span class="more" style="color:var(--ember)">查看原始参数（默认折叠，仅显示非空字段，id 截短）</span></div>
+  </div>
+ </div>
+</div></div></div>
+</div>
+<div class="note"><b>简洁模式（标题栏「简洁」视图）</b>
+<ul><li>现状：简洁视图下子代理卡片仍是整块带标题栏的大卡片，管理调用也各占一行，和"已完成 N 个步骤"折叠的初衷相反。</li>
+<li>方案：简洁模式下每个子代理只占<b>一行</b>（状态点 · agent · 模型 · 短标题 · 耗时），无外框、无摘要；点击才在原位展开成详情卡片，或在右侧打开。</li>
+<li>管理调用（wait/status 等）在简洁模式下<b>完全隐藏</b>，并入对应子代理行；多个子代理连续出现时合并为同一组，每个一行。</li>
+<li>详细模式保持上面的摘要卡片。</li></ul></div>
+<div class="stage" style="padding-top:0">
+<div class="frame"><div class="cap">BEFORE · 简洁模式现状</div><div class="chat">
+ <div class="b-tools">已调用工具 1 次 <i>0.0s</i> ›</div>
+ <div class="b-card"><div class="h">子代理 &nbsp;1 个已结束</div><div class="r"><span style="color:var(--moss)">✓</span><b class="mono">worker</b><span class="t">第一阶段格式路由，仅改 engine/tbm_engine/precheck.py、source_units.py、geo/env.py 与新增 tests/…</span><span class="mono dim">2m 47s</span></div></div>
+ <div class="b-tools">✓ 使用 subagent ›</div>
+ <div class="b-tools">已调用工具 2 次 <i>13.5s</i> ›</div>
+ <div class="b-tools">✓ 使用 subagent ›</div>
+ <div class="say">不同目录下的同名 CAD 已能分别保留……</div>
+</div></div>
+<div class="frame"><div class="cap">AFTER · 简洁模式：一个子代理一行（第二行为运行中）</div><div class="chat">
+ <div class="b-tools">已调用工具 3 次 <i>13.5s</i> ›</div>
+ <div class="ln"><span class="st"></span><b>worker</b><span class="m">gpt-6.1-sol · medium</span><span class="t">第一阶段：格式路由（xls 实为 OOXML）</span><span class="d">2m 47s</span><span class="dim">›</span></div>
+ <div class="ln"><span class="st r"></span><b>reviewer</b><span class="m">claude-sonnet-5-5 · high</span><span class="t">核对右线桩号前缀 · bash</span><span class="d">63s</span><span class="dim">›</span></div>
+ <div class="say">不同目录下的同名 CAD 已能分别保留……</div>
+ <div class="cap" style="margin:10px -28px 0;border-top:1px solid var(--hl)">点击某一行 → 原位展开为上方的摘要卡片</div>
+</div></div>
+</div>
+<div class="note"><b>已落地的改动（MessageList.tsx）：通用「使用 subagent」行</b></div>
+<div class="stage" style="padding-top:0">
+<div class="frame"><div class="cap">BEFORE · 标题与展开</div><div class="chat">
+ <div class="b-tools">✓ 使用 subagent ›</div>
+ <div class="b-tools">✓ 使用 subagent ›</div>
+ <div class="raw"><div class="kv"><span>action</span><span>wait</span><span>agent</span><span>worker</span><span>background</span><span>false</span><span>id</span><span>call_99bd2d340e664a02aaae9034487c6b20|fc_079ee1…#0</span><span>message</span><span></span><span>model</span><span>agirouter-oai/gpt-6.1-sol</span><span>question</span><span></span><span>task</span><span></span><span>tasks</span><span>[]</span><span>thinking</span><span>medium</span><span>timeoutSec</span><span>180</span></div></div>
+</div></div>
+<div class="frame"><div class="cap">AFTER · 已实现（行样式不变，只改文案与 IN 字段）</div><div class="chat">
+ <div class="b-tools">✓ 派发子代理 worker · gpt-6.1-sol ›</div>
+ <div class="b-tools">✓ 等待子代理 worker · gpt-6.1-sol ⌄</div>
+ <div class="raw"><div class="kv"><span>action</span><span>wait</span><span>agent</span><span>worker</span><span>background</span><span>false</span><span>id</span><span>call_99bd2d…eb#0</span><span>model</span><span>agirouter-oai/gpt-6.1-sol</span><span>thinking</span><span>medium</span><span>timeoutSec</span><span>180</span></div><div class="out">OUT 仍是原始 markdown（未改）</div></div>
+</div></div>
+</div>
+<div class="note"><b>当前已实现的最终样子（行文案 + IN 过滤 + OUT 结构化）</b></div>
+<div class="stage" style="padding-top:0;grid-template-columns:1fr">
+<div class="frame"><div class="cap">NOW · 「等待子代理」展开态</div><div class="chat" style="max-width:760px">
+ <div class="b-tools" style="color:var(--ink-300)">✓ 等待子代理 worker · gpt-6.1-sol <i>180s</i> ⌄</div>
+ <div class="raw">
+  <div class="kv"><span>action</span><span>wait</span><span>agent</span><span>worker</span><span>id</span><span>call_99bd2d…eb#0</span><span>model</span><span>agirouter-oai/gpt-6.1-sol</span><span>thinking</span><span>medium</span><span>timeoutSec</span><span>180</span></div>
+  <div class="out" style="white-space:normal">
+   <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b class="mono" style="color:var(--ink-100);font-weight:500">worker</b><span class="pill" style="background:rgb(63 138 43/.12);color:var(--moss)">completed</span><span class="mono dim" style="font-size:11px">call_99bd…eb#0</span></div>
+   <div style="border-left:2px solid var(--ink-800);padding-left:12px;font-size:var(--sm)">
+    <p>已完成返修，仅修改指定两处文件，保留原有改动。</p>
+    <ul style="margin:6px 0 6px 18px"><li><code style="background:var(--ink-800);padding:0 5px;border-radius:5px">intake_manifest.py</code>：区分完整相对路径冲突与分目录同名……</li><li><code style="background:var(--ink-800);padding:0 5px;border-radius:5px">test_intake_manifest.py</code>：新增回归测试……</li></ul>
+    <p>已完成静态复核，<b>未执行任何命令</b>。</p>
+   </div>
+  </div>
+ </div>
+</div></div></div>
+</body></html>
