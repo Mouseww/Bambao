@@ -1164,7 +1164,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 				<div className="group/ta relative">
 								<textarea
 					ref={ref}
-					autoFocus={!isTouchPrimary()}
+					autoFocus={window === window.top && !isTouchPrimary()}
 					value={text}
 					onChange={(e) => {
 						setText(e.target.value);

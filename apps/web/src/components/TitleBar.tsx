@@ -6,6 +6,7 @@ import { BranchPicker } from "./BranchPicker.tsx";
 import { isDesktopShell, isLoopbackHost, isMac } from "../lib/backend.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { focusHost } from "../lib/store.ts";
 import { FocusActions, FocusBar } from "./FocusPanel.tsx";
 import { requestReview } from "../lib/sessionChanges.ts";
 import { openFolderInFiles } from "../lib/native.ts";
@@ -652,7 +653,7 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 	return (
 		<header className="titlebar glass relative z-30 flex min-h-11 shrink-0 items-center gap-2 pl-2" data-tauri-drag-region>
 			{/* macOS draws its own traffic lights over this bar (titleBarStyle Overlay); leave them room. */}
-			{mac && !sidebarShown && <span className="mac-lights w-[68px] shrink-0" data-tauri-drag-region />}
+			{mac && !focusHost && !sidebarShown && <span className="mac-lights w-[68px] shrink-0" data-tauri-drag-region />}
 			{onToggleSidebar && !sidebarShown && (
 				<button type="button" onClick={onToggleSidebar} className="rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100 max-md:p-2.5" aria-label={t("toggleSidebar")}>
 					<PanelLeft className="size-4" />
@@ -664,12 +665,17 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 				{bare && <span className="pointer-events-none font-display text-sm font-semibold tracking-tight max-sm:hidden max-md:text-lg">Bambao</span>}
 			</span>
 			<div className="flex min-w-0 flex-1 items-center gap-2 self-stretch px-1" data-tauri-drag-region>
-				{onFocus && !bare ? <FocusBar /> : heading}
+				{onFocus && !bare ? <FocusBar /> : focusHost && session ? (
+					<button type="button" title={name} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-semibold hover:text-ember-400" onClick={() => void focusHost?.open(session.id)}>
+						{session.isStreaming && <span className="size-2 shrink-0 animate-breathe rounded-full bg-ember-500" title={t("running")} />}
+						<span className="truncate">{name}</span>
+					</button>
+				) : heading}
 			</div>
 			{!bare && inChat && session && <FocusActions id={session.id} />}
 			{!bare && !onFocus && !onGroups && !onStudio && <SessionTools />}
-			{!onFocus && <DevicesPill />}
-			{desktop && !mac ? <WindowControls /> : <span className="w-2" />}
+			{!onFocus && !focusHost && <DevicesPill />}
+			{desktop && !mac && !focusHost ? <WindowControls /> : <span className="w-2" />}
 		</header>
 	);
 }

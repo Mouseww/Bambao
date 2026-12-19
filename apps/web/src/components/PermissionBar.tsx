@@ -13,9 +13,9 @@ const M = defineMessages({
 });
 
 /** The permission questions of the open conversation, asked right above the composer instead of in a window over the app. */
-export function PermissionBar({ forSession }: { forSession?: string } = {}) {
+export function PermissionBar() {
 	const t = useT(M);
-	const sessionId = useStore((s) => forSession ?? s.session?.id);
+	const sessionId = useStore((s) => s.session?.id);
 	const queue = useStore((s) => s.uiQueue);
 	const [expanded, setExpanded] = useState(false);
 	const mine = queue.filter((q) => q.sessionId === sessionId && q.request.method === "permission" && (q.request as PermissionPrompt).kind !== "plan");
@@ -46,7 +46,7 @@ export function PermissionBar({ forSession }: { forSession?: string } = {}) {
 						<button type="button" onClick={() => answer("deny")} className="rounded-lg border border-ink-700 px-3 py-1 text-sm text-ink-200 hover:bg-ink-800">
 							{t("deny")}
 						</button>
-						<button type="button" autoFocus={!forSession} onClick={() => answer("allow")} className="rounded-lg bg-ink-100 px-3 py-1 text-sm font-medium text-ink-950 hover:opacity-85">
+						<button type="button" autoFocus={window === window.top} onClick={() => answer("allow")} className="rounded-lg bg-ink-100 px-3 py-1 text-sm font-medium text-ink-950 hover:opacity-85">
 							{t("allow")}
 						</button>
 					</div>

@@ -676,6 +676,7 @@ pub fn run() {
             runtimes::pm_status,
             runtimes::pm_install,
             runtimes::pm_uninstall,
+            tray::open_chat_window,
             tray::set_close_to_tray,
             tray::show_main_window,
             tray::tray_menu_action,

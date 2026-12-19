@@ -62,6 +62,43 @@ pub fn reveal_main_window(app: AppHandle) {
     reveal_main(&app);
 }
 
+/// A chat has a stable native label. Load the normal entry point (including for packaged assets).
+#[tauri::command]
+pub async fn open_chat_window(app: AppHandle, session_id: String) -> Result<(), String> {
+    if session_id.is_empty() || session_id.len() > 1024 {
+        return Err("Invalid chat id".into());
+    }
+    let label = format!("chat-{}", session_id.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let show = |w: &WebviewWindow| -> tauri::Result<()> {
+        w.unminimize()?;
+        w.show()?;
+        w.set_focus()
+    };
+    if let Some(w) = app.get_webview_window(&label) {
+        return show(&w).map_err(|e| e.to_string());
+    }
+    let id = serde_json::to_string(&session_id).map_err(|e| e.to_string())?;
+    let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::default())
+        .additional_browser_args(WEBVIEW_ARGS)
+        .disable_drag_drop_handler()
+        .initialization_script(format!("if(window===window.top)window.__BAMBAO_CHAT__={id};"))
+        .title("Bambao")
+        .inner_size(900.0, 820.0)
+        .min_inner_size(380.0, 400.0)
+        .decorations(cfg!(target_os = "macos"))
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    // Show on the first painted frame. A failed page must still expose the startup error.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        if matches!(w.is_visible(), Ok(false)) && !w.is_minimized().unwrap_or(false) {
+            let _ = w.show();
+        }
+    });
+    Ok(())
+}
+
 pub fn show_main(app: &AppHandle) {
     REVEALED.store(true, Ordering::SeqCst);
     hide_panel(app);

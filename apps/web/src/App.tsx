@@ -1,3 +1,4 @@
+import { useCenter } from "./lib/center.ts";
 import { CenterLoginDialog } from "./components/AccountView.tsx";
 import clsx from "clsx";
 import { LoaderCircle } from "lucide-react";
@@ -6,7 +7,7 @@ import { lazyView, preloadViewsWhenIdle } from "./lib/lazyView.ts";
 import { usePanelWidth } from "./lib/panelWidth.ts";
 import { PetLauncher } from "./components/PetLauncher.tsx";
 import { ResizeHandle } from "./components/ResizeHandle.tsx";
-import { detachedChat } from "./lib/store.ts";
+import { bindFocusChat, detachedChat, focusHost } from "./lib/store.ts";
 import { FocusPanel } from "./components/FocusPanel.tsx";
 import { ChatView } from "./components/ChatView.tsx";
 import { ProfileHost } from "./components/Profile.tsx";
@@ -278,8 +279,12 @@ function MobileDrawer({ enabled, open, onOpen, onClose, children }: { enabled: b
 /** Wide enough for the brand name beside the macOS traffic lights, the space switcher and the fold button. */
 const DEFAULT_SIDEBAR_WIDTH = 320;
 
-export function App() {
+function MainSync() {
 	useAutoSync();
+	return null;
+}
+
+export function App() {
 	const [target, setTarget] = useState<BackendTarget | null | undefined>(undefined);
 	const [bootError, setBootError] = useState<string | null>(null);
 	/** The local backend is waiting for components the installer leaves out (Node.js, the PI agent). */
@@ -302,7 +307,7 @@ export function App() {
 	}, [target, conn, booted]);
 	// The chat is on screen: fetch the other pages' code in the quiet moments after, so opening one never waits on it.
 	useEffect(() => {
-		if (booted) preloadViewsWhenIdle();
+		if (booted && !detachedChat) preloadViewsWhenIdle();
 	}, [booted]);
 	// Last resort only: start_local_backend itself gives up after 90 s and then lands on the connect chooser.
 	useEffect(() => {
@@ -367,6 +372,10 @@ export function App() {
 	}, []);
 
 	const boot = useCallback((afterInstall = false) => {
+		if (focusHost) {
+			setTarget(focusHost.store.getState().client?.target ?? null);
+			return;
+		}
 		discoverBackend().then(
 			(next) => {
 				setBootError(null);
@@ -394,6 +403,14 @@ export function App() {
 
 	useEffect(() => {
 		if (!target) return;
+		if (focusHost && detachedChat) {
+			const center = focusHost.center;
+			const syncAccount = () => useCenter.setState({ status: center.getState().status });
+			syncAccount();
+			const off = center.subscribe(syncAccount);
+			const unbind = bindFocusChat(focusHost, detachedChat);
+			return () => { off(); unbind(); };
+		}
 		const client = new BambaoClient(target);
 		client.onSession = (token) => saveSession(target, token);
 		client.onState((s) => {
@@ -419,7 +436,7 @@ export function App() {
 	const installingUpdate = useUpdater((s) => s.phase === "installing" && s.downloaded);
 	const [recovery, setRecovery] = useState<Recovery>({ state: "idle" });
 	useEffect(() => {
-		if (installingUpdate || !target || target.label !== "local" || conn !== "closed") {
+		if (focusHost || installingUpdate || !target || target.label !== "local" || conn !== "closed") {
 			if (conn === "open") setRecovery({ state: "idle" });
 			return;
 		}
@@ -475,7 +492,7 @@ export function App() {
 
 	const closeToTray = usePrefs((p) => p.closeToTray);
 	useEffect(() => {
-		if (!isDesktopShell()) return;
+		if (detachedChat || !isDesktopShell()) return;
 		void import("@tauri-apps/api/core").then(({ invoke }) => invoke("set_close_to_tray", { enabled: closeToTray })).catch(() => undefined);
 	}, [closeToTray]);
 
@@ -567,7 +584,7 @@ export function App() {
 	);
 	return (
 		<div className={split ? "forge-bg flex h-full" : "forge-bg flex h-full flex-col"}>
-			{!detachedChat && <PetLauncher />}
+			{!detachedChat && <><MainSync /><PetLauncher /></>}
 			{split ? (
 				<>
 					<div className="relative flex shrink-0 animate-slide-in flex-col" style={{ width: sb.width ?? DEFAULT_SIDEBAR_WIDTH }}>
@@ -589,19 +606,19 @@ export function App() {
 					<ConnectionBanner recovery={recovery} />
 					<div className="relative flex min-h-0 flex-1">
 						{/* The phone drawer covers the whole screen height, title bar included, and brings its own header (as on the desktop). */}
-						<MobileDrawer enabled={!detachedChat && isMobile} open={!detachedChat && sidebar && isMobile} onOpen={() => setSidebar(true)} onClose={() => setSidebar(false)}>
+						{!detachedChat && <MobileDrawer enabled={isMobile} open={!detachedChat && sidebar && isMobile} onOpen={() => setSidebar(true)} onClose={() => setSidebar(false)}>
 							<SidebarHeader onToggleSidebar={toggle} />
 							<div className="flex min-h-0 flex-1">
 								<Sidebar target={target} onDisconnect={() => setTarget(null)} />
 							</div>
-						</MobileDrawer>
+						</MobileDrawer>}
 						{page}
 					</div>
 				</>
 			)}
 			<DialogHost />
 			<CenterLoginDialog />
-			<ProfileHost />
+			{!detachedChat && <ProfileHost />}
 			<AppDialogHost />
 			<ContextMenuHost />
 			{!detachedChat && <UpdateDialog remote={target.label !== "local"} />}

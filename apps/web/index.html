@@ -119,11 +119,11 @@
     <script>
       (function () {
         var el = document.getElementById("splash");
-        if (window.__BAMBAO_PANEL__) return el.remove();
+        if (window.__BAMBAO_PANEL__ || (window !== window.top && new URLSearchParams(location.search).has("tile"))) return el.remove();
         // Desktop: the window starts hidden (WebView2 paints white while it boots); show it now that there is something to see.
         function reveal() {
           var t = window.__TAURI_INTERNALS__;
-          if (t && t.invoke) try { t.invoke("reveal_main_window").catch(function () {}); } catch (e) {}
+          if (window === window.top && !window.__BAMBAO_CHAT__ && t && t.invoke) try { t.invoke("reveal_main_window").catch(function () {}); } catch (e) {}
         }
         var p = {};
         try { p = JSON.parse(localStorage.getItem("bambao.prefs") || localStorage.getItem("prometheus.prefs") || "{}") || {}; } catch (e) {}

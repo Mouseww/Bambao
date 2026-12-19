@@ -1,6 +1,7 @@
 import "./lib/legacy-storage.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { focusHost } from "./lib/store.ts";
 import { App } from "./App.tsx";
 import { PanelApp } from "./components/PanelApp.tsx";
 import { PetApp } from "./components/PetApp.tsx";
@@ -31,5 +32,13 @@ if (isTrayMenu || isPet) {
 }
 
 installSpotlight();
-watchFullscreen();
-createRoot(document.getElementById("root") as HTMLElement).render(<StrictMode>{isPet ? <PetApp floating={!("__TAURI_INTERNALS__" in window)} /> : isTrayMenu ? <TrayMenuApp /> : isPanel ? <PanelApp /> : <App />}</StrictMode>);
+if (window === window.top) watchFullscreen();
+if ((window as Window & { __BAMBAO_CHAT__?: string }).__BAMBAO_CHAT__) {
+	void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
+		const win = getCurrentWindow();
+		requestAnimationFrame(() => void win.show().then(() => win.setFocus()).catch(console.error));
+	});
+}
+const root = createRoot(document.getElementById("root") as HTMLElement);
+if (focusHost) focusHost.unmount = () => root.unmount();
+root.render(<StrictMode>{isPet ? <PetApp floating={!("__TAURI_INTERNALS__" in window)} /> : isTrayMenu ? <TrayMenuApp /> : isPanel ? <PanelApp /> : <App />}</StrictMode>);

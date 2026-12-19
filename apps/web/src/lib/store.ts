@@ -213,7 +213,16 @@ export interface PendingQuestion {
 	at: number;
 }
 
-export const detachedChat = new URLSearchParams(globalThis.location?.search).get("focusChat");
+export type FocusFrame = HTMLIFrameElement & { focusHost?: {
+	store: typeof useStore;
+	center: typeof import("./center.ts").useCenter;
+	open: typeof openSession;
+	detach: (id: string) => Promise<void>;
+	unmount?: () => void;
+} };
+const query = new URLSearchParams(globalThis.location?.search);
+export const detachedChat = (globalThis as { __BAMBAO_CHAT__?: string }).__BAMBAO_CHAT__ || query.get("focusChat");
+export const focusHost = query.has("tile") && detachedChat ? (window.frameElement as FocusFrame | null)?.focusHost : undefined;
 export type View = "focus" | "chat" | "groups" | "studio" | "knowledge" | "memory" | "automations" | "flows" | "git" | "settings" | { panel: string };
 
 interface State {
@@ -705,7 +714,7 @@ export function fromSnapshot(s: SessionSnapshot): ActiveSession {
 function leave(previous: ActiveSession | null, nextId: string): void {
 	if (!previous || previous.id === nextId) return;
 	const client = get().client;
-	if (!previous.preview) client?.unsubscribe(previous.id);
+	if (!previous.preview && !focusHost) client?.unsubscribe(previous.id);
 	remember(previous);
 	// An untouched new-chat session is never listed, so nothing else would ever release it.
 	if (previous.messages.length === 0 && !previous.isStreaming) void client?.rpc("session.close", { sessionId: previous.id }).catch(() => undefined);
@@ -716,7 +725,7 @@ function activate(snapshot: SessionSnapshot): void {
 	const client = get().client;
 	const previous = get().session;
 	leave(previous, snapshot.id);
-	client?.subscribe(snapshot.id);
+	if (!focusHost) client?.subscribe(snapshot.id);
 	buffer = [];
 	const runs = snapshot.subagents ?? [];
 	set((s) => ({
@@ -739,7 +748,7 @@ function activate(snapshot: SessionSnapshot): void {
 	const fromElsewhere = previous && ((previous.runtime ?? "pi") !== "pi" || isSharedChat(previous.id));
 	if (runtime !== "pi" || isSharedChat(snapshot.id) || fromElsewhere) void refreshSessionModels(runtime, snapshot.agent, snapshot.id);
 	if (!detachedChat) localStorage.setItem("bambao.lastSession", snapshot.id);
-	if (snapshot.workspaceId) {
+	if (snapshot.workspaceId && !focusHost) {
 		if (!detachedChat) localStorage.setItem("bambao.lastWorkspace", snapshot.workspaceId);
 		void loadWorkspaceSessions(snapshot.workspaceId);
 	}
@@ -2158,6 +2167,52 @@ export async function dismissPackageJob(id: string): Promise<void> {
 	await pluginCall("packages", "dismiss", { id });
 }
 
+
+/** Each tile has an isolated store. Its lease must not unsubscribe the main chat. */
+export function bindFocusChat(host: NonNullable<typeof focusHost>, id: string): () => void {
+	const client = host.store.getState().client;
+	if (!client) return () => {};
+	let disposed = false;
+	const release = client.preview(id);
+	const sync = (s: State, prev?: State) => {
+		if (prev && s.conn === prev.conn && s.sessions === prev.sessions && s.workspaces === prev.workspaces && s.plugins === prev.plugins &&
+			s.hostSettings === prev.hostSettings && s.hostInfo === prev.hostInfo && s.runtimes === prev.runtimes && s.gateways === prev.gateways && s.assistant === prev.assistant) return;
+		set({ client, conn: s.conn, sessions: s.sessions, workspaces: s.workspaces, plugins: s.plugins,
+			hostSettings: s.hostSettings, hostInfo: s.hostInfo, runtimes: s.runtimes, gateways: s.gateways,
+			assistant: s.assistant, space: sessionSpace({ cwd: s.sessions.find((x) => x.id === id)?.cwd ?? "" }, s.assistant?.home ?? null) });
+	};
+	sync(host.store.getState());
+	const unsubscribe = host.store.subscribe(sync);
+	const offFrame = client.onFrame((frame) => {
+		if (frame.type === "event" && frame.sessionId === id) {
+			if (frame.event.type === "ask_update" || frame.event.type === "ask_delta") return handleAskEvent(id, frame.event);
+			speedTracker.feed(id, frame.event, Date.now());
+			if (frame.event.type === "freehand_tidied" || frame.event.type === "messages_reset") void refreshFreehand(id);
+			if (get().session?.id === id) enqueue(frame.event);
+		} else if ((frame.type === "ui.request" || frame.type === "ui.resolved") && frame.sessionId === id) handleFrame(frame);
+	});
+	const load = async () => {
+		void refreshModels();
+		await openSession(id);
+		if (disposed) client.releaseUnused(id);
+		else set({ booted: true });
+	};
+	const offState = client.onState((conn) => { if (conn === "open") void load(); });
+	if (client.state === "open") void load();
+	const dispose = () => {
+		if (disposed) return;
+		disposed = true;
+		openSeq++;
+		unsubscribe();
+		offState();
+		offFrame();
+		release();
+		window.removeEventListener("pagehide", dispose);
+	};
+	// A removed frame releases all listeners through the React root cleanup.
+	window.addEventListener("pagehide", dispose);
+	return dispose;
+}
 
 export function bindClient(client: BambaoClient): () => void {
 	set({ client, conn: client.state });
