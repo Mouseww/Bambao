@@ -119,7 +119,7 @@
     <script>
       (function () {
         var el = document.getElementById("splash");
-        if (window.__BAMBAO_PANEL__ || (window !== window.top && new URLSearchParams(location.search).has("tile"))) return el.remove();
+        if (window.__BAMBAO_PANEL__ || window.__BAMBAO_CHAT__ || new URLSearchParams(location.search).get("focusChat")) return el.remove();
         // Desktop: the window starts hidden (WebView2 paints white while it boots); show it now that there is something to see.
         function reveal() {
           var t = window.__TAURI_INTERNALS__;

@@ -4,7 +4,7 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState }
 import { createPortal } from "react-dom";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { ModePicker } from "./ModePicker.tsx";
-import { cancelWorkspaceWait, chooseWorkspace, draftWorktreeOn, pluginActive, useStore } from "../lib/store.ts";
+import { cancelWorkspaceWait, detachedChat, focusHost, refreshRuntimes, chooseWorkspace, draftWorktreeOn, pluginActive, useStore } from "../lib/store.ts";
 import { BranchPicker } from "./BranchPicker.tsx";
 import { ContextModeRow } from "./ContextModeRow.tsx";
 import { RuntimeMenu, useSelectedRuntime } from "./RuntimeMenu.tsx";
@@ -111,7 +111,10 @@ export function RunSettings({ newChat, personal, compact = false }: { newChat: b
 		<div ref={ref} className="relative flex min-w-0 shrink items-center">
 			<button
 				type="button"
-				onClick={() => setOpen(!open)}
+				onClick={() => {
+					if (!open && detachedChat && !focusHost && !useStore.getState().runtimes.length) void refreshRuntimes();
+					setOpen(!open);
+				}}
 				aria-expanded={open}
 				title={pending ? (worktree ? t("preparingWorktree") : t("preparing")) : (workspace?.path ?? t("title"))}
 				className={clsx(

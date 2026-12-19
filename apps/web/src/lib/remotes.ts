@@ -174,6 +174,27 @@ function blank(entry: SavedShare): RemoteShare {
 	return { id: entry.id, name: entry.name, url: entry.url, conn: "connecting", workspaces: [], sessions: [], runtimes: [] };
 }
 
+// Remember only the grant id, so a separate WebView can route its first request without listing every device.
+export function rememberChatOwner(sessionId: string): void {
+	const key = `bambao.chatOwner.${sessionId}`;
+	const owner = owners.get(sessionId);
+	if (owner) localStorage.setItem(key, owner);
+	else localStorage.removeItem(key);
+}
+
+export function initChatRemote(main: BambaoClient, sessionId: string): void {
+	const id = localStorage.getItem(`bambao.chatOwner.${sessionId}`);
+	if (!id) return;
+	const entry = loadSaved().find((s) => s.id === id);
+	if (!entry) throw new Error("Shared workspace unavailable");
+	home = main;
+	owners.set(sessionId, id);
+	started.add(sessionId);
+	main.router = { clientFor: (sid) => clients.get(owners.get(sid) ?? "") };
+	useRemotes.setState({ remotes: [blank(entry)] });
+	connect(entry);
+}
+
 /** Called once with the main client: routes shared chats through it and connects every saved share. */
 export function initRemotes(main: BambaoClient): void {
 	home = main;

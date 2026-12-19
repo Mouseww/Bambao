@@ -1,6 +1,6 @@
 import { setSplashStatus } from "./splash.ts";
 import { speedTracker } from "./speed.ts";
-import { initRemotes } from "./remotes.ts";
+import { initChatRemote, initRemotes } from "./remotes.ts";
 import { type Attachment, toWire } from "./attachments.ts";
 import { uuid } from "./uuid.ts";
 import { notifyTurnDone } from "./notify.ts";
@@ -610,6 +610,7 @@ export function handleFrame(frame: ServerFrame): void {
 			set((s) => ({ uiQueue: s.uiQueue.filter((q) => q.request.id !== frame.requestId) }));
 			return;
 		case "sessions.changed":
+			if (detachedChat) return;
 			void refreshSessions();
 			void refreshWorkspaces();
 			return;
@@ -748,8 +749,8 @@ function activate(snapshot: SessionSnapshot): void {
 	const fromElsewhere = previous && ((previous.runtime ?? "pi") !== "pi" || isSharedChat(previous.id));
 	if (runtime !== "pi" || isSharedChat(snapshot.id) || fromElsewhere) void refreshSessionModels(runtime, snapshot.agent, snapshot.id);
 	if (!detachedChat) localStorage.setItem("bambao.lastSession", snapshot.id);
-	if (snapshot.workspaceId && !focusHost) {
-		if (!detachedChat) localStorage.setItem("bambao.lastWorkspace", snapshot.workspaceId);
+	if (snapshot.workspaceId && !detachedChat) {
+		localStorage.setItem("bambao.lastWorkspace", snapshot.workspaceId);
 		void loadWorkspaceSessions(snapshot.workspaceId);
 	}
 	void refreshCommands();
@@ -2217,7 +2218,8 @@ export function bindFocusChat(host: NonNullable<typeof focusHost>, id: string): 
 export function bindClient(client: BambaoClient): () => void {
 	set({ client, conn: client.state });
 	// Workspaces shared with us by other machines: their chats are routed through this client.
-	initRemotes(client);
+	if (detachedChat) initChatRemote(client, detachedChat);
+	else initRemotes(client);
 	const offFrame = client.onFrame(handleFrame);
 	const offSpace = useStore.subscribe(followSession);
 	const offDraft = useStore.subscribe(followDraft);
@@ -2236,6 +2238,25 @@ export function bindClient(client: BambaoClient): () => void {
 }
 
 async function onConnected(): Promise<void> {
+	if (detachedChat) {
+		// One chat, no sidebar or global discovery. Restore the session before fetching optional controls.
+		const client = get().client;
+		await openSession(detachedChat);
+		if (client !== get().client || get().conn !== "open") return;
+		set({ booted: true });
+		const session = get().session;
+		if (!session) return;
+		if ((session.runtime ?? "pi") === "pi" && !isSharedChat(session.id)) void refreshModels();
+		void refreshHostSettings();
+		void refreshHostInfo();
+		void refreshGateways();
+		void refreshPlugins().then(refreshAssistant).then(() => {
+			const s = get();
+			if (s.session && s.assistant) set({ space: sessionSpace(s.session, s.assistant.home) });
+		});
+		void import("./center.ts").then(({ loadCenter }) => loadCenter());
+		return;
+	}
 	// The agent list is the one slow answer: the server starts every agent to check it is usable (a handshake takes seconds), and
 	// the first screen does not need it. It fills in afterwards and the untouched new-chat page then re-picks its agent.
 	void refreshRuntimes().then(resetDraftAgent);
@@ -2247,12 +2268,6 @@ async function onConnected(): Promise<void> {
 	setSplashStatus("正在读取项目、模型和插件…", "Loading projects, models and plugins…");
 	await Promise.all([refreshSessions(), refreshModels(), refreshWorkspaces(), refreshPlugins(), refreshHostSettings(), refreshHostInfo(), refreshPackageJobs(), refreshGateways()]);
 	await Promise.all([refreshAssistant(), refreshGroupsInfo()]);
-	if (detachedChat) {
-		void import("./center.ts").then(({ loadCenter }) => loadCenter());
-		await openSession(detachedChat);
-		set({ booted: true });
-		return;
-	}
 	const current = get().session;
 	const target = current?.id ?? (get().booted ? null : localStorage.getItem("bambao.lastSession"));
 	let exists = target && get().sessions.some((s) => s.id === target && !s.archived);

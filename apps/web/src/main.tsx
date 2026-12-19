@@ -1,11 +1,7 @@
 import "./lib/legacy-storage.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { focusHost } from "./lib/store.ts";
-import { App } from "./App.tsx";
-import { PanelApp } from "./components/PanelApp.tsx";
-import { PetApp } from "./components/PetApp.tsx";
-import { TrayMenuApp } from "./components/TrayMenuApp.tsx";
+import { detachedChat, focusHost } from "./lib/store.ts";
 import { installBackHandler } from "./lib/back.ts";
 import { installGlobalGuards } from "./lib/links.ts";
 import { installSpotlight } from "./lib/spotlight.ts";
@@ -41,4 +37,24 @@ if ((window as Window & { __BAMBAO_CHAT__?: string }).__BAMBAO_CHAT__) {
 }
 const root = createRoot(document.getElementById("root") as HTMLElement);
 if (focusHost) focusHost.unmount = () => root.unmount();
-root.render(<StrictMode>{isPet ? <PetApp floating={!("__TAURI_INTERNALS__" in window)} /> : isTrayMenu ? <TrayMenuApp /> : isPanel ? <PanelApp /> : <App />}</StrictMode>);
+async function start() {
+	if (isPet) {
+		const { PetApp } = await import("./components/PetApp.tsx");
+		return <PetApp floating={!("__TAURI_INTERNALS__" in window)} />;
+	}
+	if (isTrayMenu) {
+		const { TrayMenuApp } = await import("./components/TrayMenuApp.tsx");
+		return <TrayMenuApp />;
+	}
+	if (isPanel) {
+		const { PanelApp } = await import("./components/PanelApp.tsx");
+		return <PanelApp />;
+	}
+	if (detachedChat && !focusHost) {
+		const { ChatWindow } = await import("./components/ChatWindow.tsx");
+		return <ChatWindow />;
+	}
+	const { App } = await import("./App.tsx");
+	return <App />;
+}
+void start().then((page) => root.render(<StrictMode>{page}</StrictMode>));

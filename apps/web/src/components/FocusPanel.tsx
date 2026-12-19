@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, Columns2, Grid2X2, LayoutPanelLeft, PictureInPicture2, Plus, Rows2, Star, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { rememberChatOwner } from "../lib/remotes.ts";
 import { isDesktopShell } from "../lib/backend.ts";
 import { layouts, useFocus } from "../lib/focus.ts";
 import { defineMessages, tr, useT } from "../lib/i18n.ts";
@@ -23,6 +24,7 @@ const icons = { 2: Columns2, 3: LayoutPanelLeft, 4: Grid2X2, 6: Rows2 };
 async function detach(id: string) {
 	if (focusHost) return focusHost.detach(id);
 	try {
+		rememberChatOwner(id);
 		if (isDesktopShell()) {
 			const { invoke } = await import("@tauri-apps/api/core");
 			await invoke("open_chat_window", { sessionId: id });
