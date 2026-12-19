@@ -199,7 +199,7 @@ describe("knownTools", () => {
 	// Importing the tool factory pulls in the whole PI catalog, which takes seconds on a cold cache.
 	it("lists the tools PI and the plugins actually provide", { timeout: 30_000 }, async () => {
 		const { knownTools } = await import("../src/tools.ts");
-		const names = knownTools();
+		const names = await knownTools();
 		// Present on every platform, so a broken factory import cannot pass silently.
 		for (const name of ["read", "write", "edit", "bash", "powershell", "grep", "todo_write"]) expect(names).toContain(name);
 		expect(new Set(names).size).toBe(names.length);
@@ -207,7 +207,7 @@ describe("knownTools", () => {
 
 	it("every tool a shipped mode names really exists", async () => {
 		const { knownTools } = await import("../src/tools.ts");
-		const names = new Set(knownTools());
+		const names = new Set(await knownTools());
 		for (const mode of seed().modes) {
 			for (const tool of mode.tools) expect(names.has(tool), `${mode.id} names unknown tool ${tool}`).toBe(true);
 		}

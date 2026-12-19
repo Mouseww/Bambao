@@ -134,7 +134,9 @@ export class PiRuntime implements AgentRuntime {
 			})();
 			// The usage index reads in slices and yields between them, so it can run alongside whatever the user does.
 			void this.warming.then(() => this.collectUsage(0)).catch(() => undefined);
-		}, 300);
+		// Not at once: the warm-up loads a lot of code on the one event loop, and the first screen's requests (which start
+		// right as the server comes up) would wait behind it. A new chat that opens sooner just waits for it, as before.
+		}, 4000);
 		timer.unref?.();
 	}
 

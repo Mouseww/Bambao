@@ -103,9 +103,6 @@ const M = defineMessages({
 		cmdFetch: "请求 {x}",
 		toolTodo: "更新任务清单",
 		toolOther: "使用 {x}",
-		subRun: "派发子代理 {x}",
-		subWait: "等待子代理 {x}",
-		subCtl: "管理子代理 {x}",
 		chars: "{n} 字",
 		aborted: "— 已中断",
 		compacted: "上下文已压缩",
@@ -178,9 +175,6 @@ const M = defineMessages({
 		cmdFetch: "Requested {x}",
 		toolTodo: "Updated the task list",
 		toolOther: "Used {x}",
-		subRun: "Started subagent {x}",
-		subWait: "Waiting for subagent {x}",
-		subCtl: "Managing subagent {x}",
 		chars: "{n} chars",
 		aborted: "— Stopped",
 		compacted: "Context compacted",
@@ -405,7 +399,7 @@ function describeCommand(t: Say, command: string): string {
 }
 
 /** One readable line for a tool call: the model's own description when it gave one, else built from the tool and its arguments. */
-function describeTool(t: (k: "toolRead" | "toolWrite" | "toolEdit" | "toolSearch" | "toolFind" | "toolFetch" | "toolRun" | "toolRunBare" | "toolTodo" | "toolOther" | "subRun" | "subWait" | "subCtl" | "cmdView" | "cmdSearch" | "cmdList" | "cmdGit" | "cmdTypecheck" | "cmdTest" | "cmdBuild" | "cmdLint" | "cmdInstall" | "cmdScriptEdit" | "cmdScript" | "cmdDelete" | "cmdMove" | "cmdCopy" | "cmdMkdir" | "cmdFetch", v: Record<string, string | number>) => string, name: string, args: Record<string, unknown> | undefined): string {
+function describeTool(t: (k: "toolRead" | "toolWrite" | "toolEdit" | "toolSearch" | "toolFind" | "toolFetch" | "toolRun" | "toolRunBare" | "toolTodo" | "toolOther" | "cmdView" | "cmdSearch" | "cmdList" | "cmdGit" | "cmdTypecheck" | "cmdTest" | "cmdBuild" | "cmdLint" | "cmdInstall" | "cmdScriptEdit" | "cmdScript" | "cmdDelete" | "cmdMove" | "cmdCopy" | "cmdMkdir" | "cmdFetch", v: Record<string, string | number>) => string, name: string, args: Record<string, unknown> | undefined): string {
 	const str = (k: string) => (typeof args?.[k] === "string" ? (args[k] as string) : "");
 	const own = str("description");
 	if (own) return trim(own, 100);
@@ -421,12 +415,6 @@ function describeTool(t: (k: "toolRead" | "toolWrite" | "toolEdit" | "toolSearch
 	if ((n === "bash" || n === "shell") && str("command")) return describeCommand(t, str("command"));
 	if (n === "bash" || n === "shell") return t("toolRunBare", {});
 	if (n === "todo_write" || n === "todowrite" || n === "update_plan") return t("toolTodo", {});
-	if (n === "subagent") {
-		const action = str("action") || "run";
-		const model = str("model").split("/").pop() ?? "";
-		const who = [str("agent"), model].filter(Boolean).join(" · ") || (Array.isArray(args?.tasks) && args.tasks.length ? `×${args.tasks.length}` : "");
-		return t(action === "run" ? "subRun" : action === "wait" ? "subWait" : "subCtl", { x: who }).trim();
-	}
 	// Never show raw arguments here; they open underneath the row.
 	const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
 	return t("toolOther", { x: (mcp ? `${mcp[1]} · ${mcp[2]}` : name).replace(/[_-]+/g, " ") });
@@ -494,46 +482,10 @@ function Pondering() {
 }
 
 /** A call's arguments with no boxes: a command reads like a shell line, other text as written (real line breaks, no JSON escapes), the rest as JSON. */
-/** Result of a subagent call: one block per run ("## agent (call id) — state"), id shortened, body as markdown. */
-function SubagentOutput({ text }: { text: string }) {
-	const parts = text.split(/^(?=## \S+ \()/m).filter((x) => x.trim());
-	return (
-		<div className="max-h-[45dvh] min-w-0 space-y-3 overflow-auto md:max-h-96">
-			{parts.map((part, i) => {
-				const m = /^## (\S+) \((.*?)\) — (\w+)[^\n]*\n?([\s\S]*)$/.exec(part);
-				if (!m) return <pre key={i} className="font-mono text-xs break-words whitespace-pre-wrap text-ink-300">{part}</pre>;
-				const [, agent, id, state, body] = m;
-				const ok = state === "completed";
-				const shortId = (id ?? "").length > 20 ? `${(id ?? "").slice(0, 10)}…${(id ?? "").slice(-4)}` : id;
-				return (
-					<div key={i} className="min-w-0">
-						<div className="mb-1 flex items-center gap-2 text-xs">
-							<span className="font-mono font-medium text-ink-200">{agent}</span>
-							<span className={clsx("rounded-full px-2 text-[11px]", ok ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400")}>{state}</span>
-							<span className="font-mono text-[11px] text-ink-600" title={id}>{shortId}</span>
-						</div>
-						<div className="min-w-0 border-l-2 border-ink-700 pl-3 text-sm">
-							<Markdown text={(body ?? "").trim()} />
-						</div>
-					</div>
-				);
-			})}
-		</div>
-	);
-}
-
-/** The subagent run a management call (wait/status/…) is aimed at, when the chat knows it. */
-function managedRun(args: Record<string, unknown> | undefined) {
-	const id = typeof args?.id === "string" ? args.id : "";
-	if (!id) return undefined;
-	return useStore.getState().session?.subagents.find((r) => r.id === id);
-}
-
 function InputFields({ args }: { args: unknown }) {
 	const pre = "min-w-0 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-ink-100";
 	if (!args || typeof args !== "object" || Array.isArray(args)) return <pre className={pre}>{JSON.stringify(args, null, 2)}</pre>;
-	// Unset parameters (empty text, [], null) are noise; long ids are shortened.
-	const entries = Object.entries(args).filter(([, v]) => !(v == null || v === "" || (Array.isArray(v) && v.length === 0))).map(([k, v]): [string, unknown] => [k, k === "id" && typeof v === "string" && v.length > 24 ? `${v.slice(0, 12)}…${v.slice(-6)}` : v]);
+	const entries = Object.entries(args);
 	if (!entries.length) return <pre className={pre}>{"{}"}</pre>;
 	return (
 		<div className="min-w-0 space-y-1.5">
@@ -641,11 +593,7 @@ function ToolCard({ call, run, result }: { call: ToolCallContent; run?: ToolRun;
 					{output && (
 						<div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-2 border-t border-ink-800 py-2.5 pr-3.5 pl-10">
 							<div className={clsx("pt-0.5 font-mono text-[10px] font-semibold tracking-widest", status === "error" ? "text-rose-400" : "text-emerald-400")}>OUT</div>
-							{call.name === "subagent" && /^## \S+ \(/m.test(output) ? (
-								<SubagentOutput text={output} />
-							) : (
-								<pre className="max-h-[45dvh] min-w-0 overflow-auto font-mono text-xs break-words whitespace-pre-wrap text-ink-300 md:max-h-80">{output}</pre>
-							)}
+							<pre className="max-h-[45dvh] min-w-0 overflow-auto font-mono text-xs break-words whitespace-pre-wrap text-ink-300 md:max-h-80">{output}</pre>
 						</div>
 					)}
 				</div>
@@ -821,10 +769,7 @@ function AssistantBlock({
 				const card = <ToolCard key={block.id || i} call={block} run={tools[block.id]} result={results.get(block.id)} />;
 				if (block.name === "subagent") {
 					flush();
-					// wait/status/ask/send on a known run fold into that run's card (a count badge); only a failed one keeps its own row.
-					const act = typeof block.arguments?.action === "string" ? block.arguments.action : "run";
-					if (act !== "run" && act !== "list" && act !== "stop" && !results.get(block.id)?.isError && tools[block.id]?.status !== "error" && managedRun(block.arguments)) return;
-					out.push(<SubagentCard key={block.id || i} callId={block.id} args={block.arguments} fallback={card} />);
+					out.push(<SubagentCard key={block.id || i} callId={block.id} fallback={card} />);
 					return;
 				}
 				if (isChoiceTool(block.name)) {

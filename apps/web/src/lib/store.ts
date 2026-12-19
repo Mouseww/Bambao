@@ -561,7 +561,10 @@ function enqueue(e: SessionEvent): void {
 	buffer.push(e);
 	if (!scheduled) {
 		scheduled = true;
+		// Animation frames do not fire while the window is covered, minimised or the page is busy: events would pile up and
+		// then appear several steps at once. The timer flushes them anyway; whichever comes first runs, the other finds nothing.
 		requestAnimationFrame(flush);
+		setTimeout(flush, 80);
 	}
 }
 

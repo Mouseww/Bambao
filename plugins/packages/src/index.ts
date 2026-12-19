@@ -1,5 +1,4 @@
-// Optional: PI packages are managed by the PI agent, which may not be installed.
-const pi = await import("@earendil-works/pi-coding-agent").catch(() => undefined);
+import type { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { definePlugin } from "@bambao/plugin-sdk";
 import type { PackageInfo, PackageJob, PackageSearchPage, PackageUpdateInfo } from "@bambao/protocol";
 import { captureCommandOutput } from "./capture.ts";
@@ -20,20 +19,36 @@ export default definePlugin({
 	name: "packages",
 	version: "0.1.0",
 	setup(ctx) {
-		if (!pi) {
-			ctx.log.warn("PI Agent 未安装，PI 扩展包管理不可用");
-			return;
-		}
-		const { SettingsManager, DefaultPackageManager } = pi;
 		const registry = resolveRegistry(ctx.settings.registry);
-		const settings = SettingsManager.create(ctx.cwd, ctx.agentDir);
-		const manager = new DefaultPackageManager({ cwd: ctx.cwd, agentDir: ctx.agentDir, settingsManager: settings });
-
-		// npm/git operations rewrite settings.json and node_modules, so they run one at a time in the background.
 		const jobs = new JobTracker(explainFailure);
-		if (!captureCommandOutput(manager, (chunk) => jobs.append(chunk))) ctx.log.warn("无法捕获 npm 输出，安装失败时只能显示退出码");
+		// Optional: PI packages are managed by the PI agent, which may not be installed. The package is big, so it loads on the
+		// first call that needs it, not while the server starts.
+		interface Core {
+			settings: SettingsManager;
+			manager: DefaultPackageManager;
+		}
+		let core: Promise<Core | undefined> | undefined;
+		const load = () =>
+			(core ??= import("@earendil-works/pi-coding-agent")
+				.then(({ SettingsManager, DefaultPackageManager }): Core => {
+					const settings = SettingsManager.create(ctx.cwd, ctx.agentDir);
+					const manager = new DefaultPackageManager({ cwd: ctx.cwd, agentDir: ctx.agentDir, settingsManager: settings });
+					// npm/git operations rewrite settings.json and node_modules, so they run one at a time in the background.
+					if (!captureCommandOutput(manager, (chunk) => jobs.append(chunk))) ctx.log.warn("无法捕获 npm 输出，安装失败时只能显示退出码");
+					return { settings, manager };
+				})
+				.catch(() => {
+					ctx.log.warn("PI Agent 未安装，PI 扩展包管理不可用");
+					return undefined;
+				}));
+		const need = async (): Promise<Core> => {
+			const c = await load();
+			if (!c) throw new Error("PI Agent 未安装，PI 扩展包管理不可用");
+			return c;
+		};
 
 		const list = async (): Promise<PackageInfo[]> => {
+			const { settings, manager } = await need();
 			await settings.reload();
 			return manager.listConfiguredPackages().map((p) => {
 				const manifest = p.installedPath ? readManifest(p.installedPath) : undefined;
@@ -51,6 +66,7 @@ export default definePlugin({
 		};
 
 		const apply = async () => {
+			const { settings } = await need();
 			await settings.flush();
 			await ctx.reloadSessions();
 		};
@@ -73,6 +89,7 @@ export default definePlugin({
 		ctx.rpc("install", (params): PackageJob => {
 			const source = normalizeSource(params.source);
 			return jobs.run("install", source, typeof params.label === "string" && params.label ? params.label.slice(0, 120) : fallbackName(source), async () => {
+				const { settings, manager } = await need();
 				await settings.reload();
 				await manager.installAndPersist(source);
 				await apply();
@@ -83,6 +100,7 @@ export default definePlugin({
 			if (typeof params.source !== "string") throw new Error("缺少 source");
 			const source = params.source;
 			return jobs.run("remove", source, fallbackName(source), async () => {
+				const { settings, manager } = await need();
 				await settings.reload();
 				const configured = manager.listConfiguredPackages().find((p) => p.scope === "user" && p.source === source);
 				if (!configured) throw new Error("该包不在已安装列表中");
@@ -94,6 +112,7 @@ export default definePlugin({
 		ctx.rpc("update", (params): PackageJob => {
 			const source = typeof params.source === "string" ? params.source : undefined;
 			return jobs.run("update", source ?? "*", source ? fallbackName(source) : "*", async () => {
+				const { settings, manager } = await need();
 				await settings.reload();
 				if (source && !manager.listConfiguredPackages().some((p) => p.source === source)) throw new Error("该包不在已安装列表中");
 				await manager.update(source);
@@ -109,6 +128,7 @@ export default definePlugin({
 		});
 
 		ctx.rpc("checkUpdates", async (): Promise<PackageUpdateInfo[]> => {
+			const { settings, manager } = await need();
 			await settings.reload();
 			const updates = await manager.checkForAvailableUpdates();
 			return updates.map((u) => ({ source: u.source, name: u.displayName, scope: u.scope, type: u.type }));

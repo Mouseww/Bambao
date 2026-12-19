@@ -1,5 +1,5 @@
-// Optional: without the PI packages the static list below is all there is.
-const pi = await import("@earendil-works/pi-coding-agent").catch(() => undefined);
+// Optional: without the PI packages the static list below is all there is. Loaded on first use, not while the server starts.
+const loadPi = () => import("@earendil-works/pi-coding-agent").catch(() => undefined);
 
 /**
  * Tools a mode can name, listed statically.
@@ -32,8 +32,9 @@ const PLUGIN_TOOLS = [
 let cache: string[] | undefined;
 
 /** Every tool name a mode may restrict to, sorted and de-duplicated. */
-export function knownTools(): string[] {
+export async function knownTools(): Promise<string[]> {
 	if (cache) return cache;
+	const pi = await loadPi();
 	const names = new Set<string>(PLUGIN_TOOLS);
 	try {
 		for (const t of pi?.createCodingTools(process.cwd()) ?? []) names.add(t.name);

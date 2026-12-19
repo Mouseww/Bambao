@@ -23,6 +23,8 @@ export class GitTimeoutError extends Error {}
 
 const GIT_TIMEOUT_MS = 120_000;
 const FETCH_TIMEOUT_MS = 20_000;
+/** Read-only questions to git (is this a repo, which commit, any local edits). A slow disk or a hung hook must not hold a new chat. */
+const PROBE_TIMEOUT_MS = 15_000;
 const FETCH_EVERY_MS = 30_000;
 
 function git(cwd: string, args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<GitOut> {
@@ -197,15 +199,15 @@ export class WorktreeManager {
 	}
 
 	async inspect(dir: string): Promise<Inspection> {
-		const top = await git(dir, ["rev-parse", "--show-toplevel"]).catch((err) => {
+		const top = await git(dir, ["rev-parse", "--show-toplevel"], PROBE_TIMEOUT_MS).catch((err) => {
 			if (err instanceof GitTimeoutError) throw err;
 			return undefined;
 		});
 		if (!top || top.code !== 0) return { ok: false, code: "worktreeNotGit" };
 		const repo = normalizeDir(top.stdout.trim());
-		const head = await git(dir, ["rev-parse", "HEAD"]);
+		const head = await git(dir, ["rev-parse", "HEAD"], PROBE_TIMEOUT_MS);
 		if (head.code !== 0) return { ok: false, code: "worktreeNoCommit" };
-		const branch = (await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+		const branch = (await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"], PROBE_TIMEOUT_MS)).stdout.trim();
 		if (!branch || branch === "HEAD") return { ok: false, code: "worktreeFailed", error: "detached HEAD" };
 		return { ok: true, repo, subdir: relative(repo, normalizeDir(dir)), baseBranch: branch, baseCommit: head.stdout.trim() };
 	}
@@ -213,9 +215,9 @@ export class WorktreeManager {
 	/** Brings the current branch up to date (fetch + fast-forward) so a new chat starts from the latest commit. Never throws: offline or diverged branches just start from what is local. */
 	async pullLatest(dir: string): Promise<void> {
 		try {
-			const up = await git(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+			const up = await git(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], PROBE_TIMEOUT_MS);
 			if (up.code !== 0) return;
-			const st = await git(dir, ["status", "--porcelain", "--untracked-files=no"]);
+			const st = await git(dir, ["status", "--porcelain", "--untracked-files=no"], PROBE_TIMEOUT_MS);
 			if (st.stdout.trim()) return; // local edits: leave the branch alone
 			await git(dir, ["pull", "--ff-only", "--quiet"], FETCH_TIMEOUT_MS);
 		} catch {

@@ -220,7 +220,7 @@ export default definePlugin({
 		});
 
 		/** The tool names a mode may name, so the editor picks from real ones instead of guesses. */
-		ctx.rpc("tools", async () => ({ known: knownTools() }));
+		ctx.rpc("tools", async () => ({ known: await knownTools() }));
 
 	},
 });
