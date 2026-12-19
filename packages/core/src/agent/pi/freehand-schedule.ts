@@ -13,11 +13,11 @@ export const TIDY_MIN_GROWTH = 20_000;
 export const TIDY_GROWTH = 40_000;
 /** A step whose tool output exceeds this earns a tidy. */
 export const TIDY_BULKY_STEP = 20_000;
-/** Model calls between tidies; outside a scheduled tidy an edit applies only after this many. */
+/** Model calls between Bambao-scheduled tidy requests. The model may still edit its context at any other time. */
 export const TIDY_COOLDOWN_CALLS = 20;
 /** The most recent model steps whose blocks are readonly. */
 export const PROTECTED_STEPS = 3;
-/** Steps of a run that got a tidy instruction in which its edit is accepted without the cooldown. */
+/** Steps of a run that got a tidy instruction during which the whole editable context is open (see protectedEntryIds). */
 export const TIDY_WINDOW_STEPS = 4;
 
 /** Custom entry stored with each applied tidy: { baseline } (editable size right after it). Older ones also carry a level, ignored now. */
@@ -216,11 +216,6 @@ export function isTidyDue(input: DueInput): TidyReason | null {
 	if (state.bulkiestStep > limits.bulkyStep) return "bulky";
 	const cold = state.lastAssistantAt !== undefined && now - state.lastAssistantAt > limits.coldMs;
 	return cold && growth >= limits.minGrowth ? "cold" : null;
-}
-
-/** Whether an edit set may apply now: inside a scheduled tidy window, or after a full cooldown since the last tidy. */
-export function editsAllowed(inWindow: boolean, callsSinceTidy: number, limits: TidyLimits = DEFAULT_TIDY_LIMITS): boolean {
-	return inWindow || cooldownLeft(callsSinceTidy, limits) === 0;
 }
 
 const roleOf = (entry: ProjectedEntryLike): unknown => {

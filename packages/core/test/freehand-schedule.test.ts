@@ -8,7 +8,6 @@ import {
 	askDetails,
 	editableBulkiest,
 	lastBulkyReplyId,
-	editsAllowed,
 	FREEHAND_SCHEDULE_ENTRY,
 	FREEHAND_TIDY_ASK_TYPE,
 	isTidyDue,
@@ -176,9 +175,6 @@ describe("edit limits", () => {
 	it("cooldownLeft and editsAllowed", () => {
 		expect(cooldownLeft(5)).toBe(15);
 		expect(cooldownLeft(25)).toBe(0);
-		expect(editsAllowed(true, 0)).toBe(true);
-		expect(editsAllowed(false, 19)).toBe(false);
-		expect(editsAllowed(false, 20)).toBe(true);
 	});
 
 	it("protects the last three steps and the newest user message with the custom messages after it", () => {
@@ -363,16 +359,13 @@ describe("FreehandController tidy schedule", () => {
 		expect(out?.entries[2]?.data.baseline).toBeLessThan(1_000);
 	});
 
-	it("undoes an edit outside a scheduled tidy with a note saying how many calls remain", async () => {
+	it("applies an edit outside a scheduled tidy at once, with no waiting period", async () => {
 		const h = setup({ branch: [tidyEntry, ...replies(5, NOW)] });
 		expect(await h.start()).toBeUndefined();
 		h.edit((t) => withoutBlock(t, "r1"));
 		const out = await h.endStep();
-		expect(out?.entries).toEqual([expect.objectContaining({ type: "custom_message", customType: FREEHAND_NOTE_TYPE, display: false })]);
-		expect(out?.entries[0]?.content).toMatch(/scheduled by Bambao.*15 more to go/);
-		expect(out?.entries[0]?.content).toContain("tell the user you cannot tidy yet and when you can (after 15 more model calls)");
-		expect(h.files.get(FILE)).toContain("# NOTE: last edit rejected: tidies are scheduled by Bambao");
-		expect(h.files.get(FILE)).toContain("<<<entry r1 toolResult");
+		expect(out?.entries.some((e) => e.type === "context_edit" && e.targetId === "r1")).toBe(true);
+		expect(h.files.get(FILE)).not.toContain("last edit rejected");
 	});
 
 	it("lets an unscheduled edit through once 20 calls passed since the last tidy (a tidy the user asked for)", async () => {

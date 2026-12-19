@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SubagentDetail, SubagentRun } from "@bambao/protocol";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -34,6 +34,24 @@ const modelName = (m?: string) => (m ? (m.split("/").pop() ?? m) : "");
 // Finished runs never change, so their detail is fetched once per window.
 const details = new Map<string, SubagentDetail>();
 
+// A long chat can hold many finished runs: at most two detail requests at a time, and only for cards that scrolled into view.
+let inflight = 0;
+const waiting: (() => void)[] = [];
+function slot(): Promise<() => void> {
+	const release = () => {
+		inflight--;
+		waiting.shift()?.();
+	};
+	if (inflight < 2) {
+		inflight++;
+		return Promise.resolve(release);
+	}
+	return new Promise((resolve) => waiting.push(() => {
+		inflight++;
+		resolve(release);
+	}));
+}
+
 /** Final report and edited-file count of a finished run. */
 function useFinished(run: SubagentRun, wanted: boolean) {
 	const sessionId = useStore((s) => s.session?.id);
@@ -44,14 +62,17 @@ function useFinished(run: SubagentRun, wanted: boolean) {
 		let dead = false;
 		const client = useStore.getState().client;
 		if (!client || !sessionId) return;
-		client
-			.rpc("subagent.detail", { sessionId, id: run.id })
-			.then((d) => {
-				if (dead) return;
-				details.set(run.id, d);
-				setDetail(d);
-			})
-			.catch(() => {});
+		void slot().then((release) => {
+			if (dead) return release();
+			client
+				.rpc("subagent.detail", { sessionId, id: run.id })
+				.then((d) => {
+					details.set(run.id, d);
+					if (!dead) setDetail(d);
+				})
+				.catch(() => {})
+				.finally(release);
+		});
 		return () => void (dead = true);
 	}, [wanted, done, detail, sessionId, run.id]);
 	const files = useMemo(() => {
@@ -70,12 +91,21 @@ function RunCard({ run, thinking, selected }: { run: SubagentRun; thinking?: str
 	const t = useT(M);
 	const [open, setOpen] = useState(false);
 	const live = isLive(run);
-	const { output, files } = useFinished(run, true);
-	const messages = useStore((s) => s.session?.messages);
+	const box = useRef<HTMLDivElement>(null);
+	const [seen, setSeen] = useState(false);
+	useEffect(() => {
+		const el = box.current;
+		if (!el || seen) return;
+		const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setSeen(true), { rootMargin: "200px" });
+		io.observe(el);
+		return () => io.disconnect();
+	}, [seen]);
+	const { output, files } = useFinished(run, seen);
+	const count = useStore((s) => s.session?.messages.length ?? 0);
 	// wait/status/ask/send calls aimed at this run live in its card instead of rows of their own.
 	const checks = useMemo(() => {
 		let n = 0;
-		for (const m of messages ?? []) {
+		for (const m of useStore.getState().session?.messages ?? []) {
 			if (m.role !== "assistant") continue;
 			for (const b of m.content) {
 				if (b.type !== "toolCall" || b.name !== "subagent") continue;
@@ -84,12 +114,12 @@ function RunCard({ run, thinking, selected }: { run: SubagentRun; thinking?: str
 			}
 		}
 		return n;
-	}, [messages, run.id]);
+	}, [count, run.id]); // recount when messages are added, not on every streamed token
 	const model = [modelName(run.model), thinking].filter(Boolean).join(" · ");
 	const summary = live ? (run.currentTool ? t("now", { x: run.currentTool }) : run.state === "queued" ? t("queued") : "") : run.error ? localizeError(run.error) : output ? digest(output) : "";
 	const failed = run.state === "failed";
 	return (
-		<div className={clsx("overflow-hidden rounded-xl border hairline bg-ink-900/70", selected && "border-ember-500/40")}>
+		<div ref={box} className={clsx("overflow-hidden rounded-xl border hairline bg-ink-900/70", selected && "border-ember-500/40")}>
 			<button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-ink-850">
 				<span className={clsx("size-2 shrink-0 rounded-full", live ? "animate-pulse bg-ember-400" : failed ? "bg-rose-400" : "bg-emerald-500")} />
 				<span className="shrink-0 rounded-full bg-ink-800 px-2 font-mono text-xs text-ink-300">{run.agent}</span>

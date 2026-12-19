@@ -173,8 +173,8 @@ describe("status line and prompt section", () => {
 	});
 
 	it("names the file and carries the status", () => {
-		const section = freehandSection("/data/ctx.md", "STATUS", { cooldownCalls: 20 });
-		expect(section).toContain("edits apply only 20 model calls after the last tidy");
+		const section = freehandSection("/data/ctx.md", "STATUS");
+		expect(section).toContain("there is no waiting period");
 		expect(section).toContain("say you cannot tidy yet and when you can");
 		expect(section).toContain("`/data/ctx.md`");
 		expect(section).toContain("Status: STATUS");

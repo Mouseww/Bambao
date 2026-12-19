@@ -12,12 +12,10 @@ import { blocksFromProjection, diffContext, type ExportBlock, type FreehandStats
 import { prunableAfter, prunableBlocks, prunableTotal } from "./freehand-nudge.ts";
 import {
 	askDetails,
-	cooldownLeft,
 	lastBulkyReplyId,
 	type TidyAskDetails,
 	DEFAULT_TIDY_LIMITS,
 	editableBulkiest,
-	editsAllowed,
 	FREEHAND_SCHEDULE_ENTRY,
 	FREEHAND_TIDY_ASK_TYPE,
 	isTidyDue,
@@ -211,23 +209,11 @@ export class FreehandController {
 		return { customType: FREEHAND_TIDY_ASK_TYPE, content, display: false, details };
 	}
 
-	/** Why an edit set may not apply now (outside the schedule), or undefined when it may. */
-	private holdReason(): string | undefined {
-		const calls = this.schedule().callsSinceTidy;
-		if (!editsAllowed(this.tidyWindow > 0, calls, this.limits)) {
-			const left = cooldownLeft(calls, this.limits);
-			return `tidies are scheduled by Bambao; outside a scheduled tidy an edit applies only ${this.limits.cooldownCalls} model calls after the last tidy, ${left} more to go. If the user asked for this tidy, tell the user you cannot tidy yet and when you can (after ${left} more model calls)`;
-		}
-		return undefined;
-	}
-
 	/** The edits of one step plus, when any were made, the record of them for the UI (stored by PI with them). */
 	private async stepEntries(projection: Projection, step: StepEnd): Promise<BoundaryEntries[]> {
 		const entries = await this.collectEdits(projection);
 		const edits = entries.flatMap((e) => (e.type === "context_edit" ? [{ targetId: e.targetId, replacement: e.replacement }] : []));
 		if (!edits.length) return entries;
-		const held = this.holdReason();
-		if (held) return this.reject(projection, held);
 		const at = this.now();
 		const tidy = buildTidy({
 			id: `tidy-${step.messageEntryId ?? at}`,
@@ -271,7 +257,7 @@ export class FreehandController {
 		await this.safeExport(ctx);
 		this.promptPending = false;
 		// Mutate in place like the plugin context bridge; returning `systemPrompt` would freeze the prompt for later handlers.
-		event.systemPromptOptions.sections[FREEHAND_SECTION] = freehandSection(this.file, this.status(), this.limits);
+		event.systemPromptOptions.sections[FREEHAND_SECTION] = freehandSection(this.file, this.status());
 		if (typeof event.prompt === "string") this.remember({ type: "message", timestamp: new Date(this.now()).toISOString(), message: { role: "user", content: event.prompt } });
 		if (!ask) return undefined;
 		this.remember({ type: "custom_message", customType: ask.customType, details: ask.details });

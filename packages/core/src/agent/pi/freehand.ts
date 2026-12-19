@@ -353,14 +353,8 @@ export function statusLine(stats: FreehandStats): string {
 	return `${context} · ${totals} · cost $${stats.cost.toFixed(2)} · elapsed ${duration(stats.elapsedMs)}`;
 }
 
-/** The tidy limits the prompt section states. */
-export interface SectionLimits {
-	/** Model calls after a tidy before an unscheduled edit applies. */
-	cooldownCalls: number;
-}
-
 /** The `freehand` system prompt section: what the mode means, where the file is, and the status line. */
-export function freehandSection(path: string, status: string, limits: SectionLimits): string {
+export function freehandSection(path: string, status: string): string {
 	return [
 		"# FreeHand context",
 		"You manage your own context window. Your conversation so far (everything except this system prompt) is saved in",
@@ -372,8 +366,7 @@ export function freehandSection(path: string, status: string, limits: SectionLim
 		"Dropping an assistant message drops its tool results too. A malformed edit is undone and you get an error note.",
 		"Automatic compaction is off; an emergency compaction runs only if the window would overflow.",
 		"Bambao asks you for a tidy pass at good moments (when the prompt cache has expired or a lot has piled up).",
-		`At other times edits apply only ${limits.cooldownCalls} model calls after the last tidy; earlier ones are undone with a note.`,
-		"If the user asks for a tidy before then, say you cannot tidy yet and when you can.",
+		"You may also edit it yourself at any time, for example when the user asks for a tidy; there is no waiting period.",
 		"The most recent steps are readonly.",
 		`Status: ${status}`,
 	].join("\n");
