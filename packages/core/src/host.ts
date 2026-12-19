@@ -182,19 +182,24 @@ export const OPEN_TURNS = 6;
 export const PAGE_TURNS = 10;
 export const PAGE_BYTES = 160 * 1024;
 
-/**
- * The slimmed messages of whole turns ending before `end`, newest last: at most `turns` turns, and stopping at the first
- * turn boundary past `budget` bytes of JSON. Always at least one turn, so a page is never empty while there is history.
- */
+const MAX_PAGE_BYTES = 1024 * 1024;
+
+/** Prefer whole turns up to the soft budget. Split oversized turns at message boundaries,
+ * always returning at least one message when history remains, even if it alone exceeds the cap. */
 export function tailPage(messages: readonly ChatMessage[], end: number, turns: number, budget = PAGE_BYTES): { messages: ChatMessage[]; offset: number } {
 	const newestFirst: ChatMessage[] = [];
-	let bytes = 0;
+	let bytes = 2; // JSON array brackets
 	let seen = 0;
 	let start = 0;
 	for (let i = end - 1; i >= 0; i--) {
 		const m = slimMessage(messages[i]!);
+		const size = Buffer.byteLength(JSON.stringify(m)) + (newestFirst.length ? 1 : 0);
+		if (newestFirst.length && bytes + size > MAX_PAGE_BYTES) {
+			start = i + 1;
+			break;
+		}
 		newestFirst.push(m);
-		bytes += JSON.stringify(m).length;
+		bytes += size;
 		if (m.role === "user" && (++seen >= turns || bytes >= budget)) {
 			start = i;
 			break;
@@ -293,6 +298,7 @@ export class BambaoHost {
 		store: new AskStore(() => join(this.runtime.dataDir, "sessions", "ask")),
 		messages: (id) => this.require(id).session.messages(),
 		model: (id, preferred) => this.askModel(id, preferred ?? this.defaultModelFor("ask")),
+		defaultThinking: () => this.defaultThinking(),
 		emit: (id, event) => this.listener.event(id, event),
 		// The side agent can look at the subagents and propose messages; nothing it proposes leaves without the user's approval.
 		link: {
@@ -785,7 +791,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return {
 			ref: found.ref,
 			contextWindow: found.model.contextWindow,
-			stream: (context, signal) => pi.streamSimple(found.model, { systemPrompt: context.systemPrompt, messages: context.messages as never, ...(context.tools ? { tools: context.tools as never } : {}) }, { signal }),
+			thinkingLevels: pi.thinkingLevels(found.model),
+			stream: (context, signal, reasoning) => pi.streamSimple(found.model, { systemPrompt: context.systemPrompt, messages: context.messages as never, ...(context.tools ? { tools: context.tools as never } : {}) }, { signal, ...(reasoning ? { reasoning } : {}) }),
 		};
 	}
 
@@ -2026,6 +2033,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			this.ask.abort(sessionId);
 			return null;
 		},
+		"ask.thinking": async ({ sessionId, level }) => this.ask.setThinking(sessionId, level),
 		"ask.model": async ({ sessionId, model }) => this.ask.setModel(sessionId, model),
 		"ask.clear": async ({ sessionId }) => this.ask.clear(sessionId),
 		"ask.restore": async ({ sessionId, undoToken }) => this.ask.restore(sessionId, undoToken),

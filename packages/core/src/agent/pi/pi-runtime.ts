@@ -223,6 +223,10 @@ export class PiRuntime implements AgentRuntime {
 		return this.modelRuntime.getModel(provider, id);
 	}
 
+	thinkingLevels(model: Parameters<ModelRuntime["streamSimple"]>[0]): ThinkingLevel[] {
+		return getSupportedThinkingLevels(model);
+	}
+
 	getModels(): ReturnType<ModelRuntime["getModels"]> {
 		return this.modelRuntime.getModels();
 	}

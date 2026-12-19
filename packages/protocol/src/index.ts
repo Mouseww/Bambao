@@ -2153,6 +2153,8 @@ export interface RpcMethods {
 	"ask.send": { params: { sessionId: string; question: string }; result: { turnId: string } };
 	/** Stop the answer being written, if any. */
 	"ask.abort": { params: { sessionId: string }; result: null };
+	/** Pick thinking effort for the side thread. Null restores automatic selection. */
+	"ask.thinking": { params: { sessionId: string; level: ThinkingLevel | null }; result: AskState };
 	/** Pick the model for the side thread; null goes back to the default. */
 	"ask.model": { params: { sessionId: string; model: ModelRef | null }; result: AskState };
 	/** Empty the side thread; it can be restored with the token for ASK_UNDO_MS. */

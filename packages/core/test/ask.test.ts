@@ -105,6 +105,31 @@ describe("askPrompt", () => {
 });
 
 describe("AskService", () => {
+	it("keeps effort per thread and resolves it against the active model for each question", async () => {
+		const { model, calls } = fakeModel(["ok"]);
+		model.thinkingLevels = ["off", "medium", "high"];
+		const h = harness(model);
+		expect(h.service.state("s").effectiveThinking).toBe("medium");
+		h.service.setThinking("s", "high");
+		await h.service.send("s", "first");
+		await h.settled();
+		expect(calls[0]?.args).toEqual(["high"]);
+		h.service.clear("s");
+		expect(new AskStore(() => dir).get("s").thinking).toBe("high");
+		expect(h.service.state("other").thinking).toBeUndefined();
+		h.service.setThinking("s", "off");
+		model.thinkingLevels = ["low", "high"];
+		expect(h.service.state("s").effectiveThinking).toBe("low");
+		await h.service.send("s", "required");
+		await h.settled();
+		expect(calls[1]?.args).toEqual(["low"]);
+		model.thinkingLevels = ["off"];
+		h.service.setThinking("s", null);
+		await h.service.send("s", "plain");
+		await h.settled();
+		expect(calls[2]?.args).toEqual([]);
+	});
+
 	it("streams an answer, saves it, and never passes tools", async () => {
 		const { model, calls } = fakeModel(["Because ", "of the rule."]);
 		const h = harness(model);

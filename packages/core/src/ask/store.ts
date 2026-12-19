@@ -41,7 +41,7 @@ function parse(text: string): AskThread | undefined {
 	// A proposal whose question never finished goes with it; the rest still wait for the user (or show how they went).
 	const ids = new Set(turns.map((t) => t.id));
 	const proposals = (Array.isArray(data.proposals) ? data.proposals : []).filter((p) => isProposal(p) && ids.has(p.turnId));
-	return { turns, ...(proposals.length ? { proposals } : {}), ...(data.model ? { model: data.model } : {}) };
+	return { turns, ...(proposals.length ? { proposals } : {}), ...(data.model ? { model: data.model } : {}), ...(data.thinking ? { thinking: data.thinking } : {}) };
 }
 
 export class AskStore {
@@ -123,7 +123,8 @@ export class AskStore {
 		const timer = setTimeout(() => this.cleared.delete(token), this.undoMs);
 		timer.unref?.();
 		this.cleared.set(token, { sessionId, thread: before, timer });
-		this.save(sessionId, before.model ? { turns: [], model: before.model } : { turns: [] });
+		const { turns: _turns, proposals: _proposals, ...settings } = before;
+		this.save(sessionId, { ...settings, turns: [] });
 		return token;
 	}
 

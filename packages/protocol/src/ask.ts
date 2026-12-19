@@ -3,7 +3,7 @@
 // leave after the user approves them. Nothing is written to the conversation itself.
 // The host side lives in packages/core/src/ask/, the panel in apps/web/src/components/AskPanel.tsx.
 
-import type { ModelRef } from "./index.ts";
+import type { ModelRef, ThinkingLevel } from "./index.ts";
 
 /** What the composer recognises as a question for the side thread instead of the conversation. */
 export const ASK_COMMAND = "/btw";
@@ -66,11 +66,14 @@ export interface AskThread {
 	proposals?: AskProposal[];
 	/** The model chosen for this thread; absent means the conversation's own (or the first gateway's). */
 	model?: ModelRef;
+	thinking?: ThinkingLevel;
 }
 
 export interface AskState extends AskThread {
 	/** The model a new question would use, or absent when no model can be called directly (no gateway). */
 	effectiveModel?: ModelRef;
+	thinkingLevels?: ThinkingLevel[];
+	effectiveThinking?: ThinkingLevel;
 	/** The last save failed: the thread works but will not survive a restart. */
 	unsaved?: boolean;
 }

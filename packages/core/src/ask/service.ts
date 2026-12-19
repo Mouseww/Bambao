@@ -17,6 +17,7 @@ import {
 	type ChatMessage,
 	type ModelRef,
 	type SessionEvent,
+	type ThinkingLevel,
 } from "@bambao/protocol";
 import { renderTranscript } from "../agent/handoff.ts";
 import type { AskStore } from "./store.ts";
@@ -55,7 +56,8 @@ export interface AskModel {
 	ref: ModelRef;
 	contextWindow?: number;
 	/** Starts the call; must not pass any tools. */
-	stream(context: AskContext, signal: AbortSignal): AskStream;
+	thinkingLevels?: ThinkingLevel[];
+	stream(context: AskContext, signal: AbortSignal, reasoning?: Exclude<ThinkingLevel, "off">): AskStream;
 }
 
 /** What the side agent can reach beyond the conversation; its absence turns the tools off. */
@@ -82,6 +84,7 @@ export interface AskDeps {
 	messages(sessionId: string): readonly ChatMessage[];
 	/** The model to answer with: `preferred` when it can be called, else the conversation's own, else a gateway's. */
 	model(sessionId: string, preferred?: ModelRef): AskModel | undefined;
+	defaultThinking?(): ThinkingLevel | undefined;
 	emit(sessionId: string, event: SessionEvent): void;
 }
 
@@ -200,12 +203,25 @@ export class AskService {
 		this.deps = deps;
 	}
 
+	private resolveModel(sessionId: string, thread: AskThread) {
+		const model = this.deps.model(sessionId, thread.model);
+		if (!model) return undefined;
+		const levels = model.thinkingLevels ?? [];
+		const wanted = thread.thinking && levels.includes(thread.thinking) ? thread.thinking : this.deps.defaultThinking?.() ?? "medium";
+		const level = levels.includes(wanted) ? wanted : levels.includes("medium") ? "medium" : levels.find((l) => l !== "off") ?? levels[0];
+		return {
+			...model,
+			level,
+			stream: (context: AskContext, signal: AbortSignal) => level && level !== "off" ? model.stream(context, signal, level) : model.stream(context, signal),
+		};
+	}
+
 	state(sessionId: string): AskState {
 		const thread = this.deps.store.get(sessionId);
-		const model = this.deps.model(sessionId, thread.model);
+		const model = this.resolveModel(sessionId, thread);
 		return {
 			...thread,
-			...(model ? { effectiveModel: model.ref } : {}),
+			...(model ? { effectiveModel: model.ref, thinkingLevels: model.thinkingLevels, effectiveThinking: model.level } : {}),
 			...(this.deps.store.unsaved(sessionId) ? { unsaved: true } : {}),
 		};
 	}
@@ -221,7 +237,7 @@ export class AskService {
 		if (this.running.has(sessionId)) throw new AppError("askBusy");
 		const messages = this.deps.messages(sessionId);
 		const thread = this.deps.store.get(sessionId);
-		const model = this.deps.model(sessionId, thread.model);
+		const model = this.resolveModel(sessionId, thread);
 		if (!model) throw new AppError("askNoModel");
 
 		const turn: AskTurn = {
@@ -371,7 +387,7 @@ export class AskService {
 		const thread = this.deps.store.get(sessionId);
 		const turn = thread.turns.find((t) => t.id === turnId);
 		if (!turn || turn.pending || !turn.answer) throw new AppError("askProposalGone");
-		const model = this.deps.model(sessionId, thread.model);
+		const model = this.resolveModel(sessionId, thread);
 		if (!model) throw new AppError("askNoModel");
 		const open = (thread.proposals ?? []).filter((p) => p.status === "pending");
 		if (open.length >= ASK_PROPOSAL_MAX_PENDING) throw new AppError("askProposalGone");
@@ -431,6 +447,13 @@ export class AskService {
 
 	abort(sessionId: string): void {
 		this.running.get(sessionId)?.controller.abort();
+	}
+
+	setThinking(sessionId: string, level: ThinkingLevel | null): AskState {
+		const { thinking: _old, ...thread } = this.deps.store.get(sessionId);
+		this.deps.store.save(sessionId, level ? { ...thread, thinking: level } : thread);
+		this.announce(sessionId);
+		return this.state(sessionId);
 	}
 
 	setModel(sessionId: string, model: ModelRef | null): AskState {

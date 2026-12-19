@@ -5,7 +5,7 @@ import { ASK_PROPOSAL_MAX_CHARS, type AskAction, type AskProposal, type AskTurn,
 import clsx from "clsx";
 import { ArrowUp, Check, Copy, Lock, RefreshCw, Send, Square, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { clearAsk, decideProposal, loadAsk, newMessagesSince, pickAskModel, relayToMain, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
+import { clearAsk, decideProposal, loadAsk, newMessagesSince, pickAskModel, pickAskThinking, relayToMain, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -41,6 +41,10 @@ const M = defineMessages({
 		failed: "回答失败：{error}",
 		model: "回答用的模型（只影响这里）",
 		defaultModel: "跟随默认模型",
+		effort: "思考强度（只影响问一下）",
+		autoEffort: "自动",
+		thinking: "思考",
+		off: "关闭", minimal: "极简", low: "低", medium: "中", high: "高", xhigh: "超高", max: "最高",
 		actStatus: "查看了子代理进度",
 		actStatusOne: "查看了子代理 {id} 的进度",
 		actAskMain: "向主对话提了一个问题",
@@ -86,6 +90,10 @@ const M = defineMessages({
 		failed: "Failed: {error}",
 		model: "Model for answers here (only affects this panel)",
 		defaultModel: "Follow the default model",
+		effort: "Thinking effort for Ask only",
+		autoEffort: "Auto",
+		thinking: "Thinking",
+		off: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "X-High", max: "Max",
 		actStatus: "Checked the subagents' progress",
 		actStatusOne: "Checked the progress of subagent {id}",
 		actAskMain: "Asked the main agent a question",
@@ -138,6 +146,7 @@ export function AskPanel() {
 			<header className="shrink-0 border-b hairline px-4 pb-2.5 pt-3">
 				<div className="flex items-center gap-2">
 					{state?.effectiveModel && <ModelChip t={t} />}
+					<ThinkingChip t={t} />
 					<span className="flex-1" />
 					<button
 						type="button"
@@ -323,6 +332,25 @@ function ProposalCard({ proposal, t }: { proposal: AskProposal; t: T }) {
 	);
 }
 
+function ThinkingChip({ t }: { t: T }) {
+	const state = useAsk((s) => s.state);
+	const levels = state?.thinkingLevels;
+	if (!levels?.some((l) => l !== "off") || !state?.effectiveThinking) return null;
+	const selected = state.thinking && levels.includes(state.thinking) ? state.thinking : "";
+	return (
+		<select
+			aria-label={t("effort")}
+			title={t("effort")}
+			value={selected}
+			onChange={(e) => pickAskThinking(levels.find((l) => l === e.target.value) ?? null)}
+			className="shrink-0 rounded-full border-0 bg-ink-800 py-0.5 pl-2 pr-6 text-xs text-ink-300 hover:text-ink-100"
+		>
+			<option value="">{t("thinking")} · {t("autoEffort")}{!selected && ` (${t(state.effectiveThinking)})`}</option>
+			{levels.map((level) => <option key={level} value={level}>{t("thinking")} · {t(level)}</option>)}
+		</select>
+	);
+}
+
 /** The model of this panel: gateway models the host can call itself; changing it never touches the conversation's model. */
 function ModelChip({ t }: { t: T }) {
 	const chosen = useAsk((s) => s.state?.model);
@@ -342,7 +370,7 @@ function ModelChip({ t }: { t: T }) {
 			}}
 			title={t("model")}
 			aria-label={t("model")}
-			className="max-w-44 truncate rounded-full border-0 bg-ink-800 py-0.5 pl-2 pr-6 text-xs text-ink-300 hover:text-ink-100"
+			className="min-w-0 max-w-44 truncate rounded-full border-0 bg-ink-800 py-0.5 pl-2 pr-6 text-xs text-ink-300 hover:text-ink-100"
 		>
 			<option value="">{`${t("defaultModel")}${!chosen && effective ? ` · ${effective.id}` : ""}`}</option>
 			{models.map((m) => (

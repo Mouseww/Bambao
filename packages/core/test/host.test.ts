@@ -447,6 +447,17 @@ describe("long conversations are sent in pieces", () => {
 		expect(greedy.messages).toHaveLength(OPEN_TURNS * 2);
 	});
 
+	it("tailPage splits a huge turn by UTF-8 size and returns every message in order", () => {
+		const messages = Array.from({ length: 12 }, (_, i) => ({ role: i ? "assistant" : "user", content: "字".repeat(50_000), timestamp: i }) as never);
+		const last = tailPage(messages, messages.length, 6);
+		expect(last.offset).toBeGreaterThan(0);
+		expect(Buffer.byteLength(JSON.stringify(last.messages))).toBeLessThanOrEqual(1024 * 1024);
+		const earlier = tailPage(messages, last.offset, 6);
+		expect([...earlier.messages, ...last.messages]).toEqual(messages);
+		const huge = { role: "assistant", content: "x".repeat(1024 * 1024), timestamp: 1 } as never;
+		expect(tailPage([...messages, huge], 13, 6)).toEqual({ messages: [huge], offset: 12 });
+	});
+
 	it("tailPage stops early at a turn boundary once the page is big, but always sends one whole turn", () => {
 		const big = "x".repeat(4000);
 		const m = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 === 0 ? "user" : "assistant", content: big, timestamp: i }) as never);
