@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Bot, GroupMessage } from "../src/components/groups/api.ts";
 
 vi.stubGlobal("window", globalThis);
+vi.stubGlobal("addEventListener", () => undefined);
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0));
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));

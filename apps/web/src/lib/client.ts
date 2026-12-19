@@ -85,6 +85,7 @@ export class BambaoClient {
 	private waiters: { resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }[] = [];
 	private readonly pending = new Map<string, Pending>();
 	private readonly subscriptions = new Set<string>();
+	private readonly previews = new Set<string>();
 	/** Plugin topics being watched, as `<plugin>\0<topic>` with a reference count. */
 	private readonly watches = new Map<string, number>();
 	private readonly frameListeners = new Set<(frame: ServerFrame) => void>();
@@ -275,6 +276,7 @@ export class BambaoClient {
 		const owner = this.clientFor(sessionId);
 		if (owner !== this) return owner.subscribe(sessionId);
 		this.subscriptions.add(sessionId);
+		if (this.previews.has(sessionId)) return;
 		if (this.state === "open") this.send({ type: "subscribe", sessionId });
 	}
 
@@ -282,7 +284,27 @@ export class BambaoClient {
 		const owner = this.clientFor(sessionId);
 		if (owner !== this) return owner.unsubscribe(sessionId);
 		this.subscriptions.delete(sessionId);
+		if (this.previews.has(sessionId)) return;
 		if (this.state === "open") this.send({ type: "unsubscribe", sessionId });
+	}
+
+	/** The server also subscribes on session.open, which can finish after the tile unmounts. */
+	releaseUnused(sessionId: string): void {
+		const owner = this.clientFor(sessionId);
+		if (owner !== this) return owner.releaseUnused(sessionId);
+		if (!this.subscriptions.has(sessionId) && !this.previews.has(sessionId) && this.state === "open") this.send({ type: "unsubscribe", sessionId });
+	}
+
+	/** A visible panel tile can overlap the full conversation, including during navigation. */
+	preview(sessionId: string): () => void {
+		const owner = this.clientFor(sessionId);
+		if (owner !== this) return owner.preview(sessionId);
+		this.previews.add(sessionId);
+		if (!this.subscriptions.has(sessionId) && this.state === "open") this.send({ type: "subscribe", sessionId });
+		return () => {
+			this.previews.delete(sessionId);
+			if (!this.subscriptions.has(sessionId) && this.state === "open") this.send({ type: "unsubscribe", sessionId });
+		};
 	}
 
 	/** Receive `plugin.event` frames for a plugin topic (through onFrame) until the returned function is called. */
@@ -354,7 +376,7 @@ export class BambaoClient {
 
 	private opened(): void {
 		this.retry = 0;
-		for (const sessionId of this.subscriptions) this.send({ type: "subscribe", sessionId });
+		for (const sessionId of new Set([...this.subscriptions, ...this.previews])) this.send({ type: "subscribe", sessionId });
 		for (const key of this.watches.keys()) {
 			const [plugin = "", topic = ""] = key.split("\0");
 			this.send({ type: "plugin.watch", plugin, topic });

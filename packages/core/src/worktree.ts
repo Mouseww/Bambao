@@ -19,6 +19,8 @@ interface GitOut {
 	stderr: string;
 }
 
+export class GitTimeoutError extends Error {}
+
 const GIT_TIMEOUT_MS = 120_000;
 const FETCH_TIMEOUT_MS = 20_000;
 const FETCH_EVERY_MS = 30_000;
@@ -32,7 +34,14 @@ function git(cwd: string, args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<G
 		});
 		let stdout = "";
 		let stderr = "";
-		const timer = setTimeout(() => child.kill(), timeoutMs);
+		// Hooks and credential helpers can retain the pipes after git exits. Never wait for close on timeout.
+		child.stdin.end();
+		const timer = setTimeout(() => {
+			reject(new GitTimeoutError(`git ${args[0]} timed out after ${timeoutMs / 1000}s`));
+			child.stdout.destroy();
+			child.stderr.destroy();
+			child.kill("SIGKILL");
+		}, timeoutMs);
 		child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
 		child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
 		child.on("error", (err) => {
@@ -188,7 +197,10 @@ export class WorktreeManager {
 	}
 
 	async inspect(dir: string): Promise<Inspection> {
-		const top = await git(dir, ["rev-parse", "--show-toplevel"]).catch(() => undefined);
+		const top = await git(dir, ["rev-parse", "--show-toplevel"]).catch((err) => {
+			if (err instanceof GitTimeoutError) throw err;
+			return undefined;
+		});
 		if (!top || top.code !== 0) return { ok: false, code: "worktreeNotGit" };
 		const repo = normalizeDir(top.stdout.trim());
 		const head = await git(dir, ["rev-parse", "HEAD"]);
@@ -205,7 +217,7 @@ export class WorktreeManager {
 			if (up.code !== 0) return;
 			const st = await git(dir, ["status", "--porcelain", "--untracked-files=no"]);
 			if (st.stdout.trim()) return; // local edits: leave the branch alone
-			await git(dir, ["pull", "--ff-only", "--quiet"]);
+			await git(dir, ["pull", "--ff-only", "--quiet"], FETCH_TIMEOUT_MS);
 		} catch {
 			// Best effort only.
 		}

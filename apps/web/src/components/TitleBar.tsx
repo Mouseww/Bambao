@@ -6,6 +6,7 @@ import { BranchPicker } from "./BranchPicker.tsx";
 import { isDesktopShell, isLoopbackHost, isMac } from "../lib/backend.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import { FocusActions, FocusBar } from "./FocusPanel.tsx";
 import { requestReview } from "../lib/sessionChanges.ts";
 import { openFolderInFiles } from "../lib/native.ts";
 import { call, NO_SUBAGENTS, openFolderTab, openSettings, pluginActive, toggleSubagentPanel, toggleWorkbenchKind, toggleWorkbenchPanel, useSessionPick, useStore } from "../lib/store.ts";
@@ -573,6 +574,8 @@ function firstPromptText(messages: readonly ChatMessage[] | undefined): string {
 export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onToggleSidebar?: () => void; bare?: boolean; /** The sidebar has its own header with the fold button (and the traffic-lights room), so this bar skips both. */ sidebarShown?: boolean }) {
 	const t = useT(M);
 	const session = useSessionPick(TITLE_FIELDS);
+	const onFocus = useStore((s) => s.view === "focus");
+	const inChat = useStore((s) => s.view === "chat" && !s.opening);
 	// The first prompt as text, derived in the selector so streamed frames (new message arrays) do not re-render the bar.
 	const firstText = useStore((s) => firstPromptText(s.session?.messages));
 	const workspaces = useStore((s) => s.workspaces);
@@ -661,10 +664,11 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 				{bare && <span className="pointer-events-none font-display text-sm font-semibold tracking-tight max-sm:hidden max-md:text-lg">Bambao</span>}
 			</span>
 			<div className="flex min-w-0 flex-1 items-center gap-2 self-stretch px-1" data-tauri-drag-region>
-				{heading}
+				{onFocus && !bare ? <FocusBar /> : heading}
 			</div>
-			{!bare && !onGroups && !onStudio && <SessionTools />}
-			<DevicesPill />
+			{!bare && inChat && session && <FocusActions id={session.id} />}
+			{!bare && !onFocus && !onGroups && !onStudio && <SessionTools />}
+			{!onFocus && <DevicesPill />}
 			{desktop && !mac ? <WindowControls /> : <span className="w-2" />}
 		</header>
 	);

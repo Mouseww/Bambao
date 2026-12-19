@@ -4,7 +4,7 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState }
 import { createPortal } from "react-dom";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { ModePicker } from "./ModePicker.tsx";
-import { chooseWorkspace, draftWorktreeOn, pluginActive, useStore } from "../lib/store.ts";
+import { cancelWorkspaceWait, chooseWorkspace, draftWorktreeOn, pluginActive, useStore } from "../lib/store.ts";
 import { BranchPicker } from "./BranchPicker.tsx";
 import { ContextModeRow } from "./ContextModeRow.tsx";
 import { RuntimeMenu, useSelectedRuntime } from "./RuntimeMenu.tsx";
@@ -22,8 +22,9 @@ const M = defineMessages({
 		worktree: "工作树",
 		preparing: "正在准备工作区…",
 		preparingShort: "· 准备中…",
-		preparingShortWt: "· 正在创建工作树…",
-		preparingWorktree: "正在创建独立工作树，可能需要几秒…",
+		cancelWait: "取消等待",
+		preparingShortWt: "· 准备工作树和会话…",
+		preparingWorktree: "正在准备工作树和启动 Agent，取消等待会保留消息",
 		worktreeHint: "这次对话会在独立的 git 工作树里工作",
 		engine: "Agent",
 		mode: "模式",
@@ -38,8 +39,9 @@ const M = defineMessages({
 		worktree: "worktree",
 		preparing: "Preparing the workspace…",
 		preparingShort: "· preparing…",
-		preparingShortWt: "· creating worktree…",
-		preparingWorktree: "Creating the chat's own worktree; this can take a few seconds…",
+		cancelWait: "Cancel wait",
+		preparingShortWt: "· preparing worktree and chat…",
+		preparingWorktree: "Preparing the worktree and starting the agent. Cancel to keep the draft.",
 		worktreeHint: "This chat will work in its own git worktree",
 		engine: "Agent",
 		mode: "Mode",
@@ -106,7 +108,7 @@ export function RunSettings({ newChat, personal, compact = false }: { newChat: b
 	const Icon = personal ? User : existing ? Bot : FolderOpen;
 
 	return (
-		<div ref={ref} className="relative min-w-0 shrink">
+		<div ref={ref} className="relative flex min-w-0 shrink items-center">
 			<button
 				type="button"
 				onClick={() => setOpen(!open)}
@@ -129,6 +131,7 @@ export function RunSettings({ newChat, personal, compact = false }: { newChat: b
 				)}
 				{runtime && !existing && <span className="min-w-0 shrink-[2] truncate text-ink-500 @max-[40rem]:hidden">· {runtime.name}</span>}
 			</button>
+			{pending && <button type="button" className="shrink-0 rounded-lg px-2 py-1 text-xs text-ink-300 hover:bg-ink-800" onClick={cancelWorkspaceWait}>{t("cancelWait")}</button>}
 			{open &&
 				place &&
 				createPortal(

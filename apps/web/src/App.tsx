@@ -6,6 +6,8 @@ import { lazyView, preloadViewsWhenIdle } from "./lib/lazyView.ts";
 import { usePanelWidth } from "./lib/panelWidth.ts";
 import { PetLauncher } from "./components/PetLauncher.tsx";
 import { ResizeHandle } from "./components/ResizeHandle.tsx";
+import { detachedChat } from "./lib/store.ts";
+import { FocusPanel } from "./components/FocusPanel.tsx";
 import { ChatView } from "./components/ChatView.tsx";
 import { ProfileHost } from "./components/Profile.tsx";
 import { ConnectScreen } from "./components/ConnectScreen.tsx";
@@ -288,7 +290,7 @@ export function App() {
 	const sb = usePanelWidth("sidebar", { min: 220, max: 560, edge: "right" });
 	const conn = useStore((s) => s.conn);
 	const view = useStore((s) => s.view);
-	const title = useStore((s) => s.title);
+	const title = useStore((s) => detachedChat ? s.session?.name || s.title : s.title);
 	const plugins = useStore((s) => s.plugins);
 	const sessionId = useStore((s) => s.session?.id);
 	const booted = useStore((s) => s.booted);
@@ -355,7 +357,7 @@ export function App() {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-			if (e.key !== "1" && e.key !== "2") return;
+			if (detachedChat || (e.key !== "1" && e.key !== "2")) return;
 			if (!useStore.getState().assistant) return;
 			e.preventDefault();
 			void setSpace(e.key === "1" ? "personal" : "work");
@@ -466,6 +468,7 @@ export function App() {
 	}, []);
 
 	useEffect(() => {
+		if (detachedChat) return;
 		void checkForUpdate(true);
 		return startIdleUpdater();
 	}, []);
@@ -478,7 +481,7 @@ export function App() {
 
 	// The tray panel asks the main window to jump to a running session.
 	useEffect(() => {
-		if (!isDesktopShell()) return;
+		if (detachedChat || !isDesktopShell()) return;
 		let off: (() => void) | undefined;
 		let dead = false;
 		void import("@tauri-apps/api/event").then(async ({ listen }) => {
@@ -531,15 +534,15 @@ export function App() {
 
 	// Wide screens: the sidebar runs the full height with its own header, and the title bar belongs to the page beside it.
 	// Phones keep one bar across the top and the sidebar slides over what is below it.
-	const split = !isMobile && sidebar;
+	const split = !detachedChat && !isMobile && sidebar;
 	const toggle = () => setSidebar((v) => !v);
 	const page = (
 		<>
 			<main className="relative flex min-w-0 flex-1 flex-col">
 				<Suspense fallback={<ViewLoading />}>
-					{view === "settings" ? <SettingsView /> : view === "groups" ? <GroupsView /> : view === "studio" ? <StudioView /> : <ChatView />}
+					{view === "focus" ? <FocusPanel /> : detachedChat && !sessionId ? <div className="m-auto text-ink-400">{booted ? "无法打开对话 / Chat unavailable" : "…"}</div> : view === "settings" ? <SettingsView /> : view === "groups" ? <GroupsView /> : view === "studio" ? <StudioView /> : <ChatView />}
 				</Suspense>
-				{view !== "chat" && view !== "groups" && view !== "studio" && view !== "settings" && (
+				{view !== "focus" && view !== "chat" && view !== "groups" && view !== "studio" && view !== "settings" && (
 					<Modal key={typeof view === "object" ? view.panel : view} onClose={closeView} floatingClose={typeof view === "object"}>
 						<Suspense fallback={<ViewLoading />}>
 							{view === "knowledge" && <KnowledgeView />}
@@ -553,8 +556,8 @@ export function App() {
 				)}
 			</main>
 			{/* The groups page is not a workspace conversation: keep the file viewer, leave the chat's other side panels behind. */}
-			<WorkbenchPanel />
-			{view !== "groups" && view !== "studio" && (
+			{view !== "focus" && <WorkbenchPanel />}
+			{view !== "focus" && view !== "groups" && view !== "studio" && (
 				<>
 					<SubagentPanel />
 					<SessionPanel />
@@ -564,7 +567,7 @@ export function App() {
 	);
 	return (
 		<div className={split ? "forge-bg flex h-full" : "forge-bg flex h-full flex-col"}>
-			<PetLauncher />
+			{!detachedChat && <PetLauncher />}
 			{split ? (
 				<>
 					<div className="relative flex shrink-0 animate-slide-in flex-col" style={{ width: sb.width ?? DEFAULT_SIDEBAR_WIDTH }}>
@@ -582,11 +585,11 @@ export function App() {
 				</>
 			) : (
 				<>
-					<TitleBar onToggleSidebar={toggle} />
+					<TitleBar onToggleSidebar={detachedChat ? undefined : toggle} />
 					<ConnectionBanner recovery={recovery} />
 					<div className="relative flex min-h-0 flex-1">
 						{/* The phone drawer covers the whole screen height, title bar included, and brings its own header (as on the desktop). */}
-						<MobileDrawer enabled={isMobile} open={sidebar && isMobile} onOpen={() => setSidebar(true)} onClose={() => setSidebar(false)}>
+						<MobileDrawer enabled={!detachedChat && isMobile} open={!detachedChat && sidebar && isMobile} onOpen={() => setSidebar(true)} onClose={() => setSidebar(false)}>
 							<SidebarHeader onToggleSidebar={toggle} />
 							<div className="flex min-h-0 flex-1">
 								<Sidebar target={target} onDisconnect={() => setTarget(null)} />
@@ -601,8 +604,8 @@ export function App() {
 			<ProfileHost />
 			<AppDialogHost />
 			<ContextMenuHost />
-			<UpdateDialog remote={target.label !== "local"} />
-			<CommandPalette />
+			{!detachedChat && <UpdateDialog remote={target.label !== "local"} />}
+			{!detachedChat && <CommandPalette />}
 			<Toasts />
 			<RuntimeProgressCard />
 		</div>

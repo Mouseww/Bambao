@@ -16,6 +16,7 @@ const M = defineMessages({
 		fixed: "固定显示",
 		startChat: "新对话",
 		search: "搜索",
+		focus: "关注面板",
 		groups: "群组",
 		studio: "创作",
 		knowledge: "知识库",
@@ -37,6 +38,7 @@ const M = defineMessages({
 		fixed: "Always shown",
 		startChat: "New chat",
 		search: "Search",
+		focus: "Focus panel",
 		groups: "Groups",
 		studio: "Studio",
 		knowledge: "Knowledge",
@@ -80,6 +82,7 @@ export function SidebarSettings() {
 	// The same entries, in the same default order, as the sidebar builds them.
 	const catalog = useMemo<CatalogEntry[]>(
 		() => [
+			{ key: "focus", label: t("focus"), home: "main" as const },
 			...(pluginActive(plugins, "groups") ? [{ key: "groups", label: t("groups"), home: "main" as const }] : []),
 			...(pluginActive(plugins, "studio") ? [{ key: "studio", label: t("studio"), home: "main" as const }] : []),
 			{ key: "knowledge", label: t("knowledge"), home: "main" as const },

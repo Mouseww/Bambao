@@ -412,7 +412,24 @@ export class PiRuntime implements AgentRuntime {
 	private async loader(cwd: string, gate: PermissionGate, subagents: SubagentRuntime | undefined, own: InlineExtension[] = []): Promise<DefaultResourceLoader> {
 		// Read the current caps first: the tool description states them, and it is built with the extension.
 		await subagents?.currentLimits();
-		await this.warming;
+		// Warm-up is optional. A stalled extension scan must not hold every new chat indefinitely.
+		const warming = this.warming;
+		if (warming) {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			try {
+				await Promise.race([warming, new Promise<void>((resolve) => {
+					timer = setTimeout(() => {
+						if (this.warming === warming) {
+							this.warming = undefined;
+							this.invalidateDiscovery();
+						}
+						resolve();
+					}, 10_000);
+				})]);
+			} finally {
+				clearTimeout(timer);
+			}
+		}
 		const loader = new DefaultResourceLoader({
 			cwd,
 			agentDir: this.agentDir,

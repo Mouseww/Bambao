@@ -59,6 +59,7 @@ import { effectiveSpace, isHiddenPath, samePath, type Space, sessionSpace, setHi
 
 const M = defineMessages({
 	zh: {
+		workspaceTimeout: "创建会话超时（{stage}）。消息未发送，请重试。若反复出现，可在运行设置中关闭独立工作树后排查。",
 		worktreeMerged: "改动已合并到项目文件夹",
 		compacting: "正在压缩上下文…",
 		compactFailed: "压缩失败：{e}",
@@ -78,6 +79,7 @@ const M = defineMessages({
 		policyPending: "设置已更新，下一轮开始生效",
 	},
 	en: {
+		workspaceTimeout: "Session setup timed out ({stage}). Nothing was sent. Retry or check the worktree switch in run settings.",
 		worktreeMerged: "Changes merged into the project folder",
 		compacting: "Compacting context…",
 		compactFailed: "Compaction failed: {e}",
@@ -211,7 +213,8 @@ export interface PendingQuestion {
 	at: number;
 }
 
-export type View = "chat" | "groups" | "studio" | "knowledge" | "memory" | "automations" | "flows" | "git" | "settings" | { panel: string };
+export const detachedChat = new URLSearchParams(globalThis.location?.search).get("focusChat");
+export type View = "focus" | "chat" | "groups" | "studio" | "knowledge" | "memory" | "automations" | "flows" | "git" | "settings" | { panel: string };
 
 interface State {
 	client: BambaoClient | null;
@@ -349,7 +352,11 @@ export function toast(message: string, level: Toast["level"] = "info"): void {
 	// The same message already on screen (a user clicking again while the link is down) is not stacked.
 	if (get().toasts.some((t) => t.message === text && t.level === level)) return;
 	set((s) => ({ toasts: [...s.toasts.slice(-4), { id, message: text, level }] }));
-	setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), level === "error" ? 8000 : 4000);
+	setTimeout(() => dismissToast(id), level === "error" ? 8000 : 4000);
+}
+
+export function dismissToast(id: string): void {
+	set((s) => s.toasts.some((t) => t.id === id) ? { toasts: s.toasts.filter((t) => t.id !== id) } : s);
 }
 
 function errorText(err: unknown): string {
@@ -437,7 +444,7 @@ function applyDelta(msg: AssistantMessage, e: Extract<SessionEvent, { type: "mes
 	return { ...msg, content };
 }
 
-function reduce(session: ActiveSession, e: SessionEvent): ActiveSession {
+export function reduce(session: ActiveSession, e: SessionEvent): ActiveSession {
 	switch (e.type) {
 		case "agent_start":
 			return { ...session, isStreaming: true };
@@ -633,9 +640,11 @@ function handleUIRequest(sessionId: string, r: UIRequest): void {
 		case "notify":
 			return toast(r.message, r.level);
 		case "setTitle":
+			if (active?.id !== sessionId) return;
 			set({ title: r.title });
 			return;
 		case "setEditorText":
+			if (active?.id !== sessionId) return;
 			set({ editorText: { text: r.text, nonce: Date.now() } });
 			return;
 		case "setStatus": {
@@ -661,7 +670,7 @@ function handleUIRequest(sessionId: string, r: UIRequest): void {
 
 // ---------- actions ----------
 
-function fromSnapshot(s: SessionSnapshot): ActiveSession {
+export function fromSnapshot(s: SessionSnapshot): ActiveSession {
 	return {
 		id: s.id,
 		name: s.name,
@@ -729,9 +738,9 @@ function activate(snapshot: SessionSnapshot): void {
 	const runtime = snapshot.runtime ?? "pi";
 	const fromElsewhere = previous && ((previous.runtime ?? "pi") !== "pi" || isSharedChat(previous.id));
 	if (runtime !== "pi" || isSharedChat(snapshot.id) || fromElsewhere) void refreshSessionModels(runtime, snapshot.agent, snapshot.id);
-	localStorage.setItem("bambao.lastSession", snapshot.id);
+	if (!detachedChat) localStorage.setItem("bambao.lastSession", snapshot.id);
 	if (snapshot.workspaceId) {
-		localStorage.setItem("bambao.lastWorkspace", snapshot.workspaceId);
+		if (!detachedChat) localStorage.setItem("bambao.lastWorkspace", snapshot.workspaceId);
 		void loadWorkspaceSessions(snapshot.workspaceId);
 	}
 	void refreshCommands();
@@ -918,7 +927,7 @@ function followSession(s: State, prev: State): void {
 	if (!home) return;
 	const space = sessionSpace(s.session, home);
 	if (space === s.space) return;
-	localStorage.setItem(SPACE_KEY, space);
+	if (!detachedChat) localStorage.setItem(SPACE_KEY, space);
 	useStore.setState({ space });
 }
 
@@ -989,12 +998,19 @@ async function refreshSessionModels(runtime: RuntimeKind, agent: string | undefi
 }
 
 export async function refreshCommands(): Promise<void> {
-	// The home page's box sits outside any conversation, but its "/" menu still needs the command list. Ask for the
-	// assistant's main conversation instead: same skills and prompt templates, so the menu is not empty there.
-	const id = get().session?.id ?? get().assistant?.mainId;
-	if (!id) return;
-	const commands = await call((c) => c.rpc("commands.list", { sessionId: id }));
-	if (commands) set({ commands });
+	// commands.list requires a live session. activate() refreshes the menu once the blank chat is ready.
+	const { client, session } = get();
+	if (!client || !session || session.preview) return;
+	const current = () => {
+		const state = get();
+		return state.client === client && state.session?.id === session.id && !state.session.preview;
+	};
+	try {
+		const commands = await client.rpc("commands.list", { sessionId: session.id });
+		if (current() && commands) set({ commands });
+	} catch (err) {
+		if (current()) toast(errorText(err), "error");
+	}
 }
 
 export async function refreshStats(): Promise<void> {
@@ -1154,7 +1170,7 @@ export async function createSession(cwd?: string, ready?: SessionSnapshot): Prom
  * A chat being made in the background for the folder picked on the new-chat page. Making it (and its worktree) takes
  * seconds, so it starts the moment the folder is picked, and the first message usually finds it ready.
  */
-let prepared: { key: string; snap: Promise<SessionSnapshot | undefined> } | null = null;
+let prepared: { key: string; client: BambaoClient; snap: Promise<SessionSnapshot | undefined> } | null = null;
 
 function prepareWorkspace(path: string): void {
 	dropPrepared();
@@ -1162,21 +1178,21 @@ function prepareWorkspace(path: string): void {
 	if (!client) return;
 	const { params, key } = createParams(path);
 	// Quiet: a failure here is retried, with its error shown, when the message is sent.
-	prepared = { key, snap: client.rpc("session.create", params).catch(() => undefined) };
+	prepared = { key, client, snap: client.rpc("session.create", params).catch(() => undefined) };
 }
 
 /** Throws away a background chat nobody will use (another folder, other choices, the page left); its worktree goes with it. */
 function dropPrepared(): void {
 	const p = prepared;
 	prepared = null;
-	if (p) void p.snap.then((s) => s && get().client?.rpc("session.delete", { sessionId: s.id }).catch(() => {}));
+	if (p) void p.snap.then((s) => s && p.client.rpc("session.delete", { sessionId: s.id }).catch(() => {}));
 }
 
 /** The background chat for `path`, if it was made with the choices still on screen; otherwise it is dropped. */
 function takePrepared(path: string): Promise<SessionSnapshot | undefined> | undefined {
 	const p = prepared;
 	if (!p) return undefined;
-	if (p.key !== createParams(path).key) {
+	if (p.client !== get().client || p.key !== createParams(path).key) {
 		dropPrepared();
 		return undefined;
 	}
@@ -1303,6 +1319,7 @@ const erroredRuns = new Set<string>();
  * Only the last of several quick clicks wins, whatever order the answers arrive in.
  */
 export async function openSession(sessionId: string): Promise<void> {
+	cancelWorkspaceWait();
 	const seq = ++openSeq;
 	clearMark(sessionId);
 	const current = get().session;
@@ -1488,6 +1505,7 @@ async function loadPageByPage(at: number, id: string | undefined): Promise<boole
 
 /** Show the new-chat page: leave the current conversation (it keeps running) until a workspace is chosen. */
 export function startNewChat(): void {
+	cancelWorkspaceWait();
 	const current = get().session;
 	// A conversation still loading must not take over the screen when it arrives.
 	openSeq++;
@@ -1543,12 +1561,8 @@ export async function chooseWorkspace(path: string): Promise<void> {
 	if (get().pendingWorkspace) return;
 	if (wantsWorktreeAt(get(), path)) return deferWorkspace(path, prev);
 	dropPrepared();
-	set({ pendingWorkspace: path, draftWorkspace: null });
-	try {
-		await createIn(path, prev);
-	} finally {
-		set({ pendingWorkspace: null });
-	}
+	set({ draftWorkspace: null });
+	await prepareChat(path, prev);
 }
 
 /** Whether a chat started in `path` gets its own worktree, in the server's order: the project's override, then the setting and the new-chat switch. */
@@ -1584,33 +1598,82 @@ export async function materializeWorkspace(): Promise<boolean> {
 	const path = get().draftWorkspace;
 	if (!path) return !!get().session;
 	if (get().pendingWorkspace) return false;
-	const thinking = get().draftThinking;
-	set({ pendingWorkspace: path });
-	try {
-		await createIn(path, null, await takePrepared(path));
-		const ready = get().session;
-		if (ready && thinking && thinking !== ready.thinkingLevel && ready.availableThinkingLevels.includes(thinking)) await setThinking(thinking);
-	} finally {
-		set({ pendingWorkspace: null });
-	}
-	return !!get().session;
+	return prepareChat(path, null, takePrepared(path));
 }
 
-async function createIn(path: string, prev: State["session"], made?: SessionSnapshot): Promise<void> {
+let stopWaiting: (() => void) | undefined;
+
+/** Stop the local send. A late server response must never activate a chat or send the draft. */
+export function cancelWorkspaceWait(): void {
+	stopWaiting?.();
+}
+
+async function prepareChat(path: string, prev: State["session"], preparedChat?: Promise<SessionSnapshot | undefined>): Promise<boolean> {
+	const client = get().client;
+	if (!client) return false;
+	const { params, key } = createParams(path);
 	const model = prev?.model ?? get().draftModel;
 	const draftWasPi = get().draftRuntime === "pi";
-	const thinking = (draftWasPi ? prev?.thinkingLevel : undefined) ?? get().draftThinking ?? undefined;
+	const thinking = (draftWasPi ? prev?.thinkingLevel : undefined) ?? get().draftThinking;
 	const permission = prev?.permissionMode ?? get().draftPermission;
 	const mode = get().draftMode;
-	await createSession(path, made);
-	const created = get().session;
-	if (!created || created.id === prev?.id) return;
-	set({ draftModel: null, draftPermission: defaultPermission(), draftMode: null, draftThinking: null });
-	if (mode) await pluginCall("modes", "override", { session: created.id, id: mode });
-	if (permission !== created.permissionMode) await setPermissionMode(permission);
-	if (draftWasPi && model && (created.model?.provider !== model.provider || created.model.id !== model.id)) await setModel(model);
-	const ready = get().session;
-	if (thinking && ready && thinking !== ready.thinkingLevel && ready.availableThinkingLevels.includes(thinking)) await setThinking(thinking);
+	let stage = "session.create";
+	let stop!: () => void;
+	const cancelled = new Promise<false>((resolve) => {
+		stop = () => {
+			if (stopWaiting !== stop) return;
+			stopWaiting = undefined;
+			set({ pendingWorkspace: null });
+			resolve(false);
+		};
+	});
+	stopWaiting = stop;
+	const active = () => stopWaiting === stop && client === get().client;
+	const initial = () => active() && get().session?.id === prev?.id && createParams(path).key === key;
+	set({ pendingWorkspace: path });
+	const timer = setTimeout(() => {
+		if (!active()) return;
+		stop();
+		toast(tr(M, "workspaceTimeout", { stage }), "error");
+	}, 120_000);
+
+	async function run(c: BambaoClient): Promise<boolean> {
+		let snap = await preparedChat;
+		if (!snap && initial()) snap = await c.rpc("session.create", params);
+		if (!snap) return false;
+		if (!initial()) {
+			if (!snap.messages.length && !snap.isStreaming && get().session?.id !== snap.id) {
+				void c.rpc("session.delete", { sessionId: snap.id }).catch(() => {});
+			}
+			return false;
+		}
+		const id = snap.id;
+		activate(snap);
+		const current = () => active() && get().session?.id === id;
+		set({ draftModel: null, draftPermission: defaultPermission(), draftMode: null, draftThinking: null });
+		stage = "modes.override";
+		if (mode) await pluginCall("modes", "override", { session: id, id: mode });
+		if (!current()) return false;
+		stage = "permission.set";
+		if (permission !== snap.permissionMode) await setPermissionMode(permission);
+		if (!current()) return false;
+		stage = "model.set";
+		if (draftWasPi && model && (snap.model?.provider !== model.provider || snap.model.id !== model.id)) await setModel(model);
+		const ready = get().session;
+		if (!current() || !ready) return false;
+		stage = "thinking.set";
+		if (thinking && thinking !== ready.thinkingLevel && ready.availableThinkingLevels.includes(thinking)) await setThinking(thinking);
+		return current();
+	}
+	try {
+		return await Promise.race([run(client), cancelled]);
+	} catch (err) {
+		if (active()) toast(errorText(err), "error");
+		return false;
+	} finally {
+		clearTimeout(timer);
+		stop();
+	}
 }
 
 /** New-chat page with `workspace` already chosen; keeps the current model and thinking level like the picker does. */
@@ -2000,7 +2063,7 @@ export async function setModel(model: ModelRef): Promise<void> {
 	await call((c) => c.rpc("model.set", { sessionId: session.id, model }));
 	const snap = await call((c) => c.rpc("session.open", { sessionId: session.id, tail: 1 }));
 	const current = get().session;
-	if (snap && current) set({ session: { ...current, model: snap.model, thinkingLevel: snap.thinkingLevel, availableThinkingLevels: snap.availableThinkingLevels, gateway: snap.gateway } });
+	if (snap && current?.id === session.id) set({ session: { ...current, model: snap.model, thinkingLevel: snap.thinkingLevel, availableThinkingLevels: snap.availableThinkingLevels, gateway: snap.gateway } });
 	void refreshStats();
 }
 
@@ -2108,6 +2171,8 @@ export function bindClient(client: BambaoClient): () => void {
 		if (conn === "open") void onConnected();
 	});
 	return () => {
+		cancelWorkspaceWait();
+		dropPrepared();
 		offFrame();
 		offState();
 		offSpace();
@@ -2127,6 +2192,12 @@ async function onConnected(): Promise<void> {
 	setSplashStatus("正在读取项目、模型和插件…", "Loading projects, models and plugins…");
 	await Promise.all([refreshSessions(), refreshModels(), refreshWorkspaces(), refreshPlugins(), refreshHostSettings(), refreshHostInfo(), refreshPackageJobs(), refreshGateways()]);
 	await Promise.all([refreshAssistant(), refreshGroupsInfo()]);
+	if (detachedChat) {
+		void import("./center.ts").then(({ loadCenter }) => loadCenter());
+		await openSession(detachedChat);
+		set({ booted: true });
+		return;
+	}
 	const current = get().session;
 	const target = current?.id ?? (get().booted ? null : localStorage.getItem("bambao.lastSession"));
 	let exists = target && get().sessions.some((s) => s.id === target && !s.archived);
@@ -2141,7 +2212,9 @@ async function onConnected(): Promise<void> {
 	}
 	if (exists && target) {
 		setSplashStatus("正在打开上次的会话…", "Opening your last chat…");
+		const inPanel = get().view === "focus";
 		await openSession(target);
+		if (inPanel) setView("focus");
 	}
 	else if (!get().booted && !get().session) {
 		// First start on the new-chat page: begin with the default agent.

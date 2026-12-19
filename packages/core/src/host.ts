@@ -115,7 +115,7 @@ import { UIBridge } from "./ui-bridge.ts";
 import { ceilingFor, clampAccess } from "./access.ts";
 import { normalizeDir, WorkspaceStore, workspaceId } from "./workspaces.ts";
 import { cloneRepo } from "./clone.ts";
-import { WorktreeManager } from "./worktree.ts";
+import { GitTimeoutError, WorktreeManager } from "./worktree.ts";
 import { DEFAULT_COMPACT_PERCENT } from "./agent/pi/compaction.ts";
 import tauriConf from "../../../apps/desktop/src-tauri/tauri.conf.json" with { type: "json" };
 
@@ -1173,6 +1173,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			if (this.runtime.config.get().worktreeAutoPull) await this.worktrees.pullLatest(dir);
 			return { wt: await this.worktrees.create(dir) };
 		} catch (err) {
+			if (err instanceof GitTimeoutError) throw err;
 			return { note: encodeError(err instanceof AppError ? err : new AppError("worktreeFailed", { error: err instanceof Error ? err.message : String(err) })) };
 		}
 	}

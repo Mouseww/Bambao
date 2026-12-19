@@ -3,12 +3,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("window", globalThis);
+vi.stubGlobal("addEventListener", () => undefined);
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
 vi.stubGlobal("document", { querySelector: () => ({}), documentElement: { classList: { add: () => undefined, remove: () => undefined, toggle: () => undefined }, style: { setProperty: () => undefined }, dataset: {} }, addEventListener: () => undefined, visibilityState: "visible" });
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0));
 // The store reads browser globals while loading, so it is imported after they exist.
-const { setDraftAgent, useStore } = await import("../src/lib/store.ts");
+const { cancelWorkspaceWait, chooseWorkspace, materializeWorkspace, dismissToast, refreshCommands, setDraftAgent, toast, useStore } = await import("../src/lib/store.ts");
 
 function snapshot(id: string, runtime: string, over: Record<string, unknown> = {}) {
 	return {
@@ -35,6 +36,79 @@ function snapshot(id: string, runtime: string, over: Record<string, unknown> = {
 
 const cc = { id: "claude-code", name: "Claude Code", kind: "claude-code", health: { available: true }, capabilities: {} } as never;
 const pi = { id: "pi", name: "PI", kind: "pi", health: { available: true }, capabilities: {} } as never;
+
+describe("workspace startup", () => {
+	it.each(["cancel", "timeout"])("retries after %s and discards a late prepared session", async (reason) => {
+		vi.useFakeTimers();
+		try {
+			let finish!: (value: unknown) => void;
+			const slow = new Promise((resolve) => { finish = resolve; });
+			let count = 0;
+			const rpc = vi.fn(async (method: string, _params: unknown) => {
+				if (method === "session.create") return ++count === 1 ? slow : snapshot("retry", "pi");
+				if (method === "commands.list") return [];
+				return null;
+			});
+			const client = { rpc, subscribe: vi.fn(), unsubscribe: vi.fn(), clientFor() { return this; } };
+			useStore.setState({ client: client as never, session: null, draftWorkspace: null, draftWorktree: true, toasts: [] });
+			await chooseWorkspace("/work/a");
+			const first = materializeWorkspace();
+			expect(useStore.getState().pendingWorkspace).toBe("/work/a");
+			if (reason === "timeout") await vi.advanceTimersByTimeAsync(120_000);
+			else cancelWorkspaceWait();
+			expect(await first).toBe(false);
+			expect(useStore.getState().pendingWorkspace).toBeNull();
+			expect(useStore.getState().draftWorkspace).toBe("/work/a");
+			if (reason === "timeout") expect(useStore.getState().toasts[0]?.message).toContain("session.create");
+			expect(await materializeWorkspace()).toBe(true);
+			finish(snapshot("late", "pi"));
+			await vi.advanceTimersByTimeAsync(1);
+			expect(useStore.getState().session?.id).toBe("retry");
+			expect(rpc).toHaveBeenCalledWith("session.delete", { sessionId: "late" });
+			expect(client.subscribe).toHaveBeenCalledTimes(1);
+		} finally {
+			cancelWorkspaceWait();
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("personal landing commands", () => {
+	it("waits for a live chat even if the assistant has a main id", async () => {
+		const rpc = vi.fn().mockResolvedValue([]);
+		useStore.setState({ client: { rpc } as never, session: null, assistant: { home: "/home", mainId: "main", delegated: new Set(), pending: [] } });
+		await refreshCommands();
+		expect(rpc).not.toHaveBeenCalled();
+		useStore.setState({ session: snapshot("personal", "pi") as never });
+		await refreshCommands();
+		expect(rpc).toHaveBeenCalledWith("commands.list", { sessionId: "personal" });
+		useStore.setState({ assistant: null });
+	});
+
+	it("ignores failures from a chat left while loading commands", async () => {
+		const rpc = vi.fn().mockRejectedValue(new Error("sessionNotOpen"));
+		useStore.setState({ client: { rpc } as never, session: snapshot("old", "pi") as never, toasts: [] });
+		const pending = refreshCommands();
+		useStore.setState({ session: null });
+		await pending;
+		expect(useStore.getState().toasts).toEqual([]);
+	});
+});
+
+it("dismisses just one error and preserves the timeout for the others", () => {
+	vi.useFakeTimers();
+	try {
+		useStore.setState({ toasts: [] });
+		toast("first", "error");
+		toast("second", "error");
+		dismissToast(useStore.getState().toasts[0]!.id);
+		expect(useStore.getState().toasts.map((t) => t.message)).toEqual(["second"]);
+		vi.advanceTimersByTime(8000);
+		expect(useStore.getState().toasts).toEqual([]);
+	} finally {
+		vi.useRealTimers();
+	}
+});
 
 describe("setDraftAgent", () => {
 	let calls: { method: string; params: Record<string, unknown> }[];

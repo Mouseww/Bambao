@@ -42,6 +42,31 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+describe("focus panel subscriptions", () => {
+	it("keeps a chat live across tile and full-view handoffs and releases a late open", () => {
+		vi.stubGlobal("WebSocket", FakeSocket);
+		const client = make();
+		client.connect();
+		const socket = FakeSocket.last!;
+		socket.hello();
+		const events = () => socket.sent.map((s) => JSON.parse(s)).filter((f) => f.sessionId === "a").map((f) => f.type);
+		const release = client.preview("a");
+		client.subscribe("a");
+		release();
+		client.releaseUnused("a");
+		expect(events()).toEqual(["subscribe"]);
+		const close = client.preview("a");
+		client.unsubscribe("a");
+		expect(events()).toEqual(["subscribe"]);
+		close();
+		expect(events()).toEqual(["subscribe", "unsubscribe"]);
+		client.releaseUnused("a");
+		expect(events().at(-1)).toBe("unsubscribe");
+		expect(events()).toHaveLength(3);
+		client.close();
+	});
+});
+
 describe("requests while the link is down", () => {
 	it("fail at once with an OfflineError instead of queueing until the reconnect", async () => {
 		vi.stubGlobal("WebSocket", FakeSocket);

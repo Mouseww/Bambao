@@ -1,8 +1,12 @@
 import clsx from "clsx";
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
-import { useStore } from "../lib/store.ts";
+import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { defineMessages, useT } from "../lib/i18n.ts";
+import { dismissToast, useStore } from "../lib/store.ts";
+
+const M = defineMessages({ zh: { close: "关闭提示" }, en: { close: "Dismiss notification" } });
 
 export function Toasts() {
+	const close = useT(M)("close");
 	const toasts = useStore((s) => s.toasts);
 	return (
 		<div className="pointer-events-none fixed right-3 bottom-3 left-3 z-50 flex flex-col gap-2 md:right-5 md:bottom-5 md:left-auto md:w-80" aria-live="polite">
@@ -23,7 +27,16 @@ export function Toasts() {
 							<CheckCircle2 className="icon-pop size-4" />
 						</span>
 					)}
-					<span className="break-words text-ink-200">{t.message}</span>
+					<span className="min-w-0 flex-1 wrap-anywhere text-ink-200">{t.message}</span>
+					<button
+						type="button"
+						title={close}
+						aria-label={close}
+						onClick={() => dismissToast(t.id)}
+						className="-my-1 -mr-1.5 shrink-0 rounded-lg p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100 focus-visible:ring-2 focus-visible:ring-ember-400 max-md:-my-2 max-md:p-2.5"
+					>
+						<X className="size-4" />
+					</button>
 				</div>
 			))}
 		</div>

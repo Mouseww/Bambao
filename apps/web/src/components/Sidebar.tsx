@@ -1,10 +1,13 @@
 import clsx from "clsx";
+import { useFocus } from "../lib/focus.ts";
 import { sessionSpace } from "../lib/spaces.ts";
 import { Collapse, BrandMark } from "./ui.tsx";
 import { confirmDialog, promptDialog } from "../lib/dialogs.ts";
 import {
 	Archive,
 	ArchiveRestore,
+	PanelsTopLeft,
+	Star,
 	AlarmClock,
 	Workflow,
 	BookOpen,
@@ -95,6 +98,7 @@ const M = defineMessages({
 		newChat: "在此工作区新建对话",
 		newSession: "新会话",
 		startChat: "新对话",
+		focus: "关注面板",
 		groups: "群组",
 		studio: "创作",
 		delegated: "委派",
@@ -150,6 +154,7 @@ const M = defineMessages({
 		newChat: "New chat in this workspace",
 		newSession: "New chat",
 		startChat: "New chat",
+		focus: "Focus panel",
 		groups: "Groups",
 		studio: "Studio",
 		delegated: "Delegated",
@@ -303,6 +308,7 @@ function SessionRow({ s, active: isCurrent }: { s: SessionSummary; active: boole
 	const [editing, setEditing] = useState(false);
 	const [name, setName] = useState("");
 	const delegated = useStore((st) => Boolean(st.assistant?.delegated.has(s.id)));
+	const followed = useFocus().ids.includes(s.id);
 	const asking = useStore((st) => Boolean(st.assistant?.pending.some((q) => q.sessionId === s.id)) || st.uiQueue.some((q) => q.sessionId === s.id && q.request.method === "permission"));
 	const title = (delegated ? delegationTitle(s.name) : s.name) || localizeError(s.firstMessage ?? "") || t("newSession");
 	// Clicked, contents still on the way (or only the copy from the last visit is shown).
@@ -375,6 +381,7 @@ ${s.worktree.branch}`}>
 						<GitBranch className="size-3.5 text-ember-400" aria-label={s.worktree.branch} />
 					</span>
 				)}
+				{followed && <Star className="size-3 shrink-0 fill-current text-ember-400" />}
 				{delegated && <span className="shrink-0 rounded bg-ink-800 px-1 text-xs leading-4 text-ink-300">{t("delegated")}</span>}
 				{asking && <span className="shrink-0 rounded bg-amber-500/20 px-1 text-xs leading-4 text-amber-300">{t("asking")}</span>}
 				<span className="truncate" title={t("messages", { n: s.messageCount })}>
@@ -737,6 +744,7 @@ export function Sidebar({ target, onDisconnect }: { target: BackendTarget; onDis
 	const rank = (key: string) => (order.indexOf(key) + 1 || order.length + 1);
 	const entry = (key: string, label: string, icon: NavEntry["icon"], on: boolean, run: () => void, home: NavPlace): NavEntry => ({ key, label, icon, on, run, place: place[key] ?? home });
 	const entries: NavEntry[] = [
+		entry("focus", t("focus"), PanelsTopLeft, view === "focus", () => setView("focus"), "main"),
 		...(pluginActive(plugins, "groups") ? [entry("groups", t("groups"), Users, view === "groups", () => setView("groups"), "main")] : []),
 		...(pluginActive(plugins, "studio") ? [entry("studio", t("studio"), PenLine, view === "studio", () => setView("studio"), "main")] : []),
 		entry("knowledge", t("knowledge"), BookOpen, view === "knowledge", () => setView("knowledge"), "main"),
