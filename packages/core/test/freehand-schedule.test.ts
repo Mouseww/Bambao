@@ -1,6 +1,7 @@
 // FreeHand tidy schedule: when Bambao asks for a tidy, which edits it lets through, and the controller wiring of both.
 import { describe, expect, it } from "vitest";
 import type { ProjectedEntryLike } from "../src/agent/pi/freehand.ts";
+import { freehandParams } from "../src/agent/pi/freehand-operations.ts";
 import { FREEHAND_NOTE_TYPE, FreehandController, type FreehandFs } from "../src/agent/pi/freehand-extension.ts";
 import { FREEHAND_NUDGE_ENTRY, type PrunableBlock } from "../src/agent/pi/freehand-nudge.ts";
 import {
@@ -279,6 +280,13 @@ const coldBranch = () => replies(20, NOW - TIDY_COLD_MS - 1);
 const total = (entries: ProjectedEntryLike[]): number => estimateTranscript(entries.flatMap((e) => e.messages));
 
 describe("FreehandController tidy schedule", () => {
+	it("uses a fixed-length homogeneous array for Claude's Draft 2020-12 schema, not tuple items", () => {
+		const actions = freehandParams.properties.operations.items.anyOf;
+		const extract = actions.find((s) => "keepLines" in s.properties);
+		expect(extract?.properties).toMatchObject({ keepLines: { items: {
+			type: "array", minItems: 2, maxItems: 2, items: { type: "integer", minimum: 1 },
+		} } });
+	});
 	const longChat = () => Array.from({ length: 10 }, (_, i) => [assistantE(`a${i}`, `c${i}`), resultE(`r${i}`, `c${i}`, 20_000)]).flat();
 
 	it("clears multiple old results in one tool call above 200k, leaving their calls intact", async () => {

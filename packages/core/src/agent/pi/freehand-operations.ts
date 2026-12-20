@@ -9,7 +9,7 @@ export const freehandParams = Type.Object({
 	operations: Type.Array(Type.Union([
 		Type.Object({ action: Type.Literal("drop"), id }, strict),
 		Type.Object({ action: Type.Literal("summarize"), id, summary: Type.String({ minLength: 1, maxLength: 8192 }) }, strict),
-		Type.Object({ action: Type.Literal("extract"), id, keepLines: Type.Array(Type.Tuple([positive, positive]), { minItems: 1, maxItems: 64 }) }, strict),
+		Type.Object({ action: Type.Literal("extract"), id, keepLines: Type.Array(Type.Array(positive, { minItems: 2, maxItems: 2 }), { minItems: 1, maxItems: 64 }) }, strict),
 		Type.Object({ action: Type.Union([Type.Literal("inspect"), Type.Literal("recall")]), id, start: Type.Optional(positive), end: Type.Optional(positive), column: Type.Optional(positive) }, strict),
 	]), { minItems: 1, maxItems: 128 }),
 }, strict);
@@ -51,7 +51,7 @@ export function planTidy(blocks: readonly ExportBlock[], operations: Operation[]
 			const lines = b.text.split(/\r?\n/);
 			let last = 0;
 			next = op.keepLines.map(([start, end]) => {
-				if (start <= last || end < start || end > lines.length) throw new Error(`Invalid or overlapping lines for ${op.id}`);
+				if (start === undefined || end === undefined || start <= last || end < start || end > lines.length) throw new Error(`Invalid or overlapping lines for ${op.id}`);
 				last = end;
 				return `[${op.id} lines ${start}-${end}]\n${lines.slice(start - 1, end).join("\n")}`;
 			}).join("\n");
