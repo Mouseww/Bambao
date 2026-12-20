@@ -716,6 +716,10 @@ export interface SubagentRun {
 	toolCount?: number;
 	currentTool?: string;
 	error?: string;
+	/** One line of the final report, set when the run ends; the chat card shows it without fetching the transcript. */
+	summary?: string;
+	/** Distinct files its write/edit calls touched, set when the run ends. */
+	filesChanged?: number;
 	/** Whether a stop request can still reach it. */
 	stoppable: boolean;
 }

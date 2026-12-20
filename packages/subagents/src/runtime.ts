@@ -91,6 +91,34 @@ export interface SubagentRuntimeOptions {
 }
 
 /** Whether the run is inside a tool call: its last tool step has no result yet. */
+/** First readable line of a report, markdown marks stripped, at most 90 characters. */
+export function summaryLine(output: string): string {
+	const line = output
+		.split("\n")
+		.map((l) => l.replace(/^[\s>*#-]+/, "").replace(/[*_`]|\[([^\]]*)\]\([^)]*\)/g, "$1").trim())
+		.find((l) => l.length > 3 && !/^\S+ \(.*\) — \w+$/.test(l));
+	if (!line) return "";
+	return line.length > 90 ? `${line.slice(0, 90)}…` : line;
+}
+
+/** How many distinct files the run's write/edit calls touched. */
+export function countFilesChanged(steps: readonly SubagentStep[]): number {
+	const files = new Set<string>();
+	for (const s of steps) {
+		if (s.kind !== "tool" || !s.tool || !/^(write|edit|multiedit)$/i.test(s.tool)) continue;
+		const m = /"(?:file_)?path"\s*:\s*"([^"]+)"/.exec(s.args ?? "");
+		if (m?.[1]) files.add(m[1]);
+	}
+	return files.size;
+}
+
+/** Fills the card facts of a finished run from its own record. */
+function seal(entry: Entry): void {
+	const summary = entry.output ? summaryLine(entry.output) : "";
+	if (summary) entry.run.summary = summary;
+	entry.run.filesChanged = countFilesChanged(entry.steps);
+}
+
 function inTool(steps: readonly SubagentStep[]): boolean {
 	for (let i = steps.length - 1; i >= 0; i--) {
 		const s = steps[i];
@@ -256,11 +284,13 @@ export class SubagentRuntime {
 				const run = rec(r?.run) as unknown as SubagentRun | undefined;
 				if (!r || !run?.id) continue;
 				const state = isDone(run.state) ? run.state : "stopped";
-				this.runs.set(run.id, {
+				const entry: Entry = {
 					run: { ...run, state, stoppable: false, ...(isDone(run.state) ? {} : { endedAt: run.startedAt, error: "会话重启时已中断" }) },
 					steps: arr(r.steps) as SubagentStep[],
 					...(str(r.output) ? { output: str(r.output) } : {}),
-				});
+				};
+				if (entry.run.filesChanged === undefined) seal(entry); // saved by an older version
+				this.runs.set(run.id, entry);
 			}
 		}
 		this.changed();
@@ -641,6 +671,7 @@ export class SubagentRuntime {
 		entry.deliver = undefined;
 		if (output !== undefined) entry.output = output;
 		if (error && state !== "completed") entry.run.error = clip(error, 600);
+		seal(entry);
 		this.changed();
 	}
 

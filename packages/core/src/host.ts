@@ -115,7 +115,7 @@ import { UIBridge } from "./ui-bridge.ts";
 import { ceilingFor, clampAccess } from "./access.ts";
 import { normalizeDir, WorkspaceStore, workspaceId } from "./workspaces.ts";
 import { cloneRepo } from "./clone.ts";
-import { WorktreeManager } from "./worktree.ts";
+import { GitMissingError, WorktreeManager } from "./worktree.ts";
 import { DEFAULT_COMPACT_PERCENT } from "./agent/pi/compaction.ts";
 import tauriConf from "../../../apps/desktop/src-tauri/tauri.conf.json" with { type: "json" };
 
@@ -244,6 +244,10 @@ interface LiveSession {
 type Handlers = { [M in Exclude<RpcMethod, ServerRpcMethod>]: (params: RpcParams<M>, caller?: Caller) => Promise<RpcResult<M>> | RpcResult<M> };
 
 /** Embeddable Bambao host: one agent runtime, many sessions, all exposed through the RPC surface. */
+/** How long a new chat waits for git to make its checkout, and for the optional pull before it. */
+const WORKTREE_BUDGET_MS = 8_000;
+const WORKTREE_PULL_MS = 2_000;
+
 export class BambaoHost {
 	/** Tells every client the gateway and sign-in state changed (models may differ now). */
 	notifyGatewaysChanged(): void {
@@ -1018,7 +1022,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		let pending = this.opening.get(sessionId);
 		if (!pending) {
 			pending = (async () => {
-				await this.worktrees.ensure(sessionId).catch(() => {});
+				// Rebuilding a missing checkout is a convenience: opening the chat never waits on git for long.
+				await Promise.race([this.worktrees.ensure(sessionId).catch(() => {}), new Promise<void>((r) => setTimeout(r, WORKTREE_BUDGET_MS).unref())]);
 				const live = await this.openFresh(sessionId);
 				this.guardWorktree(live, sessionId);
 				// Back to the mode it was left in; a chat from before modes were remembered gets the default setting.
@@ -1173,15 +1178,35 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		live.gate.guard = this.worktrees.guardOf(sessionId);
 	}
 
-	/** Makes the chat's own checkout for a new chat, or tells why it works in the project folder instead. */
+	/**
+	 * Makes the chat's own checkout for a new chat, or tells why it works in the project folder instead. Git only ever
+	 * helps here: it is never waited for beyond a short budget, never needed (no git, no repository: the chat just starts),
+	 * and the remote is not asked more than briefly.
+	 */
 	private async tryWorktree(dir: string, asked: boolean | undefined): Promise<{ wt?: SessionWorktree; note?: string }> {
 		if (!(await this.wantsWorktree(dir, asked))) return {};
-		try {
-			if (this.runtime.config.get().worktreeAutoPull) await this.worktrees.pullLatest(dir);
+		const explicit = asked === true || this.worktreeMode() === "on";
+		const job = (async () => {
+			if (this.runtime.config.get().worktreeAutoPull) await Promise.race([this.worktrees.pullLatest(dir), new Promise<void>((r) => setTimeout(r, WORKTREE_PULL_MS).unref())]);
 			return { wt: await this.worktrees.create(dir) };
+		})();
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			const slow = new Promise<"slow">((r) => (timer = setTimeout(() => r("slow"), WORKTREE_BUDGET_MS)));
+			const r = await Promise.race([job, slow]);
+			if (r === "slow") {
+				// It may still finish: take the checkout back so no orphan branch is left.
+				void job.then((late) => this.worktrees.dispose(late.wt)).catch(() => {});
+				return { note: encodeError(new AppError("worktreeFailed", { error: "git is slow here" })) };
+			}
+			return r;
 		} catch (err) {
-			// A slow or stuck git (big repo, hook, credential helper) must not hold the new chat: it opens in the project folder and says why.
+			void job.catch(() => {});
+			// Nothing to explain when the user never asked for a checkout and there is simply no git or no repository.
+			if (!explicit && (err instanceof GitMissingError || (err instanceof AppError && err.code === "worktreeNotGit"))) return {};
 			return { note: encodeError(err instanceof AppError ? err : new AppError("worktreeFailed", { error: err instanceof Error ? err.message : String(err) })) };
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

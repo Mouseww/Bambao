@@ -20,6 +20,12 @@ interface GitOut {
 }
 
 export class GitTimeoutError extends Error {}
+/** The machine has no git. Worktrees are an extra: callers go on without them. */
+export class GitMissingError extends AppError {
+	constructor() {
+		super("worktreeFailed", { error: "git not found" });
+	}
+}
 
 const GIT_TIMEOUT_MS = 120_000;
 const FETCH_TIMEOUT_MS = 20_000;
@@ -48,7 +54,7 @@ function git(cwd: string, args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<G
 		child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
 		child.on("error", (err) => {
 			clearTimeout(timer);
-			reject(new AppError("worktreeFailed", { error: (err as NodeJS.ErrnoException).code === "ENOENT" ? "git not found" : err.message }));
+			reject((err as NodeJS.ErrnoException).code === "ENOENT" ? new GitMissingError() : new AppError("worktreeFailed", { error: err.message }));
 		});
 		child.on("close", (code) => {
 			clearTimeout(timer);
@@ -493,7 +499,8 @@ export class WorktreeManager {
 		if (fresh || now - (this.fetchedAt.get(wt.repo) ?? 0) > FETCH_EVERY_MS) {
 			this.fetchedAt.set(wt.repo, now);
 			const remote = (await git(wt.repo, ["config", `branch.${wt.baseBranch}.remote`])).stdout.trim();
-			if (remote && remote !== ".") await git(wt.repo, ["fetch", "--quiet", remote], FETCH_TIMEOUT_MS).catch(() => {});
+			// Network: never waited for. It refreshes the remote refs for the next status; this one answers from what is local.
+			if (remote && remote !== ".") void git(wt.repo, ["fetch", "--quiet", remote], FETCH_TIMEOUT_MS).catch(() => {});
 		}
 		const behind = Number((await git(wt.repo, ["rev-list", "--count", `${wt.baseBranch}..${ref}`])).stdout.trim()) || 0;
 		const out: WorktreeRemote = { ref, behind, landed: false, overlap: [] };
