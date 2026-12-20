@@ -31,7 +31,8 @@ import type { PromptDelivery, RuntimeCapabilities, RuntimeSession, RuntimeSnapsh
 import { applyCompactionPolicy, type CompactionAware, DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
 import { CONTEXT_MODE_ENTRY, PI_CAPABILITIES } from "./capabilities.ts";
 import { slimEvent } from "./events.ts";
-import type { FreehandStats, TimedEntry } from "./freehand.ts";
+import { FREEHAND_TOOL } from "./freehand-operations.ts";
+import { textOf as freehandText, type FreehandStats, type TimedEntry } from "./freehand.ts";
 import type { FreehandController } from "./freehand-extension.ts";
 import { buildFreehandReport, isFreehandTidy } from "./freehand-report.ts";
 import { FREEHAND_TIDY_ENTRY } from "./freehand-tidy.ts";
@@ -112,6 +113,21 @@ function displayedEdits(branch: readonly BranchEntry[]): ReadonlyMap<string, Rep
 	return edits;
 }
 
+/** Read only tool text previously tidied on this branch. User edits/deletions always win. */
+export function recallToolText(branch: readonly BranchEntry[], id: string): string | undefined {
+	const source = branch.find((e) => e.id === id);
+	if (source?.type !== "message" || source.message.role !== "toolResult") return undefined;
+	const claimed = freehandEditIds(branch);
+	let content: unknown = source.message.content;
+	let tidied = false;
+	for (const entry of branch) {
+		if (entry.type !== "context_edit" || entry.targetId !== id) continue;
+		tidied = claimed.has(entry.id);
+		if (!tidied) content = entry.replacement?.content;
+	}
+	return tidied && content != null ? freehandText(content) : undefined;
+}
+
 export class PiRuntimeSession implements RuntimeSession {
 	readonly id: string;
 	readonly nativeId: string;
@@ -141,7 +157,12 @@ export class PiRuntimeSession implements RuntimeSession {
 		this.autoCompaction = opts.autoCompaction;
 		this.compactPercent = opts.compactPercent ?? DEFAULT_COMPACT_PERCENT;
 		this.unsubscribe = opts.session.subscribe((e) => this.onPiEvent(e));
-		opts.freehand?.bind({ active: () => this.contextMode() === "freehand", stats: () => this.freehandStats(), branch: () => this.session.sessionManager.getBranch() as unknown as readonly TimedEntry[] });
+		opts.freehand?.bind({
+			active: () => this.contextMode() === "freehand",
+			stats: () => this.freehandStats(),
+			branch: () => this.session.sessionManager.getBranch() as unknown as readonly TimedEntry[],
+			recall: (id) => recallToolText(this.session.sessionManager.getBranch(), id),
+		});
 		this.syncContextFileGrant();
 	}
 
@@ -153,6 +174,11 @@ export class PiRuntimeSession implements RuntimeSession {
 	private syncContextFileGrant(): void {
 		const { freehand, gate } = this.opts;
 		gate.contextFile = freehand && this.contextMode() === "freehand" ? freehand.file : undefined;
+		if (!freehand) return;
+		const active = this.session.getActiveToolNames();
+		if (active.includes(FREEHAND_TOOL) !== Boolean(gate.contextFile)) {
+			this.session.setActiveToolsByName(gate.contextFile ? [...active, FREEHAND_TOOL] : active.filter((name) => name !== FREEHAND_TOOL));
+		}
 	}
 
 	get isStreaming(): boolean {

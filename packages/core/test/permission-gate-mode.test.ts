@@ -75,6 +75,7 @@ describe("PermissionGate FreeHand context file", () => {
 	it("reads, greps and edits that exact file without asking, even in plan mode", async () => {
 		const { gate, asked } = gateFor();
 		gate.mode = "plan";
+		expect(await gate.evaluate(call("freehand_context", { operations: [] }))).toBeUndefined();
 		expect(await gate.evaluate(call("read", { path: file }, true))).toBeUndefined();
 		expect(await gate.evaluate(call("grep", { path: file, pattern: "x" }, true))).toBeUndefined();
 		expect(await gate.evaluate(call("edit", { path: file, edits: [] }))).toBeUndefined();

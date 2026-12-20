@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import type { ContextProvider, PluginTool } from "@bambao/plugin-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { goalFocus } from "../src/agent/goal-focus.ts";
 import { PluginHost } from "../src/plugin-host.ts";
 
 async function makeHost() {
@@ -40,6 +41,22 @@ function fakePi() {
 }
 
 describe("neutral tools and context", () => {
+	it("delivers host defaults once on both PI paths and external runtimes without plugin providers", async () => {
+		const host = await makeHost();
+		host.hostProviders.push(goalFocus);
+		const external = await host.collectContextExternal(req);
+		expect(external.static.guidelines.join(" ")).toContain("Delegate only");
+		for (const extensions of [host.extensions, [host.dynamicExtension()]]) {
+			const { pi, handlers } = fakePi();
+			for (const ext of extensions) await (typeof ext === "function" ? ext : ext.factory)(pi);
+			const options = { sections: {}, promptGuidelines: ["existing"] };
+			for (const h of handlers.filter((h) => h.event === "before_agent_start")) {
+				await h.fn({ messageType: "user", prompt: req.prompt, systemPromptOptions: options }, { cwd: req.cwd });
+			}
+			expect(options.promptGuidelines).toEqual(["existing", ...external.static.guidelines]);
+		}
+	});
+
 	it("registers tools per plugin and rejects duplicates and empty names", async () => {
 		const host = await makeHost();
 		await host.load(

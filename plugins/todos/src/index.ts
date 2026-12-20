@@ -17,8 +17,8 @@ export function problem(todos: TodoItem[]): string | undefined {
 }
 
 const GUIDELINES = [
-	`Use ${TODO_TOOL} to plan any task with three or more distinct steps, and when the user hands you several things at once. Skip it for a single trivial step.`,
-	`${TODO_TOOL} replaces the whole list each call, so always send every item. Keep exactly one item in_progress, mark it completed the moment it is done, and add follow-up items as you discover them.`,
+	`Use ${TODO_TOOL} when requested or when tracking distinct milestones helps the user follow substantial work. Skip routine tasks even if they take several calls.`,
+	`${TODO_TOOL} replaces the whole list each call, so always send every item. Keep exactly one item in_progress, mark it completed the moment it is done, and add only items needed for the requested outcome.`,
 	`The panel only changes when you call ${TODO_TOOL}. Call it again right after finishing each item (completed, and the next one in_progress), before the final reply, and never leave the list stale when you stop.`,
 	`Only mark an item completed when the work is really finished and verified, not when you merely started or hit an error.`,
 ];

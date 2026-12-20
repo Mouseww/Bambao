@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
+import { FREEHAND_TOOL } from "./agent/pi/freehand-operations.ts";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import type { PluginTool } from "@bambao/plugin-sdk";
 import type { PermissionMode, PermissionPrompt, RunAccess } from "@bambao/protocol";
@@ -175,6 +176,7 @@ export class PermissionGate {
 		}
 		if (this.modeTools?.length && !modeAllows(this.modeTools, toolName))
 			return { block: true, reason: `Blocked: the active mode only allows these tools: ${this.modeTools.join(", ")}. "${toolName}" is not one of them; do the task without it.` };
+		if (this.contextFile && toolName === FREEHAND_TOOL) return;
 		if (this.isContextFileCall(toolName, input, call.cwd)) return;
 		if (this.unattended) {
 			if (toolName !== INSTALL_PLUGIN_TOOL && this.unattendedAllow?.some((p) => (p.endsWith("*") ? toolName.startsWith(p.slice(0, -1)) : toolName === p))) return;

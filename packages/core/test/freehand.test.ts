@@ -175,13 +175,13 @@ describe("status line and prompt section", () => {
 	it("names the file and carries the status", () => {
 		const section = freehandSection("/data/ctx.md", "STATUS");
 		expect(section).toContain("there is no waiting period");
-		expect(section).toContain("say you cannot tidy yet and when you can");
+		expect(section).not.toContain("say you cannot tidy yet and when you can");
 		expect(section).toContain("`/data/ctx.md`");
 		expect(section).toContain("Status: STATUS");
 		expect(section).toContain("read, edit and write tools");
 		expect(section).toContain("may be held for approval");
 		expect(section).toContain("Bambao asks you for a tidy pass");
-		expect(section).toContain("The most recent steps are readonly.");
+		expect(section).toContain("The most recent steps are readonly outside scheduled passes.");
 		expect(section).not.toMatch(/at least|in one pass|keep older blocks/);
 		expect(section).not.toMatch(/Tidy as soon/);
 		expect(section).not.toContain(String.fromCharCode(0x2014));
@@ -211,7 +211,7 @@ function harness(active = true, limits: Partial<TidyLimits> = OPEN) {
 	controller.bind({ active: () => on, stats: () => ({ contextTokens: 1000, contextWindow: 10_000, inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cost: 0.5 }) });
 	const handlers = new Map<string, Handler[]>();
 	const ext = controller.extension() as { factory: (pi: unknown) => void };
-	ext.factory({ on: (name: string, fn: Handler) => void handlers.set(name, [...(handlers.get(name) ?? []), fn]) });
+	ext.factory({ registerTool: () => {}, on: (name: string, fn: Handler) => void handlers.set(name, [...(handlers.get(name) ?? []), fn]) });
 	let entries: ProjectedEntryLike[] = CONTEXT;
 	const ctx = { sessionManager: { buildSessionProjection: () => ({ entries, messages: [] }) } };
 	const fire = async (name: string, event: object = {}) => {
@@ -402,7 +402,7 @@ describe("FreehandController logging", () => {
 		const controller = new FreehandController({ file: "/data/ctx.md", fs, log: { warn } });
 		controller.bind({ active: () => true, stats: () => ({ contextTokens: 0, contextWindow: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cost: 0 }) });
 		let start: ((event: unknown, ctx: unknown) => Promise<void>) | undefined;
-		(controller.extension() as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: typeof start) => void (name === "before_agent_start" && (start = fn)) });
+		(controller.extension() as { factory: (pi: unknown) => void }).factory({ registerTool: () => {}, on: (name: string, fn: typeof start) => void (name === "before_agent_start" && (start = fn)) });
 		const ctx = { sessionManager: { buildSessionProjection: () => ({ entries: [], messages: [] }) } };
 		await start?.({ systemPromptOptions: { sections: {} } }, ctx);
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));

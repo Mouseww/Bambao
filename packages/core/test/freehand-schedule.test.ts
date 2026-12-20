@@ -16,6 +16,7 @@ import {
 	type ScheduleState,
 	type TidyAskDetails,
 	scheduleStateOf,
+	batchCandidates,
 	TIDY_BULKY_STEP,
 	TIDY_COLD_MS,
 	TIDY_COOLDOWN_CALLS,
@@ -236,7 +237,7 @@ describe("edit limits", () => {
 type Handler = (event: any, ctx: any) => unknown;
 type Out = { entries: { type: string; customType?: string; content?: string; data?: any; targetId?: string }[] } | undefined;
 
-function setup(opts: { branch?: unknown[]; entries?: ProjectedEntryLike[]; now?: number } = {}) {
+function setup(opts: { recall?: (id: string) => string | undefined; branch?: unknown[]; entries?: ProjectedEntryLike[]; now?: number } = {}) {
 	const files = new Map<string, string>();
 	const fs: FreehandFs = {
 		read: async (path) => {
@@ -250,11 +251,14 @@ function setup(opts: { branch?: unknown[]; entries?: ProjectedEntryLike[]; now?:
 	const branch = opts.branch;
 	controller.bind({
 		active: () => true,
+		...(opts.recall ? { recall: opts.recall } : {}),
 		stats: () => ({ contextTokens: 50_000, contextWindow: 200_000, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cost: 0 }),
 		...(branch ? { branch: () => branch as never } : {}),
 	});
 	const handlers = new Map<string, Handler[]>();
-	(controller.extension() as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: Handler) => void handlers.set(name, [...(handlers.get(name) ?? []), fn]) });
+	let execute!: (id: string, params: { operations: unknown[] }) => Promise<{ content: { text: string }[] }>;
+	const run = (...operations: unknown[]) => execute("call", { operations });
+	(controller.extension() as { factory: (pi: unknown) => void }).factory({ registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; }, on: (name: string, fn: Handler) => void handlers.set(name, [...(handlers.get(name) ?? []), fn]) });
 	let entries = opts.entries ?? chat();
 	const setEntries = (next: ProjectedEntryLike[]) => void (entries = next);
 	const ctx = { sessionManager: { buildSessionProjection: () => ({ entries, messages: [] }) } };
@@ -265,7 +269,7 @@ function setup(opts: { branch?: unknown[]; entries?: ProjectedEntryLike[]; now?:
 	};
 	const edit = (fn: (text: string) => string) => files.set(FILE, fn(files.get(FILE) ?? ""));
 	const endStep = async () => (await fire("turn_end", { message: { role: "assistant", content: [] }, toolResults: [{ role: "toolResult", toolCallId: "t" }], messageEntryId: "a9" })) as Out;
-	return { controller, files, fire, start, edit, endStep, setEntries };
+	return { controller, files, fire, start, edit, endStep, setEntries, run };
 }
 
 const withoutBlock = (text: string, id: string): string => text.replace(new RegExp(`<<<entry ${id} [^\\n]*\\n[\\s\\S]*?>>>entry ${id}\\n?`), "");
@@ -275,6 +279,61 @@ const coldBranch = () => replies(20, NOW - TIDY_COLD_MS - 1);
 const total = (entries: ProjectedEntryLike[]): number => estimateTranscript(entries.flatMap((e) => e.messages));
 
 describe("FreehandController tidy schedule", () => {
+	const longChat = () => Array.from({ length: 10 }, (_, i) => [assistantE(`a${i}`, `c${i}`), resultE(`r${i}`, `c${i}`, 20_000)]).flat();
+
+	it("clears multiple old results in one tool call above 200k, leaving their calls intact", async () => {
+		const h = setup({ branch: coldBranch(), entries: longChat() });
+		const ask = await h.start();
+		expect(ask?.message.content).toContain("freehand_context");
+		expect(ask?.message.content).not.toContain("r9 ");
+		await h.run({ action: "drop", id: "r0" }, { action: "drop", id: "r1" });
+		const out = await h.endStep();
+		const edits = out?.entries.filter((e) => e.type === "context_edit");
+		expect(edits?.map((e) => e.targetId)).toEqual(["r0", "r1"]);
+		expect(edits?.[0]).toMatchObject({ replacement: { content: [{ type: "text" }] } });
+		expect(out?.entries.find((e) => e.customType === FREEHAND_SCHEDULE_ENTRY)?.data.baseline).toBeLessThan(total(longChat()) - 40_000);
+	});
+
+	it("rejects a whole batch containing a recent result", async () => {
+		const h = setup({ branch: coldBranch(), entries: longChat() });
+		await h.start();
+		await expect(h.run({ action: "drop", id: "r0" }, { action: "drop", id: "r9" })).rejects.toThrow("r9");
+		expect(await h.endStep()).toBeUndefined();
+	});
+
+	it("keeps selected lines verbatim alongside a summary and a drop; invalid ranges stage nothing", async () => {
+		const entries = longChat();
+		entries[1] = entry("r0", { role: "toolResult", toolCallId: "c0", content: "noise".repeat(10000) + "\n  x = 2;\nunused\nerror 42" });
+		const h = setup({ branch: coldBranch(), entries });
+		await h.start();
+		expect((await h.run({ id: "r0", action: "inspect", start: 2, end: 2 })).content[0]?.text).toContain("2:   x = 2;");
+		await expect(h.run({ id: "r1", action: "drop" }, { id: "r0", action: "extract", keepLines: [[2, 4], [3, 3]] })).rejects.toThrow("overlapping");
+		await h.run({ id: "r0", action: "extract", keepLines: [[2, 2], [4, 4]] }, { id: "r1", action: "summarize", summary: "OK" }, { id: "r2", action: "drop" });
+		const edits = (await h.endStep())?.entries.filter((e) => e.type === "context_edit");
+		expect(edits?.map((e) => e.targetId)).toEqual(["r0", "r1", "r2"]);
+		expect(edits?.[0]).toMatchObject({ replacement: { content: [{ type: "text", text: "[r0 lines 2-2]\n  x = 2;\n[r0 lines 4-4]\nerror 42" }] } });
+		expect(edits?.[1]).toMatchObject({ replacement: { content: [{ text: "[Summary r1] OK" }] } });
+	});
+
+	it("recalls bounded pages of original output without mutating context", async () => {
+		const h = setup({ recall: (id) => id === "r1" ? "private line\n" + "z".repeat(15000) + "end" : undefined });
+		await h.start();
+		const first = (await h.run({ action: "recall", id: "r1", start: 2 })).content[0]!.text;
+		expect(first).not.toContain("private line");
+		expect(first.length).toBeLessThan(12100);
+		const column = Number(first.match(/column=(\d+)/)?.[1]);
+		expect((await h.run({ action: "recall", id: "r1", start: 2, column })).content[0]!.text).toContain("zend");
+		await expect(h.run({ action: "recall", id: "unknown" })).rejects.toThrow("No matching");
+		expect(await h.endStep()).toBeUndefined();
+	});
+
+	it("only shortlists older tool results, bounded at 64, starting at 200k", () => {
+		const blocks = Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, tokens: 500, recent: false, toolResult: true, label: "log" }));
+		expect(batchCandidates(blocks, 199_999)).toEqual([]);
+		expect(batchCandidates(blocks, 200_000)).toHaveLength(64);
+		expect(batchCandidates([{ ...blocks[0]!, toolResult: false }], 200_000)).toEqual([]);
+	});
+
 	it("asks for a tidy pass first, as a hidden message, when the cache went cold and the context grew", async () => {
 		const h = setup({ branch: coldBranch() });
 		const out = await h.start();
@@ -420,18 +479,21 @@ describe("FreehandController tidy schedule", () => {
 		// Growth already asked for is not asked again; an old transcript's level fields change nothing.
 		const big = chat(100_000);
 		expect(await setup({ branch: [askEntry({ level: 1, baseline: total(big) }), ...replies(20, NOW)], entries: big }).start()).toBeUndefined();
-		// The cooldown for out-of-window edits counts from the stored tidy.
-		const h = setup({ branch: [...replies(40, NOW), tidyEntry, ...replies(19, NOW)] });
-		await h.start();
+		// The stored tidy suppresses scheduled requests, not voluntary edits.
+		const h = setup({ branch: [...replies(40, NOW), tidyEntry, ...replies(19, NOW)], entries: chat(100_000) });
+		expect(await h.start()).toBeUndefined();
 		h.edit((t) => withoutBlock(t, "r1"));
-		expect((await h.endStep())?.entries[0]?.content).toMatch(/1 more to go/);
+		expect((await h.endStep())?.entries[0]).toMatchObject({ type: "context_edit", targetId: "r1" });
 	});
 
 	it("without a transcript keeps the state in memory: a tidy starts the cooldown", async () => {
 		const h = setup();
 		await h.start();
 		h.edit((t) => withoutBlock(t, "r1"));
-		// No transcript, so only this process's calls count: one call, 19 to go.
-		expect((await h.endStep())?.entries[0]?.content).toMatch(/19 more to go/);
+		expect((await h.endStep())?.entries[0]).toMatchObject({ type: "context_edit", targetId: "r1" });
+		h.setEntries(chat(100_000));
+		expect(await h.start()).toBeUndefined();
+		for (let i = 0; i < TIDY_COOLDOWN_CALLS; i++) await h.fire("turn_end", { message: reply(NOW).message, toolResults: [] });
+		expect(await h.start()).toBeDefined();
 	});
 });

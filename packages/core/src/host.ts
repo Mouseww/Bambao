@@ -60,6 +60,7 @@ import {
 	promptMarks,
 } from "@bambao/protocol";
 import { ToolBus } from "./agent/bus/tool-bus.ts";
+import { goalFocus } from "./agent/goal-focus.ts";
 import { PolicyCoordinator } from "./agent/policy-coordinator.ts";
 import { isShareIdentity, ShareGuard } from "./share/guard.ts";
 import { modeWithin } from "./share/policy.ts";
@@ -412,7 +413,7 @@ export class BambaoHost {
 		runtime.plugins.onPolicyChanged = () => this.policies.invalidate();
 		runtime.plugins.reloadSessions = () => this.reloadSessions();
 		runtime.plugins.workspaces = async () => (await this.workspaces.list()).map((w) => ({ id: w.id, path: w.path, name: w.name }));
-		runtime.plugins.hostProviders.push(async (req) => {
+		runtime.plugins.hostProviders.push(goalFocus, async (req) => {
 			const extras = await this.workspaces.extras(workspaceId(this.worktrees.rootOf(req.cwd)));
 			if (!extras.length) return undefined;
 			return { static: { sections: { extra_folders: `Additional project folders (the working folder is the primary one; these are also part of the project, read and edit files there by absolute path):

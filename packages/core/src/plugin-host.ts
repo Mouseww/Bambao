@@ -482,7 +482,7 @@ export class PluginHost {
 		});
 		// The bridge goes first: legacy handlers such as `modes` fold `event.systemPrompt` into a replacement
 		// prompt, so the neutral sections must already be in it by the time they run.
-		const bridge: InlineExtension[] = this.entries.some((e) => e.reg?.providers.length) ? [{ name: "bambao:context", factory: (pi) => this.registerContextBridge(pi) }] : [];
+		const bridge: InlineExtension[] = this.hasContextProviders() ? [{ name: "bambao:context", factory: (pi) => this.registerContextBridge(pi) }] : [];
 		return [...bridge, ...plugins];
 	}
 
@@ -496,7 +496,7 @@ export class PluginHost {
 			factory: async (pi) => {
 				const seen = new Map<string, string>();
 				// First, so handlers of legacy factories (e.g. `modes`, which freezes `event.systemPrompt`) see the neutral sections.
-				if (this.entries.some((e) => e.reg?.providers.length)) this.registerContextBridge(pi);
+				if (this.hasContextProviders()) this.registerContextBridge(pi);
 				for (const entry of [...this.entries]) {
 					for (const factory of entry.reg?.factories ?? []) {
 						try {
@@ -509,6 +509,10 @@ export class PluginHost {
 				}
 			},
 		};
+	}
+
+	private hasContextProviders(): boolean {
+		return this.hostProviders.length > 0 || this.entries.some((e) => e.reg?.providers.length);
 	}
 
 	/** One `before_agent_start` handler per session, however many plugins contribute context. */

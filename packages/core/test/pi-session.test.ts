@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PendingForks } from "../src/agent/pi/forks.ts";
 import { FREEHAND_TIDY_ENTRY } from "../src/agent/pi/freehand-tidy.ts";
 import { PiRuntime } from "../src/agent/pi/pi-runtime.ts";
-import { CONTEXT_MODE_ENTRY, PI_CAPABILITIES, PiRuntimeSession, type PiSessionOptions } from "../src/agent/pi/pi-session.ts";
+import { CONTEXT_MODE_ENTRY, PI_CAPABILITIES, PiRuntimeSession, recallToolText, type PiSessionOptions } from "../src/agent/pi/pi-session.ts";
 import type { SessionHooks } from "../src/agent/types.ts";
 import { PermissionGate } from "../src/permission-gate.ts";
 import { EXIT_PLAN_MODE } from "../src/permissions.ts";
@@ -431,7 +431,8 @@ describe("PiRuntimeSession context mode and launch policy", () => {
 		const sessionManager = SessionManager.inMemory("/work");
 		const overrides: Overrides[] = [];
 		const settings = { getCompactionSettings: () => ({ enabled: false, reserveTokens: 16384, keepRecentTokens: 20000 }), applyOverrides: (o: Overrides) => void overrides.push(o) };
-		const stub = { isStreaming: false, model: { provider: "p", id: "m", contextWindow: 100_000 }, sessionManager, ...stubExtra };
+		let active = ["read"];
+		const stub = { getActiveToolNames: () => active, setActiveToolsByName: (names: string[]) => { active = names; }, isStreaming: false, model: { provider: "p", id: "m", contextWindow: 100_000 }, sessionManager, ...stubExtra };
 		const made = make(stub, undefined, { settingsManager: settings, compactPercent: 80, ...extra });
 		const last = () => {
 			const enabled = overrides.filter((o) => o.compaction.enabled !== undefined).at(-1)?.compaction.enabled;
@@ -571,8 +572,19 @@ describe("PiRuntimeSession context mode and launch policy", () => {
 			sm.appendContextEdit(r1, { content: [{ type: "text", text: "[removed by the model to save context]" }] } as never);
 			sm.appendContextEdit(a2, null);
 			sm.appendCustomEntry(FREEHAND_TIDY_ENTRY, { id: "t1", anchor: { role: "toolResult", timestamp: 3 }, at: 6, removed: [], rewritten: [], contextBefore: 10, contextAfter: 5 });
-			return made;
+			return { ...made, r1, u1 };
 		}
+
+		it("recalls only tidied tool text on this branch and respects subsequent user deletion", () => {
+			const { sessionManager: sm, r1, u1 } = freehandChat();
+			expect(recallToolText(sm.getBranch(), r1)).toBe("big output");
+			expect(recallToolText(sm.getBranch(), u1)).toBeUndefined();
+			expect(recallToolText(moded().sessionManager.getBranch(), r1)).toBeUndefined();
+			sm.appendContextEdit(r1, null);
+			expect(recallToolText(sm.getBranch(), r1)).toBeUndefined();
+			sm.branch(r1);
+			expect(recallToolText(sm.getBranch(), r1)).toBeUndefined();
+		});
 
 		it("shows messages FreeHand removed or rewrote with their original content", () => {
 			const { adapter } = freehandChat();
@@ -623,12 +635,14 @@ describe("PiRuntimeSession context mode and launch policy", () => {
 
 	it("grants the gate the context file only while FreeHand is the mode, following branch switches", async () => {
 		const gate = new PermissionGate();
-		const { adapter, sessionManager, fire } = moded({ gate, freehand: { bind: vi.fn(), file: "/data/ctx.md" } as never });
+		const { adapter, sessionManager, fire, stub } = moded({ gate, freehand: { bind: vi.fn(), file: "/data/ctx.md" } as never });
 		expect(gate.contextFile).toBeUndefined();
 		const first = sessionManager.appendMessage({ role: "user", content: "hi", timestamp: 1 } as never);
 		await adapter.setContextMode("freehand");
 		expect(gate.contextFile).toBe("/data/ctx.md");
+		expect(stub.getActiveToolNames()).toEqual(["read", "freehand_context"]);
 		await adapter.setContextMode("auto");
+		expect(stub.getActiveToolNames()).toEqual(["read"]);
 		expect(gate.contextFile).toBeUndefined();
 		await adapter.setContextMode("freehand");
 		// Going back before the switch is auto again; the next run start drops the grant.

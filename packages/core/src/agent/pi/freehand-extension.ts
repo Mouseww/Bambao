@@ -1,10 +1,11 @@
 // FreeHand context mode, PI wiring: one controller per session. Before a run and before every step it writes the model
 // context to a file; at the end of a step that ran tools it reads the file back and hands the edits to PI as context
 // edits at the turn boundary (PI appends them and refreshes the context itself). Bambao decides when to tidy: a run that
-// starts while a tidy is due gets a hidden tidy instruction, and edits outside that window or the cooldown, or that free
-// too little, are undone (freehand-schedule.ts). While FreeHand is on it also refuses threshold compaction, so only PI's
+// starts while a tidy is due gets a hidden tidy instruction. Long sessions can clear selected old tool results by id.
+// While FreeHand is on it also refuses threshold compaction, so only PI's
 // overflow recovery can compact.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { FREEHAND_TOOL, freehandParams, page, planTidy } from "./freehand-operations.ts";
 import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { consoleLog, type PiLog } from "./log.ts";
@@ -12,6 +13,7 @@ import { blocksFromProjection, diffContext, type ExportBlock, type FreehandStats
 import { prunableAfter, prunableBlocks, prunableTotal } from "./freehand-nudge.ts";
 import {
 	askDetails,
+	batchCandidates,
 	lastBulkyReplyId,
 	type TidyAskDetails,
 	DEFAULT_TIDY_LIMITS,
@@ -41,6 +43,7 @@ export interface FreehandHost {
 	stats(): Omit<FreehandStats, "elapsedMs">;
 	/** The chat's transcript (current branch); lets elapsed time survive restarts. Without it only this process's runs count. */
 	branch?(): readonly TimedEntry[];
+	recall?(id: string): string | undefined;
 }
 
 type Projection = ReturnType<ExtensionContext["sessionManager"]["buildSessionProjection"]>;
@@ -92,6 +95,8 @@ export class FreehandController {
 	private localBranch: readonly unknown[] = [];
 	/** Steps left in which an edit counts as the scheduled tidy; 0 outside a scheduled tidy. */
 	private tidyWindow = 0;
+	private batchIds = new Set<string>();
+	private pending?: ReturnType<typeof planTidy>;
 	/** True while a run is starting: its user message is not in the context yet. */
 	private promptPending = false;
 	private runStartedAt: number | undefined;
@@ -142,6 +147,8 @@ export class FreehandController {
 	 * malformed file, a hidden note (the file is then rewritten from the real context).
 	 */
 	async collectEdits(projection: Projection): Promise<BoundaryEntries[]> {
+		const pending = this.pending;
+		this.pending = undefined;
 		const written = this.written;
 		if (!written) return [];
 		let text: string;
@@ -150,9 +157,10 @@ export class FreehandController {
 		} catch {
 			return this.reject(projection, "the context file was missing or unreadable, so it was written again");
 		}
-		if (text === written.text) return [];
-		const parsed = parseContextFile(text);
-		const diff = parsed.ok ? diffContext(written.blocks, parsed.value) : parsed;
+		if (text === written.text && !pending) return [];
+		if (pending && text !== written.text) return this.reject(projection, "do not mix freehand_context and file edits in one step");
+		const parsed = pending ? undefined : parseContextFile(text);
+		const diff = parsed ? (parsed.ok ? diffContext(written.blocks, parsed.value) : parsed) : { ok: true as const, value: pending! };
 		if (!diff.ok) return this.reject(projection, diff.error);
 		const live = new Set(projection.entries.map((e) => e.sourceEntry.id));
 		const stale = diff.value.find((edit) => !live.has(edit.targetId));
@@ -204,7 +212,9 @@ export class FreehandController {
 		const passState = { ...state, bulkiestStep: editableBulkiest(state.steps, blocks) };
 		const reason = isTidyDue({ state: passState, editable, now: this.now(), limits: this.limits });
 		if (!reason || !blocks.length) return undefined;
-		const content = tidyAskText({ file: this.file, status: this.status(), blocks, limits: this.limits });
+		const candidates = batchCandidates(blocks, this.host?.stats().contextTokens ?? null);
+		this.batchIds = new Set(candidates.map((b) => b.id));
+		const content = tidyAskText({ file: this.file, status: this.status(), blocks, candidates, limits: this.limits });
 		const details = askDetails(editable, lastBulkyReplyId(state.steps, blocks, this.limits));
 		return { customType: FREEHAND_TIDY_ASK_TYPE, content, display: false, details };
 	}
@@ -269,17 +279,43 @@ export class FreehandController {
 		try {
 			await this.export(ctx.sessionManager.buildSessionProjection());
 		} catch (err) {
+			this.written = undefined;
 			this.log.warn(`FreeHand: writing the context file failed: ${errorText(err)}`);
 		}
 	}
 
 	private register(pi: ExtensionAPI): void {
+		pi.registerTool({
+			name: FREEHAND_TOOL,
+			label: "FreeHand",
+			defaultActive: false,
+			description: "Manage this chat's tool-result text. Send operations with entry id and action. Single inspect (current numbered text) or recall (original text after tidying), optional start/end lines and column, 1-based. Or batch drop, summarize with summary, extract with sorted inclusive keepLines pairs. Omit to keep. Never combine with context file edits in the same step.",
+			parameters: freehandParams,
+			execute: async (_id, { operations }) => {
+				if (!this.active || !this.written?.text) throw new Error("FreeHand unavailable");
+				const op = operations[0];
+				if (!op) throw new Error("Empty operations");
+				let text: string;
+				if (op.action === "inspect" || op.action === "recall") {
+					if (operations.length !== 1) throw new Error("Read one result at a time");
+					const source = op.action === "recall" ? this.host?.recall?.(op.id) : this.written.blocks.find((b) => b.id === op.id && b.role === "toolResult")?.text;
+					if (source === undefined) throw new Error("No matching result in this branch");
+					text = page(source, op);
+				} else {
+					if (this.pending) throw new Error("Only one batch per step");
+					this.pending = planTidy(this.written.blocks, operations, this.tidyWindow && this.batchIds.size ? this.batchIds : undefined);
+					text = "Staged for step end. Recall original text by id: " + operations.map((o) => o.id).join(" ");
+				}
+				return { content: [{ type: "text", text }], details: {} };
+			},
+		});
 		pi.on("agent_start", () => {
 			this.runStartedAt = this.now();
 		});
 		pi.on("agent_settled", () => {
 			if (this.runStartedAt !== undefined) this.workedMs += this.now() - this.runStartedAt;
 			this.runStartedAt = undefined;
+			this.pending = undefined;
 			this.tidyWindow = 0;
 		});
 		pi.on("before_agent_start", async (event, ctx) => {

@@ -18,6 +18,7 @@ export interface PrunableBlock {
 	tokens: number;
 	/** Within the last ~20% of the context. */
 	recent: boolean;
+	toolResult?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -44,7 +45,7 @@ export function prunableBlocks(entries: readonly ProjectedEntryLike[], readonlyI
 		const message = entry.messages.filter(isRecord).find((m) => m.role !== "system");
 		if (!editable.has(id) || !message) return [];
 		// A block reaching into the last part counts as recent, so one large final block does too.
-		return [{ id, label: excerptOf(message, calls), tokens: sizes[i] ?? 0, recent: offset > recentFrom }];
+		return [{ id, toolResult: message.role === "toolResult", label: excerptOf(message, calls), tokens: sizes[i] ?? 0, recent: offset > recentFrom }];
 	});
 }
 
