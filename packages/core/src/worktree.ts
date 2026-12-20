@@ -31,7 +31,6 @@ const GIT_TIMEOUT_MS = 120_000;
 const FETCH_TIMEOUT_MS = 20_000;
 /** Read-only questions to git (is this a repo, which commit, any local edits). A slow disk or a hung hook must not hold a new chat. */
 const PROBE_TIMEOUT_MS = 15_000;
-const FETCH_EVERY_MS = 30_000;
 
 function git(cwd: string, args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<GitOut> {
 	return new Promise((done, reject) => {
@@ -155,7 +154,6 @@ export class WorktreeManager {
 	private readonly store: JsonStore<WorktreeFile_>;
 	private cache: WorktreeFile_ = { sessions: {} };
 	private readonly locks = new Map<string, Promise<unknown>>();
-	private readonly fetchedAt = new Map<string, number>();
 	readonly baseDir: string;
 
 	constructor(dataDir: string) {
@@ -495,12 +493,10 @@ export class WorktreeManager {
 		const up = await git(wt.repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${wt.baseBranch}@{upstream}`]);
 		const ref = up.stdout.trim();
 		if (up.code !== 0 || !ref) return undefined;
-		const now = Date.now();
-		if (fresh || now - (this.fetchedAt.get(wt.repo) ?? 0) > FETCH_EVERY_MS) {
-			this.fetchedAt.set(wt.repo, now);
+		// The remote is only asked when the user presses refresh; otherwise this answers from the refs already on disk.
+		if (fresh) {
 			const remote = (await git(wt.repo, ["config", `branch.${wt.baseBranch}.remote`])).stdout.trim();
-			// Network: never waited for. It refreshes the remote refs for the next status; this one answers from what is local.
-			if (remote && remote !== ".") void git(wt.repo, ["fetch", "--quiet", remote], FETCH_TIMEOUT_MS).catch(() => {});
+			if (remote && remote !== ".") await git(wt.repo, ["fetch", "--quiet", remote], FETCH_TIMEOUT_MS).catch(() => {});
 		}
 		const behind = Number((await git(wt.repo, ["rev-list", "--count", `${wt.baseBranch}..${ref}`])).stdout.trim()) || 0;
 		const out: WorktreeRemote = { ref, behind, landed: false, overlap: [] };
