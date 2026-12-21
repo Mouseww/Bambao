@@ -2,12 +2,20 @@ import type { AutomationSchedule } from "@bambao/protocol";
 
 const MIN_INTERVAL = 5;
 const MAX_INTERVAL = 7 * 24 * 60;
+const MAX_MONTHS = 120;
+const MAX_YEARS = 10;
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 /** Reasons a schedule is unusable; empty when fine. */
 export function validateSchedule(s: AutomationSchedule): string[] {
 	if (s.type === "interval") {
 		if (!Number.isInteger(s.minutes) || s.minutes < MIN_INTERVAL || s.minutes > MAX_INTERVAL) return [`间隔需为 ${MIN_INTERVAL} 到 ${MAX_INTERVAL} 分钟的整数`];
+		return [];
+	}
+	if (s.type === "calendar") {
+		const max = s.unit === "year" ? MAX_YEARS : s.unit === "month" ? MAX_MONTHS : 0;
+		if (!max) return ["未知的间隔单位"];
+		if (!Number.isInteger(s.every) || s.every < 1 || s.every > max) return [`间隔需为 1 到 ${max} 个${s.unit === "year" ? "年" : "月"}的整数`];
 		return [];
 	}
 	if (s.type === "daily") {
@@ -20,6 +28,15 @@ export function validateSchedule(s: AutomationSchedule): string[] {
 	return ["未知的调度类型"];
 }
 
+/** `after` plus whole calendar months, keeping the wall-clock time; a day the target month lacks lands on its last day. */
+function addMonths(after: Date, months: number): Date {
+	const total = after.getMonth() + months;
+	const year = after.getFullYear() + Math.floor(total / 12);
+	const month = ((total % 12) + 12) % 12;
+	const lastDay = new Date(year, month + 1, 0).getDate();
+	return new Date(year, month, Math.min(after.getDate(), lastDay), after.getHours(), after.getMinutes(), after.getSeconds(), after.getMilliseconds());
+}
+
 /**
  * The first moment strictly after `after` at which the schedule fires, or undefined when it never will
  * again. Daily schedules use the machine's local time, and walk day by day so daylight-saving shifts
@@ -27,6 +44,7 @@ export function validateSchedule(s: AutomationSchedule): string[] {
  */
 export function nextRun(s: AutomationSchedule, after: Date): Date | undefined {
 	if (s.type === "interval") return new Date(after.getTime() + s.minutes * 60_000);
+	if (s.type === "calendar") return addMonths(after, s.unit === "year" ? s.every * 12 : s.every);
 	if (s.type === "once") {
 		const at = new Date(s.at);
 		return at.getTime() > after.getTime() ? at : undefined;
@@ -43,17 +61,18 @@ export function nextRun(s: AutomationSchedule, after: Date): Date | undefined {
 }
 
 /**
- * When a task that missed its slot (app closed, machine asleep) should catch up. Interval tasks just
+ * When a task that missed its slot (app closed, machine asleep) should catch up. Interval and calendar tasks just
  * skip ahead; a daily or one-off task that was due while the app was off runs once on the next start,
  * unless it is more than a day late, in which case running it would surprise the user.
  */
 export function catchUpDue(s: AutomationSchedule, due: Date, now: Date): boolean {
-	if (s.type === "interval") return false;
+	if (s.type === "interval" || s.type === "calendar") return false;
 	return now.getTime() - due.getTime() <= 24 * 3_600_000;
 }
 
 export function describeSchedule(s: AutomationSchedule): string {
 	if (s.type === "interval") return s.minutes % 60 === 0 ? `每 ${s.minutes / 60} 小时` : `每 ${s.minutes} 分钟`;
+	if (s.type === "calendar") return s.unit === "year" ? `每 ${s.every} 年` : `每 ${s.every} 个月`;
 	if (s.type === "once") return `一次 ${new Date(s.at).toLocaleString()}`;
 	const names = ["日", "一", "二", "三", "四", "五", "六"];
 	const days = s.days?.length && s.days.length < 7 ? `每周${[...s.days].sort().map((d) => names[d]).join("、")}` : "每天";

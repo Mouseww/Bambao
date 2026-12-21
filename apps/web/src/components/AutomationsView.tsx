@@ -7,6 +7,7 @@ import { defineMessages, relativeTime, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { onPluginChange, openSession, pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
 import { LocationField } from "./FlowLocation.tsx";
+import { IntervalField } from "./IntervalField.tsx";
 import { Badge, Button, Dialog, Empty, Field, Input, PageHeader, Select, Textarea } from "./ui.tsx";
 
 const M = defineMessages({
@@ -24,8 +25,6 @@ const M = defineMessages({
 		promptPh: "用自然语言描述，Agent 会在无人值守的情况下完成并给出报告",
 		workspace: "工作区",
 		schedule: "计划",
-		every: "每隔",
-		minutes: "分钟",
 		daily: "每天固定时间",
 		once: "仅一次",
 		interval: "固定间隔",
@@ -64,7 +63,7 @@ const M = defineMessages({
 		success: "成功",
 		error: "失败",
 		skipped: "已跳过",
-		offline: "仅在应用运行期间执行。应用关闭时错过的任务，每日/单次任务会在下次启动时补跑（一天内），固定间隔任务会直接跳过。",
+		offline: "仅在应用运行期间执行。应用关闭时错过的任务，每日/单次任务会在下次启动时补跑（一天内），固定间隔与按月、按年的任务会直接跳过。",
 		unattended: "无人值守：任何超出所选权限的操作都会被直接拒绝，不会弹出确认。",
 		needFields: "请填写名称、内容并选择工作区",
 		runKind: "运行内容",
@@ -94,8 +93,6 @@ const M = defineMessages({
 		promptPh: "Describe it in plain language. The agent works unattended and reports back",
 		workspace: "Workspace",
 		schedule: "Schedule",
-		every: "Every",
-		minutes: "minutes",
 		daily: "Daily at a set time",
 		once: "Once",
 		interval: "Fixed interval",
@@ -134,7 +131,7 @@ const M = defineMessages({
 		success: "Done",
 		error: "Failed",
 		skipped: "Skipped",
-		offline: "Runs only while the app is open. A daily or one-off task missed while closed runs once on the next start (within a day); interval tasks are simply skipped.",
+		offline: "Runs only while the app is open. A daily or one-off task missed while closed runs once on the next start (within a day); interval, monthly and yearly tasks are simply skipped.",
 		unattended: "Unattended: anything beyond the chosen access is refused outright, never asked about.",
 		needFields: "Fill in the name and task, and choose a workspace",
 		runKind: "What to run",
@@ -153,7 +150,7 @@ const M = defineMessages({
 });
 
 type Row = AutomationTask & { scheduleText: string };
-type Kind = AutomationSchedule["type"];
+type Kind = "interval" | "daily" | "once";
 
 const blank = (workspaceId: string): AutomationInput => ({ name: "", prompt: "", workspaceId, schedule: { type: "daily", time: "09:00" }, access: "readonly", enabled: true });
 
@@ -259,18 +256,12 @@ function TaskDialog({ initial, onClose, onSaved }: { initial: (AutomationInput &
 				<div className="space-y-2">
 					<span className="text-xs font-medium tracking-wide text-ink-300">{t("schedule")}</span>
 					<div className="flex flex-wrap gap-2">
-						<Select value={sch.type} onChange={(e) => setKind(e.target.value as Kind)} className="w-44 max-sm:w-full">
+						<Select value={sch.type === "calendar" ? "interval" : sch.type} onChange={(e) => setKind(e.target.value as Kind)} className="w-44 max-sm:w-full">
 							<option value="daily">{t("daily")}</option>
 							<option value="interval">{t("interval")}</option>
 							<option value="once">{t("once")}</option>
 						</Select>
-						{sch.type === "interval" && (
-							<div className="flex min-w-0 flex-1 items-center gap-2 text-sm text-ink-400">
-								{t("every")}
-								<Input type="number" min={5} max={10080} value={sch.minutes} onChange={(e) => set({ schedule: { type: "interval", minutes: Number(e.target.value) } })} className="w-24" />
-								{t("minutes")}
-							</div>
-						)}
+						{(sch.type === "interval" || sch.type === "calendar") && <IntervalField value={sch} onChange={(s) => set({ schedule: s })} />}
 						{sch.type === "daily" && <Input type="time" value={sch.time} onChange={(e) => set({ schedule: { ...sch, time: e.target.value } })} className="w-32" aria-label={t("time")} />}
 						{sch.type === "once" && <Input type="datetime-local" value={toLocalInput(sch.at)} onChange={(e) => e.target.value && set({ schedule: { type: "once", at: new Date(e.target.value).toISOString() } })} aria-label={t("at")} />}
 					</div>

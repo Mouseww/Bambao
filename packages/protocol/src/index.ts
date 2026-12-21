@@ -1674,6 +1674,8 @@ export interface GitDiff {
 
 export type AutomationSchedule =
 	| { type: "interval"; minutes: number }
+	/** Calendar steps that have no fixed length in minutes: every `every` months or years (a day past the end of a shorter month lands on its last day). */
+	| { type: "calendar"; every: number; unit: "month" | "year" }
 	/** `time` is local "HH:MM"; `days` are weekdays 0 (Sunday) to 6, every day when omitted. */
 	| { type: "daily"; time: string; days?: number[] }
 	| { type: "once"; at: string };

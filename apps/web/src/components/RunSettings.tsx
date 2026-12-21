@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Bot, FolderOpen, GitBranch, LoaderCircle, User } from "lucide-react";
+import { Bot, FolderOpen, GitBranch, LoaderCircle, User, X } from "lucide-react";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -125,8 +125,8 @@ export function RunSettings({ newChat, personal, compact = false }: { newChat: b
 				{pending ? <LoaderCircle className="size-3.5 shrink-0 animate-spin" /> : <Icon className="size-3.5 shrink-0" />}
 				{!compact && <span className="min-w-0 truncate">{label}</span>}
 				{/* Sent before the chat was ready: say what the wait is, in words, not only with the spinner. */}
-				{pending && <span className="shrink-0 text-ember-400">{worktree ? t("preparingShortWt") : t("preparingShort")}</span>}
-				{worktree && (
+				{pending && <span className="min-w-0 truncate text-ember-400">{worktree ? t("preparingShortWt") : t("preparingShort")}</span>}
+				{worktree && !pending && (
 					<span title={t("worktreeHint")} className="flex shrink-0 items-center gap-1 text-ink-500">
 						· <GitBranch className="size-3" />
 						<span className="@max-[40rem]:hidden">{t("worktree")}</span>
@@ -134,7 +134,12 @@ export function RunSettings({ newChat, personal, compact = false }: { newChat: b
 				)}
 				{runtime && !existing && <span className="min-w-0 shrink-[2] truncate text-ink-500 @max-[40rem]:hidden">· {runtime.name}</span>}
 			</button>
-			{pending && <button type="button" className="shrink-0 rounded-lg px-2 py-1 text-xs text-ink-300 hover:bg-ink-800" onClick={cancelWorkspaceWait}>{t("cancelWait")}</button>}
+			{pending && (
+				<button type="button" title={t("cancelWait")} aria-label={t("cancelWait")} className="shrink-0 rounded-lg px-2 py-1 text-xs text-ink-300 hover:bg-ink-800" onClick={cancelWorkspaceWait}>
+					<X className="size-3.5 @min-[40rem]:hidden" />
+					<span className="@max-[40rem]:hidden">{t("cancelWait")}</span>
+				</button>
+			)}
 			{open &&
 				place &&
 				createPortal(

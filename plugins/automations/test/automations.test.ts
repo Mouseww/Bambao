@@ -49,6 +49,21 @@ describe("validateSchedule / catchUpDue / describeSchedule", () => {
 		expect(validateSchedule({ type: "once", at: "nonsense" })).not.toEqual([]);
 	});
 
+	it("steps calendar months and years, clamping to the last day of a shorter month", () => {
+		expect(nextRun({ type: "calendar", every: 1, unit: "month" }, local(2026, 1, 15, 9, 30))).toEqual(local(2026, 2, 15, 9, 30));
+		expect(nextRun({ type: "calendar", every: 1, unit: "month" }, local(2026, 1, 31, 9, 30))).toEqual(local(2026, 2, 28, 9, 30));
+		expect(nextRun({ type: "calendar", every: 3, unit: "month" }, local(2026, 11, 30, 8, 0))).toEqual(local(2027, 2, 28, 8, 0));
+		expect(nextRun({ type: "calendar", every: 1, unit: "year" }, local(2028, 2, 29, 8, 0))).toEqual(local(2029, 2, 28, 8, 0));
+		expect(nextRun({ type: "calendar", every: 2, unit: "year" }, local(2026, 6, 1, 8, 0))).toEqual(local(2028, 6, 1, 8, 0));
+		expect(validateSchedule({ type: "calendar", every: 0, unit: "month" })).not.toEqual([]);
+		expect(validateSchedule({ type: "calendar", every: 1.5, unit: "year" })).not.toEqual([]);
+		expect(validateSchedule({ type: "calendar", every: 11, unit: "year" })).not.toEqual([]);
+		expect(validateSchedule({ type: "calendar", every: 6, unit: "month" })).toEqual([]);
+		expect(catchUpDue({ type: "calendar", every: 1, unit: "month" }, local(2026, 1, 1, 9, 0), local(2026, 1, 1, 9, 5))).toBe(false);
+		expect(describeSchedule({ type: "calendar", every: 3, unit: "month" })).toBe("每 3 个月");
+		expect(describeSchedule({ type: "calendar", every: 1, unit: "year" })).toBe("每 1 年");
+	});
+
 	it("catches up a missed daily task only within a day; never an interval one", () => {
 		const due = local(2026, 1, 1, 9, 0);
 		expect(catchUpDue({ type: "daily", time: "09:00" }, due, local(2026, 1, 1, 20, 0))).toBe(true);

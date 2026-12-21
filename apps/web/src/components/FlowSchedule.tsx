@@ -4,6 +4,7 @@ import type { AutomationSchedule } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import type { Flow } from "@bambao/protocol";
 import { LocationField } from "./FlowLocation.tsx";
+import { IntervalField, intervalInvalid } from "./IntervalField.tsx";
 import { Button, Dialog, Field, Input, Select, Textarea } from "./ui.tsx";
 
 const M = defineMessages({
@@ -14,8 +15,6 @@ const M = defineMessages({
 		daily: "每天固定时间",
 		interval: "固定间隔",
 		once: "仅一次",
-		every: "每隔",
-		minutes: "分钟",
 		time: "时间",
 		at: "执行时间",
 		dayNames: "日,一,二,三,四,五,六",
@@ -27,7 +26,7 @@ const M = defineMessages({
 		unattended: "无人值守：步骤只能使用各自设置的权限，超出的操作会被直接拒绝。",
 		done: "完成",
 		cancel: "取消",
-		badMinutes: "间隔需在 5 到 10080 分钟之间",
+		badMinutes: "间隔超出范围：分钟 5 到 10080，小时最多 168，天最多 7，月最多 120，年最多 10",
 	},
 	en: {
 		title: "Scheduled runs",
@@ -36,8 +35,6 @@ const M = defineMessages({
 		daily: "Every day at a time",
 		interval: "Fixed interval",
 		once: "Once",
-		every: "Every",
-		minutes: "minutes",
 		time: "Time",
 		at: "Run at",
 		dayNames: "Sun,Mon,Tue,Wed,Thu,Fri,Sat",
@@ -49,7 +46,7 @@ const M = defineMessages({
 		unattended: "Unattended: steps only get the permission set on each of them; anything beyond that is refused.",
 		done: "Done",
 		cancel: "Cancel",
-		badMinutes: "The interval must be between 5 and 10080 minutes",
+		badMinutes: "Interval out of range: 5 to 10080 minutes, up to 168 hours, 7 days, 120 months or 10 years",
 	},
 });
 
@@ -69,6 +66,7 @@ const toLocalInput = (iso: string) => {
 export function describeSchedule(s: AutomationSchedule | undefined, lang: "zh" | "en"): string {
 	if (!s) return "";
 	if (s.type === "interval") return lang === "zh" ? (s.minutes % 60 === 0 ? `每 ${s.minutes / 60} 小时` : `每 ${s.minutes} 分钟`) : s.minutes % 60 === 0 ? `Every ${s.minutes / 60} h` : `Every ${s.minutes} min`;
+	if (s.type === "calendar") return lang === "zh" ? (s.unit === "year" ? `每 ${s.every} 年` : `每 ${s.every} 个月`) : `Every ${s.every} ${s.unit}${s.every === 1 ? "" : "s"}`;
 	if (s.type === "once") return (lang === "zh" ? "一次 " : "Once ") + new Date(s.at).toLocaleString();
 	const names = M[lang].dayNames.split(",");
 	const days = s.days?.length && s.days.length < 7 ? [...s.days].sort().map((d) => names[d]).join(lang === "zh" ? "、" : ", ") : lang === "zh" ? "每天" : "Daily";
@@ -82,7 +80,7 @@ export function ScheduleDialog({ flow, value, nextRunAt, lang, onClose, onApply 
 	const set = (patch: Partial<ScheduleValue>) => setV((x) => ({ ...x, ...patch }));
 	const setKind = (k: string) =>
 		set({ schedule: k === "interval" ? { type: "interval", minutes: 60 } : k === "daily" ? { type: "daily", time: "09:00" } : { type: "once", at: new Date(Date.now() + 3_600_000).toISOString() } });
-	const bad = sch.type === "interval" && (!Number.isInteger(sch.minutes) || sch.minutes < 5 || sch.minutes > 10080);
+	const bad = (sch.type === "interval" || sch.type === "calendar") && intervalInvalid(sch);
 	const dayNames = t("dayNames").split(",");
 
 	return (
@@ -94,21 +92,13 @@ export function ScheduleDialog({ flow, value, nextRunAt, lang, onClose, onApply 
 				</label>
 				<div className={clsx("space-y-3", !v.scheduleEnabled && "pointer-events-none opacity-50")}>
 					<Field label={t("kind")}>
-						<Select value={sch.type} onChange={(e) => setKind(e.target.value)}>
+						<Select value={sch.type === "calendar" ? "interval" : sch.type} onChange={(e) => setKind(e.target.value)}>
 							<option value="daily">{t("daily")}</option>
 							<option value="interval">{t("interval")}</option>
 							<option value="once">{t("once")}</option>
 						</Select>
 					</Field>
-					{sch.type === "interval" && (
-						<div className="flex items-center gap-2 text-sm text-ink-400">
-							{t("every")}
-							<div className="w-28">
-								<Input type="number" min={5} max={10080} value={sch.minutes} onChange={(e) => set({ schedule: { type: "interval", minutes: Number(e.target.value) } })} />
-							</div>
-							{t("minutes")}
-						</div>
-					)}
+					{(sch.type === "interval" || sch.type === "calendar") && <IntervalField value={sch} onChange={(s) => set({ schedule: s })} inputClass="w-28" />}
 					{sch.type === "daily" && (
 						<>
 							<div className="w-36">

@@ -2,7 +2,7 @@
 
 总设计见 docs/own-device-models.md，通道见 docs/own-device-models-phase1.md。这一步让 A 的 PI 会话直接选 B 的 PI 模型：A 的 Agent 循环、工具、历史都不变，只有「请求模型」这一下经通道交给 B，B 用自己的凭据调用并把事件流传回。
 
-PI 包：`@earendil-works/pi-ai` 和 `@earendil-works/pi-coding-agent` 1.7.0。
+PI 包：`@earendil-works/pi-ai` 和 `@earendil-works/pi-coding-agent` 1.10.0。
 
 ## 1. B 端：两个 peer RPC 方法（packages/core/src/devices/，注册到 DeviceHub 的方法表）
 
