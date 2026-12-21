@@ -12,6 +12,7 @@ import type { PluginTool, PluginToolContext } from "@bambao/plugin-sdk";
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
+import { subagentBusTool } from "../bus/subagent-tool.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
 import type { PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
 import { CcMapper } from "./event-map.ts";
@@ -186,7 +187,8 @@ export class ClaudeCodeSession implements RuntimeSession {
 
 	private async externalTools(): Promise<PluginTool[]> {
 		const view = await this.services.plugins.externalView();
-		return view.tools.map((t) => t.tool).filter((t) => !NATIVE_COVERED.has(t.name));
+		const subagents = subagentBusTool(this.initOpts.subagents, this, this.peer);
+		return [...view.tools.map((t) => t.tool).filter((t) => !NATIVE_COVERED.has(t.name)), ...(subagents ? [subagents] : [])];
 	}
 
 	private async staticContext(): Promise<string> {

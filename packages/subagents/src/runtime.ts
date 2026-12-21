@@ -7,6 +7,9 @@ import { DEFAULT_LIMITS, type SubagentLimits } from "./limits.ts";
 import type { Runner } from "./types.ts";
 
 export const SUBAGENT_TOOL = "subagent";
+/** Progress interval for tool-bus calls; well under the 300s idle limit of Claude Code. */
+export const HEARTBEAT_MS = 25_000;
+
 const RESULT_TYPE = "subagent-result";
 const DEFAULT_TIMEOUT_MS = 30 * 60_000;
 /**
@@ -298,6 +301,46 @@ export class SubagentRuntime {
 
 	// ---------- the tool ----------
 
+	/** The tool as every runtime sees it: one definition, so PI and the tool bus never drift apart. */
+	private toolSpec() {
+		return {
+			name: SUBAGENT_TOOL,
+			label: "子代理",
+			description:
+				"Delegate work to subagents that run in their own context. Run one agent ({agent, task}) or several in parallel ({tasks:[{agent, task}]}). " +
+				"Set background:true to return immediately; you are notified when background runs finish. " +
+				'Other actions: {action:"list"} shows the available agents and runs, {action:"status", id} reports state and progress (what it is doing now, recent steps), {action:"wait", id}, {action:"stop", id}. ' +
+				'{action:"ask", id, question} puts a question to a run: a parallel copy of that agent answers from its record while the real run keeps working, so it is never interrupted; {action:"send", id, message} slips a message into a running PI agent (new facts, a change of plan) and it sees it after its current tool calls. ' +
+				"A subagent sees only the task text, so write a self-contained brief. " +
+				"Parallel runs share one working folder: give writing agents disjoint files, or they overwrite each other's edits. " +
+				this.limitsNote(),
+			promptSnippet: `${SUBAGENT_TOOL}: delegate bounded work to subagents (parallel and background supported)`,
+			parameters: Type.Object({
+				action: Type.Optional(Type.Union([Type.Literal("run"), Type.Literal("list"), Type.Literal("status"), Type.Literal("wait"), Type.Literal("stop"), Type.Literal("ask"), Type.Literal("send")])),
+				agent: Type.Optional(Type.String({ description: "Agent name from the list action" })),
+				task: Type.Optional(Type.String({ description: "Self-contained brief for the agent" })),
+				tasks: Type.Optional(
+					Type.Array(
+						Type.Object({
+							agent: Type.String(),
+							task: Type.String(),
+							model: Type.Optional(Type.String()),
+							thinking: Type.Optional(Type.String()),
+						}),
+						{ maxItems: 16, description: "Independent jobs to run in parallel" },
+					),
+				),
+				model: Type.Optional(Type.String({ description: "Override the agent's model for this call (provider/model)" })),
+				thinking: Type.Optional(Type.String({ description: "off, minimal, low, medium, high or xhigh" })),
+				background: Type.Optional(Type.Boolean({ description: "Return immediately and report back when done" })),
+				id: Type.Optional(Type.String({ description: "Run id for status, wait, stop, ask and send" })),
+				question: Type.Optional(Type.String({ description: "What to know about the run (action ask)" })),
+				message: Type.Optional(Type.String({ description: "What to tell the running agent (action send)" })),
+				timeoutSec: Type.Optional(Type.Number({ description: "Longest wait for action wait" })),
+			}),
+		};
+	}
+
 	extension(): InlineExtension {
 		return {
 			name: "bambao:subagents",
@@ -306,42 +349,34 @@ export class SubagentRuntime {
 				pi.on("session_shutdown", () => this.dispose());
 				void this.refreshLimits();
 				pi.registerTool({
-					name: SUBAGENT_TOOL,
-					label: "子代理",
-					description:
-						"Delegate work to subagents that run in their own context. Run one agent ({agent, task}) or several in parallel ({tasks:[{agent, task}]}). " +
-						"Set background:true to return immediately; you are notified when background runs finish. " +
-						'Other actions: {action:"list"} shows the available agents and runs, {action:"status", id} reports state and progress (what it is doing now, recent steps), {action:"wait", id}, {action:"stop", id}. ' +
-							'{action:"ask", id, question} puts a question to a run: a parallel copy of that agent answers from its record while the real run keeps working, so it is never interrupted; {action:"send", id, message} slips a message into a running PI agent (new facts, a change of plan) and it sees it after its current tool calls. ' +
-						"A subagent sees only the task text, so write a self-contained brief. " +
-						"Parallel runs share one working folder: give writing agents disjoint files, or they overwrite each other's edits. " +
-						this.limitsNote(),
-					promptSnippet: `${SUBAGENT_TOOL}: delegate bounded work to subagents (parallel and background supported)`,
-					parameters: Type.Object({
-						action: Type.Optional(Type.Union([Type.Literal("run"), Type.Literal("list"), Type.Literal("status"), Type.Literal("wait"), Type.Literal("stop"), Type.Literal("ask"), Type.Literal("send")])),
-						agent: Type.Optional(Type.String({ description: "Agent name from the list action" })),
-						task: Type.Optional(Type.String({ description: "Self-contained brief for the agent" })),
-						tasks: Type.Optional(
-							Type.Array(
-								Type.Object({
-									agent: Type.String(),
-									task: Type.String(),
-									model: Type.Optional(Type.String()),
-									thinking: Type.Optional(Type.String()),
-								}),
-								{ maxItems: 16, description: "Independent jobs to run in parallel" },
-							),
-						),
-						model: Type.Optional(Type.String({ description: "Override the agent's model for this call (provider/model)" })),
-						thinking: Type.Optional(Type.String({ description: "off, minimal, low, medium, high or xhigh" })),
-						background: Type.Optional(Type.Boolean({ description: "Return immediately and report back when done" })),
-						id: Type.Optional(Type.String({ description: "Run id for status, wait, stop, ask and send" })),
-							question: Type.Optional(Type.String({ description: "What to know about the run (action ask)" })),
-							message: Type.Optional(Type.String({ description: "What to tell the running agent (action send)" })),
-						timeoutSec: Type.Optional(Type.Number({ description: "Longest wait for action wait" })),
-					}),
+					...this.toolSpec(),
 					execute: async (toolCallId, params, signal) => this.execute(toolCallId, (rec(params) ?? {}) as Rec, signal),
 				});
+			},
+		};
+	}
+
+	/**
+	 * The same tool for runtimes that reach Bambao's tools over the tool bus (Claude Code, Codex, opencode, ACP).
+	 * `deliver` carries the "background runs finished" message into the chat: how it is delivered is the runtime's business.
+	 */
+	busTool(deliver: (message: { content: string; details: unknown }) => void) {
+		this.send = (message) => deliver({ content: message.content, details: message.details });
+		void this.refreshLimits();
+		return {
+			...this.toolSpec(),
+			// Waiting is silent, and MCP clients (Claude Code: 300s) abort a call that shows no progress. Send a heartbeat while it runs.
+			execute: async (toolCallId: string, params: unknown, signal: AbortSignal | undefined, onUpdate?: (partial: { content: { type: "text"; text: string }[] }) => void) => {
+				const started = Date.now();
+				const beat = onUpdate
+					? setInterval(() => onUpdate({ content: [{ type: "text", text: `子代理运行中，已等待 ${Math.round((Date.now() - started) / 1000)} 秒` }] }), HEARTBEAT_MS)
+					: undefined;
+				beat?.unref();
+				try {
+					return await this.execute(toolCallId, (rec(params) ?? {}) as Rec, signal);
+				} finally {
+					if (beat) clearInterval(beat);
+				}
 			},
 		};
 	}

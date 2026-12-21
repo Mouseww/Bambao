@@ -7,6 +7,7 @@ import { AppError, type ChatMessage, type CommandInfo, type GatewayConfig, type 
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
+import { subagentBusTool } from "../bus/subagent-tool.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
 import type { GatewayChoice, PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
 import type { LaunchPolicy } from "../launch-policy.ts";
@@ -168,7 +169,8 @@ export class OpenCodeSession implements RuntimeSession {
 	// ---------- start ----------
 
 	private async externalTools(): Promise<PluginTool[]> {
-		return [...(await this.services.plugins.externalView()).tools.map((t) => t.tool), this.gate.planExitTool()];
+		const subagents = subagentBusTool(this.initOpts.subagents, this, undefined);
+		return [...(await this.services.plugins.externalView()).tools.map((t) => t.tool), ...(subagents ? [subagents] : []), this.gate.planExitTool()];
 	}
 
 	private async staticContext(): Promise<string> {

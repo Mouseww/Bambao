@@ -33,6 +33,7 @@ import type {
 } from "@bambao/plugin-sdk";
 import { AppError, type ChatMessage, type DefaultModelSurface, encodeError, type ModelRef, type GatewayConfig, type PanelInfo, type PluginFile, type PluginInfo, type PluginInstallResult, type RunAccess } from "@bambao/protocol";
 import { mergeContributions } from "./agent/launch-policy.ts";
+import { DEFERRED_PLUGINS, deferDefinition, type ToolScene } from "./agent/pi/harness/tool-groups.ts";
 import { type Captured, type CapturedCommand, captureExtension, type Handler, HOOK_NAMES, type HookName } from "./agent/facade/pi-facade.ts";
 
 export interface PluginRoute {
@@ -217,6 +218,8 @@ export class PluginHost {
 	/** Wired by the session host; no-ops in the TUI where PI owns the session. */
 	reloadSessions: () => Promise<void> = async () => {};
 	workspaces: () => Promise<WorkspaceRef[]> = async () => [];
+	/** Wired by the session host: whether a chat in this folder is a coding chat (non-coding tools deferred). */
+	toolScene: (cwd: string) => Promise<ToolScene> = async () => "full";
 	/** Context the host itself adds for every session (e.g. a project's additional folders). */
 	readonly hostProviders: ContextProvider[] = [];
 	/** Wired by the session host: the model Settings picks for a place (undefined when none is set). */
@@ -490,7 +493,7 @@ export class PluginHost {
 	 * A single extension that replays whichever plugins are active at the moment a session loads or
 	 * reloads. Sessions use this instead of a frozen list so installs and removals reach them.
 	 */
-	dynamicExtension(): InlineExtension {
+	dynamicExtension(opts: { deferTools?: boolean } = {}): InlineExtension {
 		return {
 			name: "bambao:plugins",
 			factory: async (pi) => {
@@ -498,14 +501,16 @@ export class PluginHost {
 				// First, so handlers of legacy factories (e.g. `modes`, which freezes `event.systemPrompt`) see the neutral sections.
 				if (this.hasContextProviders()) this.registerContextBridge(pi);
 				for (const entry of [...this.entries]) {
+					// In a coding chat, non-coding plugins register deferred tools: tool_search finds them when needed.
+					const target = opts.deferTools ? deferringTools(pi, entry.info.name) : pi;
 					for (const factory of entry.reg?.factories ?? []) {
 						try {
-							await factory(trackTools(pi, entry.info.name, seen));
+							await factory(trackTools(target, entry.info.name, seen));
 						} catch (err) {
 							console.warn(`[plugin:${entry.info.name}] 扩展加载失败：${errorText(err)}`);
 						}
 					}
-					registerNeutralTools(pi, entry.info.name, entry.reg?.tools ?? [], seen);
+					registerNeutralTools(target, entry.info.name, entry.reg?.tools ?? [], seen);
 				}
 			},
 		};
@@ -994,6 +999,20 @@ function trackTools(pi: ExtensionAPI, plugin: string, seen: Map<string, string>)
 				if (typeof def?.name === "string" && !seen.has(def.name)) seen.set(def.name, plugin);
 				return fn.call(target, def, ...rest);
 			};
+		},
+	});
+}
+
+/** `pi` whose registerTool marks the tools of a deferrable plugin as deferred; the same `pi` for other plugins. */
+function deferringTools(pi: ExtensionAPI, plugin: string): ExtensionAPI {
+	if (!(plugin in DEFERRED_PLUGINS)) return pi;
+	return new Proxy(pi, {
+		get(target, prop) {
+			const value: unknown = Reflect.get(target, prop, target);
+			if (typeof value !== "function") return value;
+			const fn = value as (...args: unknown[]) => unknown;
+			if (prop !== "registerTool") return fn.bind(target);
+			return (def: { name?: unknown }, ...rest: unknown[]) => fn.call(target, deferDefinition(def, plugin), ...rest);
 		},
 	});
 }

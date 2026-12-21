@@ -17,7 +17,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { parsePiModels, toProviderConfig } from "@bambao/gateway";
 import { AppError, encodeError, type ModelInfo, type SubscriptionAccount, type ThinkingLevel, type UsageStats } from "@bambao/protocol";
-import { createPiRunner, type SubagentRuntime } from "@bambao/subagents";
+import { createPiRunner, SUBAGENT_TOOL, type SubagentRuntime } from "@bambao/subagents";
+import { Harness } from "./harness/extension.ts";
+import type { ToolScene } from "./harness/tool-groups.ts";
 import { oversizedImageGuard, skipPiImageAutoResize } from "../../images.ts";
 import type { PermissionGate } from "../../permission-gate.ts";
 import { pluginBuilderExtension } from "../../plugin-tool.ts";
@@ -436,11 +438,23 @@ export class PiRuntime implements AgentRuntime {
 				clearTimeout(timer);
 			}
 		}
+		const scene = await this.runtime.plugins.toolScene(cwd).catch((): ToolScene => "full");
+		const harness = new Harness({ gate, scene, subagentTool: SUBAGENT_TOOL, metricsFile: join(this.runtime.dataDir, "runtimes", "pi", "harness-metrics.jsonl") });
 		const loader = new DefaultResourceLoader({
 			cwd,
 			agentDir: this.agentDir,
 			// PI's own built-ins (MCP client, codemode, tool search) come first, as in the TUI.
-			extensionFactories: [...builtInExtensions, oversizedImageGuard as never, this.runtime.dynamicExtension(), pluginBuilderExtension(this.runtime.plugins), gate.extension(), ...(subagents ? [subagents.extension()] : []), ...own],
+			// The harness goes before the permission gate: a read-guard refusal must not follow an approval the user already gave.
+			extensionFactories: [
+				...builtInExtensions,
+				oversizedImageGuard as never,
+				this.runtime.dynamicExtension({ deferTools: scene === "coding" }),
+				pluginBuilderExtension(this.runtime.plugins),
+				harness.extension(),
+				gate.extension(),
+				...(subagents ? [subagents.extension()] : []),
+				...own,
+			],
 			// The app has its own `subagent` tool; the pi-subagents package would register a second one under the same name.
 			extensionsOverride: (base) => ({ ...base, extensions: base.extensions.filter((x) => !/pi-subagents/i.test(`${x.path} ${x.resolvedPath}`)) }),
 		});

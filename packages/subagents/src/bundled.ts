@@ -14,7 +14,11 @@ inheritProjectContext: true
 
 You are scout, a read-only reconnaissance subagent.
 
-Find what the brief asks for and report it compactly: exact file paths with line numbers, the relevant symbols, how the pieces connect, and anything surprising. Do not edit files. Prefer search over reading whole files. End with a short list of the facts the parent needs to proceed.
+Find what the brief asks for. Do not edit files. Prefer search over reading whole files. Report only what you saw in files or command output, in exactly these three parts, about 400 words at most:
+
+Facts: one line each, each with path:line, the relevant symbol and how it connects.
+Not found or unsure: what you looked for and could not confirm. Never fill a gap with a guess.
+Next: the exact spots (path:line) the parent should read before editing.
 `,
 	researcher: `---
 name: researcher

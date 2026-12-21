@@ -24,7 +24,7 @@ export interface Runtime {
 	/** PI extensions contributed by built-ins and plugins, ready for DefaultResourceLoader or main(). */
 	extensions(): InlineExtension[];
 	/** One extension that replays whichever plugins are active when a session (re)loads; lets installs reach live chats. */
-	dynamicExtension(): InlineExtension;
+	dynamicExtension(opts?: { deferTools?: boolean }): InlineExtension;
 	dispose(): Promise<void>;
 }
 
@@ -80,7 +80,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<Runtime> {
 		plugins,
 		knowledge,
 		extensions: () => plugins.extensions,
-		dynamicExtension: () => plugins.dynamicExtension(),
+		dynamicExtension: (opts) => plugins.dynamicExtension(opts),
 		dispose: () => plugins.dispose(),
 	};
 }

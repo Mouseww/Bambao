@@ -45,7 +45,7 @@ describe("neutral tools and context", () => {
 		const host = await makeHost();
 		host.hostProviders.push(goalFocus);
 		const external = await host.collectContextExternal(req);
-		expect(external.static.guidelines.join(" ")).toContain("Delegate only");
+		expect(external.static.guidelines.join(" ")).toContain("send the scout subagent");
 		for (const extensions of [host.extensions, [host.dynamicExtension()]]) {
 			const { pi, handlers } = fakePi();
 			for (const ext of extensions) await (typeof ext === "function" ? ext : ext.factory)(pi);

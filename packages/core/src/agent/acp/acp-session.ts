@@ -8,6 +8,7 @@ import { AppError, type ChatMessage, type CommandInfo, type GatewayFormat, type 
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
+import { subagentBusTool } from "../bus/subagent-tool.ts";
 import { buildHandoff, handoffBlock } from "../handoff.ts";
 import { withLoopbackNoProxy } from "../loopback-env.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
@@ -155,7 +156,8 @@ export class AcpSession implements RuntimeSession {
 	// ---------- context ----------
 
 	private async externalTools(): Promise<PluginTool[]> {
-		return [...(await this.services.plugins.externalView()).tools.map((t) => t.tool), this.gate.planExitTool()];
+		const subagents = subagentBusTool(this.initOpts.subagents, this, undefined);
+		return [...(await this.services.plugins.externalView()).tools.map((t) => t.tool), ...(subagents ? [subagents] : []), this.gate.planExitTool()];
 	}
 
 	private async staticContext(): Promise<string> {

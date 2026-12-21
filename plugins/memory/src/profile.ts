@@ -23,7 +23,7 @@ const SECTION_LABEL: Record<ProfileSection, string> = {
 	identity: "Identity and role",
 	environment: "Work and local environment",
 	style: "Communication and output habits",
-	focus: "Recent focus",
+	focus: "Recent focus (past work; the current request may be unrelated)",
 };
 
 /** What the learner may not undo-redo: texts and removals the user already rejected. */

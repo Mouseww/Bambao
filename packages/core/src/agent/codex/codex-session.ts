@@ -12,6 +12,7 @@ import { AppError, gatewayAs, type ChatMessage, type CommandInfo, type LaunchPol
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
+import { subagentBusTool } from "../bus/subagent-tool.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
 import { PEER_MCP_SERVER, peerInstructions } from "../peer.ts";
 import type { GatewayChoice, PeerAccess, PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
@@ -164,7 +165,8 @@ export class CodexSession implements RuntimeSession {
 	// ---------- start ----------
 
 	private async externalTools(): Promise<PluginTool[]> {
-		return [...(await this.services.plugins.externalView()).tools.map((t) => t.tool), this.gate.planExitTool()];
+		const subagents = subagentBusTool(this.initOpts.subagents, this, this.peer);
+		return [...(await this.services.plugins.externalView()).tools.map((t) => t.tool), ...(subagents ? [subagents] : []), this.gate.planExitTool()];
 	}
 
 	private async staticContext(): Promise<string> {

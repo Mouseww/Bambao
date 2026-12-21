@@ -2,10 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SubagentRun } from "@bambao/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentStore } from "../src/agents.ts";
 import type { SubagentLimits } from "../src/limits.ts";
-import { Capacity, SubagentRuntime } from "../src/runtime.ts";
+import { Capacity, HEARTBEAT_MS, SubagentRuntime } from "../src/runtime.ts";
 import type { Runner } from "../src/types.ts";
 
 type Exec = (id: string, params: Record<string, unknown>, signal?: AbortSignal) => Promise<{ content: { text: string }[]; details: { runs: { run: SubagentRun }[] }; isError?: boolean }>;
@@ -303,6 +303,49 @@ describe("subagent tool", () => {
 		caps = { maxParallel: 2, maxBatch: 3, maxActive: 6 };
 		const res = await exec("c2", { tasks: [{ agent: "scout", task: "a" }, { agent: "scout", task: "b" }] });
 		expect(res.isError).toBeFalsy();
+	});
+
+	it("offers the same tool on the tool bus, and delivers a finished background run through the runtime's own channel", async () => {
+		const { rt } = setup(async (job) => `done: ${job.task}`);
+		const delivered: { content: string; details: unknown }[] = [];
+		const tool = rt.busTool((m) => delivered.push(m));
+		expect(tool.name).toBe("subagent");
+		// One definition for both paths: the bus tool carries PI's parameters and description.
+		expect(tool.description).toContain("Delegate work to subagents");
+		expect(Object.keys((tool.parameters as { properties: object }).properties)).toEqual(expect.arrayContaining(["action", "agent", "task", "tasks", "background"]));
+
+		const fg = await tool.execute("b1", { agent: "scout", task: "look" }, undefined);
+		expect(fg.content[0]?.text).toContain("done: look");
+		expect(delivered).toHaveLength(0);
+
+		const bg = await tool.execute("b2", { agent: "scout", task: "later", background: true }, undefined);
+		expect(bg.content[0]?.text).toContain("后台启动");
+		await vi.waitFor(() => expect(delivered).toHaveLength(1));
+		expect(delivered[0]?.content).toContain("done: later");
+		expect(rt.list().map((r) => r.state)).toEqual(["completed", "completed"]);
+	});
+
+	it("sends progress while a bus call waits, so MCP idle timeouts do not fire, and stops afterwards", async () => {
+		vi.useFakeTimers();
+		try {
+			let release = () => {};
+			const gate = new Promise<void>((r) => (release = r));
+			const { rt } = setup(async () => {
+				await gate;
+				return "late";
+			});
+			const tool = rt.busTool(() => {});
+			const updates: string[] = [];
+			const run = tool.execute("h1", { agent: "scout", task: "slow" }, undefined, (p) => updates.push(p.content[0]?.text ?? ""));
+			await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3 + 100);
+			expect(updates).toHaveLength(3);
+			release();
+			expect((await run).content[0]?.text).toContain("late");
+			await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
+			expect(updates).toHaveLength(3);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("states the caps in the tool description once they are loaded", async () => {
