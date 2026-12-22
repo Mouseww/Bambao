@@ -510,7 +510,9 @@ async function updateNetwork(patch: NetworkPatch): Promise<NetworkStatus> {
 		port = patch.port;
 	}
 	const allowedHosts = patch.allowedHosts === undefined ? cur.allowedHosts : normalizeHosts(patch.allowedHosts);
-	await config.setNetwork({ lan, port, allowedHosts, passwordHash, secret: secret ?? newSecret() });
+	const tunnelOn = patch.tunnel ?? cur.tunnel;
+	const tunnelMode = patch.tunnel === true ? (patch.tunnelMode ?? cur.tunnelMode) : cur.tunnelMode;
+	await config.setNetwork({ lan, port, allowedHosts, passwordHash, secret: secret ?? newSecret(), tunnel: tunnelOn, tunnelMode });
 	const rebind = patch.lan !== undefined || patch.port !== undefined || patch.password !== undefined || patch.revokeSessions;
 	if (rebind) await applyNetwork();
 	// Signed-in devices on the old password lose access at once; the settings page itself is local and stays.
@@ -518,7 +520,7 @@ async function updateNetwork(patch: NetworkPatch): Promise<NetworkStatus> {
 	// The tunnel forwards to the main listener, where proxied requests must sign in with the password.
 	if (patch.tunnel === true) {
 		tunnel.stop();
-		tunnel = patch.tunnelMode === "bambao" ? fixedTunnel : quickTunnel;
+		tunnel = tunnelMode === "bambao" ? fixedTunnel : quickTunnel;
 		tunnel.start(mainPort);
 	} else if (patch.tunnel === false) {
 		quickTunnel.stop();
@@ -737,6 +739,12 @@ main.listen(PORT, HOST, () => {
 	console.log(`[bambao] 启动耗时 ${Math.round(process.uptime() * 1000)}ms (进程启动到监听端口)`);
 		console.log(`BAMBAO_READY ${mainPort}`);
 	void applyNetwork();
+	// The public tunnel switch is remembered: reopen the tunnel that was on when the app last ran.
+	const saved = config.network();
+	if (!MANAGED && saved.tunnel && saved.passwordHash) {
+		tunnel = saved.tunnelMode === "bambao" ? fixedTunnel : quickTunnel;
+		tunnel.start(mainPort);
+	}
 });
 
 async function shutdown(): Promise<void> {

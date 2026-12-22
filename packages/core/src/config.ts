@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_SURFACES, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT } from "@bambao/protocol";
+import { DEFAULT_MODEL_SURFACES, MAX_COMPACT_PERCENT, MIN_COMPACT_PERCENT, type TunnelMode } from "@bambao/protocol";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolveDataDir } from "./legacy-migration.ts";
 import { join } from "node:path";
@@ -15,6 +15,10 @@ export interface NetworkConfig {
 	passwordHash?: string;
 	/** Signs session tokens; replacing it signs every device out. */
 	secret?: string;
+	/** The public tunnel switch: when on, the tunnel is opened again at every start. */
+	tunnel: boolean;
+	/** Which tunnel the switch opens. */
+	tunnelMode: TunnelMode;
 }
 
 export const DEFAULT_LAN_PORT = 7421;
@@ -80,6 +84,8 @@ function normalizeNetwork(raw: Partial<NetworkConfig> | undefined): NetworkConfi
 	return {
 		lan: raw?.lan === true,
 		port,
+		tunnel: raw?.tunnel === true,
+		tunnelMode: raw?.tunnelMode === "bambao" ? "bambao" : "cloudflare",
 		allowedHosts: Array.isArray(raw?.allowedHosts) ? raw.allowedHosts.filter((h): h is string => typeof h === "string") : [],
 		...(typeof raw?.passwordHash === "string" && raw.passwordHash ? { passwordHash: raw.passwordHash } : {}),
 		...(typeof raw?.secret === "string" && raw.secret ? { secret: raw.secret } : {}),
