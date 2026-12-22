@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react";
-import { createContext, isValidElement, memo, useContext, useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, isValidElement, memo, useContext, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ImageContent } from "@bambao/protocol";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { toast, useStore } from "../lib/store.ts";
@@ -7,6 +7,7 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { fileLinkPath, loadPicture, looksLikeFilePath } from "../lib/download.ts";
+import { splitMarkdown } from "../lib/markdownBlocks.ts";
 import { ImageThumb } from "./ImageStrip.tsx";
 import { FileLink, PathCode } from "./FileDownloadButton.tsx";
 
@@ -60,7 +61,7 @@ function LocalImage({ path, alt }: { path: string; alt: string }) {
 /** Something to put at the end of the last line of the text (the FreeHand mark); the Markdown below reads it from here. */
 export const TrailingContext = createContext<ReactNode>(null);
 
-/** Where the text being rendered ends, so the paragraph that ends there knows it is the last one. */
+/** Where the text ends within the block being rendered (-1 when it goes on after it), so the paragraph that ends there knows it is the last one. */
 const TextEndContext = createContext(-1);
 
 function Paragraph({ children, node, ...rest }: React.ComponentPropsWithoutRef<"p"> & { node?: { position?: { end?: { offset?: number } } } }) {
@@ -111,9 +112,20 @@ const urlTransform = (url: string): string => (fileLinkPath(url) ? url : default
 const remarkPlugins = [remarkGfm];
 // Unlabeled code blocks get their language detected, so every code block is coloured.
 const rehypeFinished = [[rehypeHighlight, { detect: true, ignoreMissing: true }]] as Parameters<typeof ReactMarkdown>[0]["rehypePlugins"];
-// While a reply streams the text is parsed again on every frame; trying every language on a growing unlabeled block is
-// the most expensive part of that, so detection waits until the reply is done (labeled blocks are coloured meanwhile).
+// While a reply streams its last block is parsed again on every frame; trying every language on a growing unlabeled block is
+// the most expensive part of that, so detection waits until the block is done (labeled blocks are coloured meanwhile).
 const rehypeLive = [[rehypeHighlight, { detect: false, ignoreMissing: true }]] as Parameters<typeof ReactMarkdown>[0]["rehypePlugins"];
+
+/** One piece of the text. Memoized: the finished pieces of a streaming reply are not parsed again when it grows. */
+const Block = memo(function Block({ text, live, end }: { text: string; live: boolean; end: number }) {
+	return (
+		<TextEndContext.Provider value={end}>
+			<ReactMarkdown components={components} urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={live ? rehypeLive : rehypeFinished}>
+				{text}
+			</ReactMarkdown>
+		</TextEndContext.Provider>
+	);
+});
 
 /**
  * `live`: the text is still being written. The parse then runs as a deferred render, so typing, scrolling and clicks are
@@ -122,13 +134,17 @@ const rehypeLive = [[rehypeHighlight, { detect: false, ignoreMissing: true }]] a
 export const Markdown = memo(function Markdown({ text, live = false }: { text: string; live?: boolean }) {
 	const deferred = useDeferredValue(text);
 	const source = live ? deferred : text;
+	const blocks = useMemo(() => splitMarkdown(source), [source]);
+	const last = blocks.length - 1;
 	return (
 		<div className="prose-forge">
-			<TextEndContext.Provider value={source.trimEnd().length}>
-				<ReactMarkdown components={components} urlTransform={urlTransform} remarkPlugins={remarkPlugins} rehypePlugins={live ? rehypeLive : rehypeFinished}>
-					{source}
-				</ReactMarkdown>
-			</TextEndContext.Provider>
+			{blocks.map((block, i) => (
+				// Blocks are only ever added at the end while a text grows, so the position identifies them.
+				<Fragment key={i}>
+					{i > 0 && "\n"}
+					<Block text={block} live={live && i === last} end={i === last ? block.trimEnd().length : -1} />
+				</Fragment>
+			))}
 		</div>
 	);
 });

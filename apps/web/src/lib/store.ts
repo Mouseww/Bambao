@@ -542,9 +542,14 @@ export function reduce(session: ActiveSession, e: SessionEvent): ActiveSession {
 // Deltas arrive far faster than the screen refreshes; fold them into one state update per frame.
 let buffer: SessionEvent[] = [];
 let scheduled = false;
+let flushFrame = 0;
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
 function flush(): void {
 	scheduled = false;
+	// The one that lost the race must not flush the next frame's events early.
+	cancelAnimationFrame(flushFrame);
+	clearTimeout(flushTimer);
 	const events = buffer;
 	buffer = [];
 	const session = get().session;
@@ -562,9 +567,9 @@ function enqueue(e: SessionEvent): void {
 	if (!scheduled) {
 		scheduled = true;
 		// Animation frames do not fire while the window is covered, minimised or the page is busy: events would pile up and
-		// then appear several steps at once. The timer flushes them anyway; whichever comes first runs, the other finds nothing.
-		requestAnimationFrame(flush);
-		setTimeout(flush, 80);
+		// then appear several steps at once. The timer flushes them anyway; whichever comes first runs and cancels the other.
+		flushFrame = requestAnimationFrame(flush);
+		flushTimer = setTimeout(flush, 80);
 	}
 }
 
