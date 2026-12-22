@@ -1,10 +1,10 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TunnelStatus } from "@bambao/protocol";
 import { bambaoDownloadBase, withMirrors } from "./mirrors.ts";
-import { fetchFile, NetworkError } from "./tunnel.ts";
+import { fetchFile, NetworkError, runAsync } from "./tunnel.ts";
 
 const FRP_VERSION = "0.61.1";
 const FRP_RELEASE = `https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}`;
@@ -94,10 +94,10 @@ export class FixedTunnel {
 		return process.platform === "win32" ? "frpc.exe" : "frpc";
 	}
 
-	private findBinary(): string | null {
+	private async findBinary(): Promise<string | null> {
 		const local = join(this.binDir, this.exe);
 		if (existsSync(local)) return local;
-		const probe = spawnSync(process.platform === "win32" ? "where.exe" : "which", ["frpc"], { encoding: "utf8", windowsHide: true });
+		const probe = await runAsync(process.platform === "win32" ? "where.exe" : "which", ["frpc"], { encoding: "utf8", windowsHide: true });
 		const hit = probe.status === 0 ? probe.stdout.split(/\r?\n/).find((l) => l.trim()) : undefined;
 		return hit ? hit.trim() : null;
 	}
@@ -115,15 +115,15 @@ export class FixedTunnel {
 			await rm(work, { recursive: true, force: true });
 			await mkdir(work, { recursive: true });
 			// bsdtar (Windows 10+, macOS) reads zip and tar.gz; GNU tar reads tar.gz.
-			if (spawnSync("tar", ["-xf", archive, "-C", work], { windowsHide: true }).status !== 0) throw new Error("解压 frpc 失败");
+			if ((await runAsync("tar", ["-xf", archive, "-C", work], { windowsHide: true })).status !== 0) throw new Error("解压 frpc 失败");
 			const dir = (await readdir(work)).find((d) => existsSync(join(work, d, this.exe)));
 			if (!dir) throw new Error("压缩包里没有 frpc");
 			await rename(join(work, dir, this.exe), target);
 			if (process.platform !== "win32") await chmod(target, 0o755);
 			// The file may have come through a third-party mirror: refuse anything that is not the frpc we asked for.
 			// First run on Windows can be slow (antivirus scan), so allow more time and retry once.
-			let ver = spawnSync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
-			if (ver.status !== 0) ver = spawnSync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+			let ver = await runAsync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+			if (ver.status !== 0) ver = await runAsync(target, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
 			const got = `${ver.stdout ?? ""}${ver.stderr ?? ""}`.trim().replace(/^v/i, "");
 			if (ver.status !== 0 || !got.split(/\s+/).includes(FRP_VERSION)) {
 				await rm(target, { force: true });
@@ -154,7 +154,7 @@ export class FixedTunnel {
 	private async run(port: number, gen: number): Promise<void> {
 		const cfg = await this.resolve();
 		if (gen !== this.gen) return;
-		let bin = this.findBinary();
+		let bin = await this.findBinary();
 		if (!bin) {
 			this.set({ state: "downloading" });
 			bin = await this.download();
@@ -199,7 +199,7 @@ export class FixedTunnel {
 		const child = this.child;
 		this.child = undefined;
 		if (child && child.exitCode === null) {
-			if (process.platform === "win32" && child.pid) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+			if (process.platform === "win32" && child.pid) void runAsync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
 			else child.kill("SIGTERM");
 		}
 		void rm(this.configFile, { force: true });

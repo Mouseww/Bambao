@@ -3,7 +3,7 @@
 // sign-in whose browser step works through a proxy fails at the token exchange, which Node makes directly.
 //
 // proxy-env.ts applies it once at startup. Set BAMBAO_PROXY=off to leave networking untouched.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as http from "node:http";
 
 export interface ProxyChoice {
@@ -36,12 +36,23 @@ export function parseWindowsProxy(output: string): { url: string; bypass: string
 	return { url, bypass };
 }
 
-export function detectProxy(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): ProxyChoice | undefined {
+export async function detectProxy(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Promise<ProxyChoice | undefined> {
 	const fromEnv = env.HTTPS_PROXY ?? env.https_proxy ?? env.ALL_PROXY ?? env.all_proxy ?? env.HTTP_PROXY ?? env.http_proxy;
 	if (fromEnv) return { url: fromEnv, bypass: [], source: "env" };
 	if (platform !== "win32") return undefined;
-	const r = spawnSync("reg", ["query", String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`], { encoding: "utf8", windowsHide: true, timeout: 5000 });
-	const found = parseWindowsProxy(r.stdout ?? "");
+	const stdout = await new Promise<string>((resolvePromise) => {
+		const child = spawn("reg", ["query", String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`], { windowsHide: true });
+		let out = "";
+		child.stdout?.setEncoding("utf8").on("data", (d: string) => (out += d));
+		const timer = setTimeout(() => child.kill(), 5000);
+		const done = () => {
+			clearTimeout(timer);
+			resolvePromise(out);
+		};
+		child.on("error", done);
+		child.on("close", done);
+	});
+	const found = parseWindowsProxy(stdout);
 	return found && { ...found, source: "system" };
 }
 
@@ -53,7 +64,7 @@ export function mergeNoProxy(current: string | undefined, extra: readonly string
 /** Returns the proxy now in use, if any. */
 export async function enableGlobalProxy(): Promise<string | undefined> {
 	if (process.env.BAMBAO_PROXY === "off") return undefined;
-	const found = detectProxy();
+	const found = await detectProxy();
 	// undici cannot speak SOCKS; leave those setups alone rather than breaking every request.
 	if (!found || /^socks/i.test(found.url)) return undefined;
 	if (found.source === "system") {

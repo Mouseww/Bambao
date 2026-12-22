@@ -25,9 +25,9 @@ describe("proxy detection", () => {
 		expect(parseWindowsProxy(reg(1, "socks=c:3"))).toBeUndefined();
 	});
 
-	it("prefers the environment over the system setting", () => {
-		expect(detectProxy({ HTTPS_PROXY: "http://p:1" }, "linux")).toEqual({ url: "http://p:1", bypass: [], source: "env" });
-		expect(detectProxy({}, "linux")).toBeUndefined();
+	it("prefers the environment over the system setting", async () => {
+		expect(await detectProxy({ HTTPS_PROXY: "http://p:1" }, "linux")).toEqual({ url: "http://p:1", bypass: [], source: "env" });
+		expect(await detectProxy({}, "linux")).toBeUndefined();
 	});
 
 	it("keeps existing NO_PROXY entries and adds the loopback hosts once", () => {

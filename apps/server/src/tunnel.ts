@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm } from "node:fs/promises";
@@ -7,6 +7,34 @@ import type { TunnelStatus } from "@bambao/protocol";
 import { withMirrors } from "./mirrors.ts";
 import { detectProxy } from "./proxy.ts";
 
+/** `spawnSync` blocks the whole event loop (every WebSocket request stalls) for as long as the child runs; this is the async equivalent, with the same `{status, stdout, stderr, error}` shape used below. */
+export function runAsync(cmd: string, args: readonly string[], opts: { encoding?: "utf8"; windowsHide?: boolean; timeout?: number } = {}): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }> {
+	return new Promise((resolvePromise) => {
+		let child: ChildProcess;
+		try {
+			child = spawn(cmd, args, { windowsHide: opts.windowsHide });
+		} catch (error) {
+			resolvePromise({ status: null, stdout: "", stderr: "", error: error instanceof Error ? error : new Error(String(error)) });
+			return;
+		}
+		let stdout = "";
+		let stderr = "";
+		if (opts.encoding === "utf8") {
+			child.stdout?.setEncoding("utf8").on("data", (d: string) => (stdout += d));
+			child.stderr?.setEncoding("utf8").on("data", (d: string) => (stderr += d));
+		}
+		const timer = opts.timeout ? setTimeout(() => child.kill(), opts.timeout) : undefined;
+		child.on("error", (error) => {
+			clearTimeout(timer);
+			resolvePromise({ status: null, stdout, stderr, error });
+		});
+		child.on("close", (status) => {
+			clearTimeout(timer);
+			resolvePromise({ status, stdout, stderr });
+		});
+	});
+}
+
 const RELEASE = "https://github.com/cloudflare/cloudflared/releases/latest/download";
 const URL_RE = /https:\/\/([a-z0-9-]+\.trycloudflare\.com)/gi;
 
@@ -14,8 +42,8 @@ const URL_RE = /https:\/\/([a-z0-9-]+\.trycloudflare\.com)/gi;
 export class NetworkError extends Error {}
 
 /** Proxy for downloads: env vars first, then the Windows system proxy. Node's own fetch ignores both. */
-export function proxyUrl(): string | undefined {
-	return detectProxy()?.url;
+export async function proxyUrl(): Promise<string | undefined> {
+	return (await detectProxy())?.url;
 }
 
 async function sha256File(path: string): Promise<string> {
@@ -28,14 +56,14 @@ async function sha256File(path: string): Promise<string> {
  * that cannot reach github.com still gets the file. Other URLs are fetched once.
  */
 export async function fetchFile(url: string | readonly string[], dest: string, what = "cloudflared", expectedSha256?: string): Promise<void> {
-	const proxy = proxyUrl();
+	const proxy = await proxyUrl();
 	const urls = typeof url === "string" ? withMirrors(url) : [...url];
 	const multi = urls.length > 1;
 	let last = "";
 	for (const u of urls) {
 		// With fallbacks available an unreachable host should fail fast instead of burning a minute.
 		const args = ["-fL", "--retry", multi ? "1" : "2", "--connect-timeout", multi ? "8" : "20", "--max-time", "300", "-o", dest, ...(proxy ? ["-x", proxy] : []), u];
-		const r = spawnSync("curl", args, { encoding: "utf8", windowsHide: true });
+		const r = await runAsync("curl", args, { encoding: "utf8", windowsHide: true });
 		if (r.error) throw new Error(`下载 ${what} 需要 curl，请安装 curl 或手动安装 ${what} 并加入 PATH`);
 		if (r.status === 0) {
 			// A pinned hash makes any source, including a third-party mirror, safe to use: a wrong file is dropped and the next source tried.
@@ -65,6 +93,8 @@ export class QuickTunnel {
 	private state: TunnelStatus = { state: "off" };
 	private readonly binDir: string;
 	private readonly onChange: () => void;
+	/** Bumped by start and stop, so a run that was overtaken does not spawn a second cloudflared. */
+	private gen = 0;
 
 	constructor(dataDir: string, onChange: () => void = () => {}) {
 		this.binDir = join(dataDir, "bin");
@@ -89,10 +119,10 @@ export class QuickTunnel {
 		return join(this.binDir, process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
 	}
 
-	private findBinary(): string | null {
+	private async findBinary(): Promise<string | null> {
 		const local = this.localBinary();
 		if (existsSync(local)) return local;
-		const probe = spawnSync(process.platform === "win32" ? "where.exe" : "which", ["cloudflared"], { encoding: "utf8", windowsHide: true });
+		const probe = await runAsync(process.platform === "win32" ? "where.exe" : "which", ["cloudflared"], { encoding: "utf8", windowsHide: true });
 		const hit = probe.status === 0 ? probe.stdout.split(/\r?\n/).find((l) => l.trim()) : undefined;
 		return hit ? hit.trim() : null;
 	}
@@ -108,7 +138,7 @@ export class QuickTunnel {
 		try {
 			if (asset.endsWith(".tgz")) {
 				await fetchFile(url, archive);
-				const x = spawnSync("tar", ["-xzf", archive, "-C", this.binDir], { windowsHide: true });
+				const x = await runAsync("tar", ["-xzf", archive, "-C", this.binDir], { windowsHide: true });
 				await rm(archive, { force: true });
 				if (x.status !== 0) throw new Error("解压 cloudflared 失败");
 			} else {
@@ -127,18 +157,21 @@ export class QuickTunnel {
 	start(port: number): void {
 		if (this.state.state !== "off" && this.state.state !== "error") return;
 		// Switch state before returning, so the status the caller gets back is never a stale "off" (the UI only polls while busy).
+		const gen = ++this.gen;
 		this.set({ state: "starting" });
-		void this.run(port).catch((err: unknown) => this.set({ state: "error", error: err instanceof Error ? err.message : String(err), ...(err instanceof NetworkError ? { network: true } : {}) }));
+		void this.run(port, gen).catch((err: unknown) => {
+			if (gen === this.gen) this.set({ state: "error", error: err instanceof Error ? err.message : String(err), ...(err instanceof NetworkError ? { network: true } : {}) });
+		});
 	}
 
-	private async run(port: number): Promise<void> {
-		let bin = this.findBinary();
+	private async run(port: number, gen: number): Promise<void> {
+		let bin = await this.findBinary();
 		if (!bin) {
-			if (this.state.state === "off") return;
+			if (gen !== this.gen) return;
 			this.set({ state: "downloading" });
 			bin = await this.download();
 		}
-		if (this.state.state === "off") return; // stopped while downloading
+		if (gen !== this.gen) return; // stopped or restarted meanwhile
 		this.set({ state: "starting" });
 		const child = spawn(bin, ["tunnel", "--url", `http://127.0.0.1:${port}`, "--no-autoupdate"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 		this.child = child;
@@ -181,10 +214,11 @@ export class QuickTunnel {
 	}
 
 	stop(): void {
+		this.gen++;
 		const child = this.child;
 		this.child = undefined;
 		if (child && child.exitCode === null) {
-			if (process.platform === "win32" && child.pid) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+			if (process.platform === "win32" && child.pid) void runAsync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
 			else child.kill("SIGTERM");
 		}
 		if (this.state.state !== "off") this.set({ state: "off" });
