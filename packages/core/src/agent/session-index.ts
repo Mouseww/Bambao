@@ -33,6 +33,8 @@ interface IndexFile {
 export class SessionIndex {
 	private entries = new Map<string, IndexEntry>();
 	private writing: Promise<void> = Promise.resolve();
+	/** A write is waiting to run and will take the entries as they are then. */
+	private queued = false;
 	private readonly file: string;
 
 	constructor(file: string) {
@@ -80,10 +82,17 @@ export class SessionIndex {
 		return this.writing;
 	}
 
+	/**
+	 * Serialises when the write runs, not per change: syncing an agent's sessions adds hundreds at once, and serialising the
+	 * whole index for each one blocked the server for seconds and kept every copy in memory until it was written.
+	 */
 	private save(): void {
-		const body = JSON.stringify({ version: 1, sessions: this.list() } satisfies IndexFile);
+		if (this.queued) return;
+		this.queued = true;
 		this.writing = this.writing
 			.then(async () => {
+				this.queued = false;
+				const body = JSON.stringify({ version: 1, sessions: this.list() } satisfies IndexFile);
 				await mkdir(dirname(this.file), { recursive: true });
 				const tmp = `${this.file}.tmp`;
 				await writeFile(tmp, body, "utf8");

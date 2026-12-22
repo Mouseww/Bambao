@@ -16,12 +16,9 @@ export function isDataUrlBase64(text: string): boolean {
 export function looksLikeBase64Blob(text: string): boolean {
 	const t = text.trim();
 	if (t.length < 32) return false;
-	let alnum = 0;
-	for (const ch of t) {
-		if (/[A-Za-z0-9+/=_-]/.test(ch)) alnum++;
-		else if (!/\s/.test(ch)) return false;
-	}
-	return alnum >= 32;
+	// Whole-string expressions: a request can carry megabytes of screenshots, and testing them one character at a time
+	// held up the server for a noticeable part of every request.
+	return !/[^A-Za-z0-9+/=_\-\s]/.test(t) && t.replace(/\s+/g, "").length >= 32;
 }
 
 const BINARY_KEYS = new Set(["data", "image", "b64_json", "inline_data", "file_data", "content_base64", "audio", "video"]);

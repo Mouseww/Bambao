@@ -154,7 +154,13 @@ function dictionarySpans(words: string[], text: string, gs: number, ge: number):
 	return spans;
 }
 
+/** Strings shorter than this are scanned again each time: a cache entry would cost about as much as the scan. */
+const CACHE_MIN_CHARS = 256;
+/** Characters of scanned text whose results are kept (a few conversations' worth). */
+const CACHE_CHARS = 8 * 1024 * 1024;
+
 export interface RuleSetOptions {
+	cacheChars?: number;
 	rules: Rule[];
 	/** Exact strings that are never replaced (loopback addresses by default). */
 	allowlist: Iterable<string>;
@@ -163,14 +169,37 @@ export interface RuleSetOptions {
 export class RuleSet {
 	readonly rules: Rule[];
 	private readonly allow: Set<string>;
+	private readonly cacheChars: number;
+	private readonly cache = new Map<string, Hit[]>();
+	private cached = 0;
 
 	constructor(options: RuleSetOptions) {
 		this.rules = loadRules(options.rules);
 		this.allow = new Set(options.allowlist);
+		this.cacheChars = options.cacheChars ?? CACHE_CHARS;
 	}
 
-	/** Every match, ordered by position, non-overlapping. */
+	/**
+	 * Every match, ordered by position, non-overlapping. A model request repeats the whole conversation every turn, so the
+	 * results for long strings are remembered. The rules of a set never change; an edit builds a new set.
+	 */
 	findHits(text: string): Hit[] {
+		if (text.length < CACHE_MIN_CHARS || text.length > this.cacheChars) return this.scan(text);
+		const known = this.cache.get(text);
+		if (known) return known;
+		const hits = this.scan(text);
+		this.cache.set(text, hits);
+		this.cached += text.length;
+		// A Map iterates in insertion order: the oldest strings come first.
+		for (const key of this.cache.keys()) {
+			if (this.cached <= this.cacheChars) break;
+			this.cache.delete(key);
+			this.cached -= key.length;
+		}
+		return hits;
+	}
+
+	private scan(text: string): Hit[] {
 		const occupied: Occupied = { spans: [] };
 		const hits: Hit[] = [];
 
