@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ArrowUp, BarChart3, Search, X, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, MonitorSmartphone, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Star, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
+import { ArrowUp, BarChart3, Search, X, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, Clapperboard, KeyRound, FolderOpen, Globe, Laptop, Layers, Mic, MonitorSmartphone, Moon, Network, Package, Palette, PawPrint, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Star, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { isAndroid, isDesktopShell, isTauri, loadMode } from "../lib/backend.ts";
@@ -15,6 +15,8 @@ import { resetHints } from "../lib/hints.ts";
 import { Coachmark } from "./Coachmark.tsx";
 import { checkForUpdate, showUpdate, updaterSupported, useUpdater } from "../lib/updater.ts";
 import { GatewaysView } from "./GatewaysView.tsx";
+import { MediaGateways } from "./MediaGateways.tsx";
+import { SubscriptionLogins } from "./SubscriptionLogins.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
 import { MarketView } from "./MarketView.tsx";
 import { ConnectorsView } from "./ConnectorsView.tsx";
@@ -52,7 +54,9 @@ const M = defineMessages({
 		agents: "Agent",
 		account: "Bambao 账号",
 		devices: "我的设备",
-		gateways: "AI 网关",
+		gateways: "API 网关",
+		subscriptions: "订阅登录",
+		media: "图片与视频",
 		mcp: "MCP",
 		connectors: "连接器",
 		skills: "技能",
@@ -203,7 +207,9 @@ const M = defineMessages({
 		agents: "Agents",
 		account: "Bambao account",
 		devices: "My devices",
-		gateways: "AI Gateways",
+		gateways: "API Gateways",
+		subscriptions: "Subscription sign-in",
+		media: "Images & video",
 		mcp: "MCP",
 		connectors: "Connectors",
 		skills: "Skills",
@@ -1035,6 +1041,8 @@ const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; loca
 		{ id: "account", icon: UserRound },
 		{ id: "devices", icon: MonitorSmartphone },
 		{ id: "gateways", icon: Network },
+		{ id: "subscriptions", icon: KeyRound },
+		{ id: "media", icon: Clapperboard, plugin: "media" },
 		{ id: "voice", icon: Mic, plugin: "voice" },
 		{ id: "pet", icon: PawPrint, plugin: "pet" },
 		{ id: "channels", icon: MessageCircle, plugin: "assistant" },
@@ -1195,6 +1203,8 @@ export function SettingsView() {
 				{tab === "account" && <AccountView />}
 				{tab === "devices" && <MyDevicesView />}
 				{tab === "gateways" && <GatewaysView />}
+				{tab === "subscriptions" && <SubscriptionLogins />}
+				{tab === "media" && pluginActive(plugins, "media") && <MediaGateways />}
 				{tab === "mcp" && <McpView />}
 				{tab === "connectors" && <ConnectorsView />}
 				{tab === "skills" && <SkillsView />}

@@ -2,7 +2,7 @@ import { Clapperboard, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { pluginCall, toast } from "../lib/store.ts";
-import { Badge, Button, Dialog, Field, Input, Select } from "./ui.tsx";
+import { Badge, Button, Dialog, Field, Input, PageHeader, Select } from "./ui.tsx";
 
 type Protocol = "openai-images" | "openai-videos" | "gemini" | "fal";
 type Auth = { type: "native" } | { type: "bearer" } | { type: "header"; header: string; prefix?: string } | { type: "none" };
@@ -139,7 +139,7 @@ const idFrom = (name: string) =>
 		.replace(/^-+|-+$/g, "")
 		.slice(0, 40) || "provider";
 
-/** The "Images & video" part of Settings > AI gateways, backed by the media plugin. */
+/** Settings > Images & video, backed by the media plugin. */
 export function MediaGateways() {
 	const t = useT(M);
 	const [providers, setProviders] = useState<Provider[]>([]);
@@ -172,20 +172,21 @@ export function MediaGateways() {
 	};
 
 	return (
-		<section className="mt-8">
-			<div className="mb-3 flex items-end gap-3">
-				<div className="min-w-0 flex-1">
-					<h2 className="font-display text-lg font-semibold">{t("title")}</h2>
-					<p className="mt-0.5 text-xs text-ink-500">{t("hint")}</p>
-				</div>
-				<Button
-					variant="outline"
-					disabled={!defaults}
-					onClick={() => defaults && setEditing({ isNew: true, provider: { id: "", name: "", protocol: "openai-images", baseUrl: defaults["openai-images"].baseUrl, auth: { type: "native" }, models: defaults["openai-images"].models.map((m) => ({ ...m, caps: {} })) } })}
-				>
-					<Plus className="size-4" /> {t("add")}
-				</Button>
-			</div>
+		<div className="flex min-h-0 flex-1 flex-col">
+			<PageHeader
+				title={t("title")}
+				subtitle={t("hint")}
+				actions={
+					<Button
+						variant="primary"
+						disabled={!defaults}
+						onClick={() => defaults && setEditing({ isNew: true, provider: { id: "", name: "", protocol: "openai-images", baseUrl: defaults["openai-images"].baseUrl, auth: { type: "native" }, models: defaults["openai-images"].models.map((m) => ({ ...m, caps: {} })) } })}
+					>
+						<Plus className="size-4" /> {t("add")}
+					</Button>
+				}
+			/>
+			<div className="min-h-0 flex-1 overflow-y-auto p-4 @3xl:px-8">
 			{providers.length === 0 ? (
 				<div className="rounded-xl border hairline p-6 text-center text-sm text-ink-400">
 					<Clapperboard className="mx-auto mb-2 size-5 text-ink-500" />
@@ -270,7 +271,8 @@ export function MediaGateways() {
 					}}
 				/>
 			)}
-		</section>
+			</div>
+		</div>
 	);
 }
 

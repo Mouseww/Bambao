@@ -2414,7 +2414,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"subscription.login": ({ provider, another }) => (another ? this.subscriptions.startAnother(provider) : this.subscriptions.start(provider)),
 		"subscription.status": ({ id }) => this.subscriptions.status(id),
 		"subscription.answer": ({ id, promptId, value }) => this.subscriptions.answer(id, promptId, value),
-		"subscription.cancel": ({ id }) => this.subscriptions.cancel(id),
+		"subscription.cancel": async ({ id }) => {
+			const state = this.subscriptions.cancel(id);
+			await this.subscriptions.settled(id);
+			return state;
+		},
 		"subscription.models": ({ provider }) => this.subscriptionModels(provider),
 		"subscription.setHidden": async ({ provider, hidden }) => {
 			await this.runtime.config.setHiddenModels(provider, hidden);

@@ -9,7 +9,7 @@ import { confirmDialog } from "../lib/dialogs.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { openExternal } from "../lib/links.ts";
 import { call, refreshModels, toast } from "../lib/store.ts";
-import { Badge, Button, Input } from "./ui.tsx";
+import { Badge, Button, Input, PageHeader } from "./ui.tsx";
 import { OnlyBadge } from "./ParityBadge.tsx";
 
 const POLL_MS = 1000;
@@ -19,8 +19,7 @@ const QUOTA_MS = 60_000;
 const M = defineMessages({
 	zh: {
 		title: "订阅登录",
-		hint: "用厂商自己的登录页登录你的订阅（Claude Pro/Max、ChatGPT、Copilot、SuperGrok、Kimi Code 等），登录后它的模型会直接出现在模型选择器中。凭据保存在 PI 的 auth.json，与 PI 终端的 /login 共用。",
-		close: "关闭",
+		hint: "用厂商自己的登录页登录订阅，登录后它的模型会出现在模型选择器中。当前账号也会给 PI 终端用。",
 		empty: "没有可用 OAuth 登录的厂商（需要已安装 PI）。",
 		subscription: "订阅",
 		models: "{n} 模型",
@@ -71,8 +70,7 @@ const M = defineMessages({
 	},
 	en: {
 		title: "Subscription sign-in",
-		hint: "Sign in to your plan (Claude Pro/Max, ChatGPT, Copilot, SuperGrok, Kimi Code...) on the vendor's own page; its models then show up in the model picker. Credentials are kept in PI's auth.json, shared with /login in the PI terminal.",
-		close: "Close",
+		hint: "Sign in to your plan on the vendor's own page; its models then show up in the model picker. The current account is also the one the PI terminal uses.",
 		empty: "No vendor offers an OAuth sign-in here (PI must be installed).",
 		subscription: "Subscription",
 		models: "{n} models",
@@ -123,11 +121,7 @@ const M = defineMessages({
 	},
 });
 
-interface SubscriptionLoginsProps {
-	onClose: () => void;
-}
-
-export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
+export function SubscriptionLogins() {
 	const t = useT(M);
 	const [list, setList] = useState<SubscriptionInfo[] | null>(null);
 	const [flow, setFlow] = useState<SubscriptionLoginState | null>(null);
@@ -175,18 +169,9 @@ export function SubscriptionLogins({ onClose }: SubscriptionLoginsProps) {
 	};
 
 	return (
-		<div className="min-h-0 flex-1 overflow-y-auto">
-			<div className="mx-auto max-w-2xl space-y-5 p-4 @3xl:p-6">
-				<div className="flex items-start justify-between gap-4">
-					<div>
-						<h2 className="flex items-center gap-2 font-display text-lg font-semibold">
-							{t("title")}
-							<OnlyBadge feature="subscriptionLogin" />
-						</h2>
-						<p className="mt-1 text-sm text-ink-500">{t("hint")}</p>
-					</div>
-					<Button onClick={onClose}>{t("close")}</Button>
-				</div>
+		<div className="flex min-h-0 flex-1 flex-col">
+			<PageHeader title={t("title")} subtitle={t("hint")} note={<OnlyBadge feature="subscriptionLogin" />} />
+			<div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 @3xl:px-8">
 				{list === null && <LoaderCircle className="mx-auto size-5 animate-spin text-ink-500" />}
 				{list?.length === 0 && <p className="py-8 text-center text-sm text-ink-500">{t("empty")}</p>}
 				<div className="space-y-2">

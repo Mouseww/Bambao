@@ -31,6 +31,34 @@ afterEach(async () => {
 const readAuth = async (): Promise<Record<string, Credential>> => JSON.parse(await readFile(authPath, "utf8")) as Record<string, Credential>;
 
 describe("MultiAccountStorage", () => {
+	// Anthropic's tokens carry no identity, and every refresh hands out a new refresh token.
+	const opaque = (refresh: string, expires = Date.now() + 3_600_000): Credential => ({ type: "oauth", access: `sk-${refresh}`, refresh, expires });
+
+	it("a refreshed token that names nobody stays the same account", async () => {
+		await writeFile(authPath, JSON.stringify({ anthropic: opaque("r1") }));
+		const store = new MultiAccountStorage({ authPath });
+		await store.modify("anthropic", async () => opaque("r2"));
+		await store.modify("anthropic", async () => opaque("r3"));
+		expect(await store.accounts("anthropic")).toHaveLength(1);
+	});
+
+	it("a token refreshed outside Bambao after it ran out stays the same account", async () => {
+		await writeFile(authPath, JSON.stringify({ anthropic: opaque("r1", Date.now() - 1000) }));
+		const store = new MultiAccountStorage({ authPath });
+		await store.accounts("anthropic");
+		await writeFile(authPath, JSON.stringify({ anthropic: opaque("r2") }));
+		expect(await store.accounts("anthropic")).toHaveLength(1);
+	});
+
+	it("another sign-in of such a vendor is still a second account", async () => {
+		await writeFile(authPath, JSON.stringify({ anthropic: opaque("r1") }));
+		const store = new MultiAccountStorage({ authPath });
+		await store.accounts("anthropic");
+		await store.prepareExtra("anthropic");
+		await store.modify("anthropic", async () => opaque("other"));
+		expect(await store.accounts("anthropic")).toHaveLength(2);
+	});
+
 	it("adopts the credential already in auth.json as the current account", async () => {
 		await writeFile(authPath, JSON.stringify({ anthropic: oauth("work@x.com") }));
 		const store = new MultiAccountStorage({ authPath });

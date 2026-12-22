@@ -83,6 +83,9 @@ interface Flow {
 	pending?: PendingPrompt;
 	finishedAt?: number;
 	timer?: ReturnType<typeof setTimeout>;
+	/** Puts the account in use back once an "another account" sign-in is over. */
+	restore?: () => Promise<void>;
+	restored?: Promise<void>;
 }
 
 function toPrompt(p: AuthPromptLike): SubscriptionPrompt {
@@ -134,11 +137,34 @@ export class SubscriptionLogins {
 
 	/**
 	 * Signs in to another account of a vendor that already has one. The current credential is put away first, so the
-	 * new sign-in lands in auth.json as a new entry instead of overwriting the account in use.
+	 * new sign-in lands in auth.json as a new entry, and it comes back however the sign-in ends.
 	 */
 	async startAnother(provider: string): Promise<SubscriptionLoginState> {
-		await this.switcher?.prepareExtra?.(provider);
-		return this.start(provider);
+		// An older sign-in of this vendor gives the account back before this one puts it away again.
+		await this.cancelWaiting(provider);
+		const switcher = this.switcher;
+		const current = (await switcher?.accounts(provider))?.find((a) => a.current);
+		await switcher?.prepareExtra?.(provider);
+		return this.start(provider, switcher && current ? () => switcher.switchTo(provider, current.id) : undefined);
+	}
+
+	/** Resolves once a sign-in that is over has put the account in use back. */
+	async settled(id: string): Promise<void> {
+		const flow = this.flows.get(id);
+		if (flow && flow.state.status !== "waiting") await flow.restored;
+	}
+
+	private restore(flow: Flow): Promise<void> {
+		flow.restored ??= flow.restore?.().catch(() => undefined) ?? Promise.resolve();
+		return flow.restored;
+	}
+
+	private async cancelWaiting(provider: string): Promise<void> {
+		for (const flow of this.flows.values()) {
+			if (flow.state.provider !== provider || flow.state.status !== "waiting") continue;
+			this.finish(flow, { status: "canceled" });
+			await this.restore(flow);
+		}
 	}
 
 	/**
@@ -179,13 +205,13 @@ export class SubscriptionLogins {
 			.sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
 	}
 
-	start(provider: string): SubscriptionLoginState {
+	start(provider: string, restore?: () => Promise<void>): SubscriptionLoginState {
 		if (!this.runtime.getProviders().some((p) => p.id === provider && p.auth?.oauth)) throw new AppError("notFound", { what: provider });
 		this.prune();
 		// One sign-in per vendor: a newer one replaces the older.
 		for (const flow of this.flows.values()) if (flow.state.provider === provider && flow.state.status === "waiting") this.finish(flow, { status: "canceled" });
 
-		const flow: Flow = { state: { id: randomUUID(), provider, status: "waiting" }, abort: new AbortController() };
+		const flow: Flow = { state: { id: randomUUID(), provider, status: "waiting" }, abort: new AbortController(), ...(restore ? { restore } : {}) };
 		this.flows.set(flow.state.id, flow);
 		flow.timer = setTimeout(() => this.finish(flow, { status: "failed", error: "The sign-in timed out; start it again." }), this.timeoutMs);
 		flow.timer.unref?.();
@@ -200,6 +226,8 @@ export class SubscriptionLogins {
 			async () => {
 				// A provider that lists the account's own models reads them now, before the pickers refresh.
 				await this.runtime.refresh?.({ providers: [provider] }).catch(() => undefined);
+				// Back before "done" is reported, so the list the UI reads next already shows the account in use.
+				if (flow.state.status === "waiting") await this.restore(flow);
 				if (this.finish(flow, { status: "done" })) this.onChange?.();
 			},
 			(err: unknown) => this.finish(flow, flow.abort.signal.aborted ? { status: "canceled" } : { status: "failed", error: errorText(err) }),
@@ -230,7 +258,7 @@ export class SubscriptionLogins {
 	}
 
 	async logout(provider: string): Promise<void> {
-		for (const flow of this.flows.values()) if (flow.state.provider === provider && flow.state.status === "waiting") this.finish(flow, { status: "canceled" });
+		await this.cancelWaiting(provider);
 		await this.runtime.logout(provider);
 		this.onChange?.();
 	}
@@ -305,6 +333,7 @@ export class SubscriptionLogins {
 		flow.finishedAt = Date.now();
 		if (end.status !== "done") flow.abort.abort();
 		pending?.reject(new Error("The sign-in is over."));
+		void this.restore(flow);
 		return true;
 	}
 

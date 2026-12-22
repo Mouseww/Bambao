@@ -193,4 +193,19 @@ describe("failover to another sign-in", () => {
 		await tick();
 		expect(prepareExtra).toHaveBeenCalledWith("anthropic");
 	});
+
+	it.each(["done", "canceled", "failed"])("startAnother gives the account in use back when the sign-in is %s", async (end) => {
+		const { runtime, flow } = fakeRuntime();
+		const switchTo = vi.fn(async () => undefined);
+		const logins = new SubscriptionLogins({ runtime, accounts: { accounts: async () => [account("work", true)], switchTo, prepareExtra: async () => undefined } });
+		const started = await logins.startAnother("anthropic");
+		if (end === "done") flow().resolve();
+		else if (end === "failed") flow().reject(new Error("boom"));
+		else logins.cancel(started.id);
+		await tick();
+		await logins.settled(started.id);
+		expect(logins.status(started.id).status).toBe(end);
+		expect(switchTo).toHaveBeenCalledTimes(1);
+		expect(switchTo).toHaveBeenCalledWith("anthropic", "work");
+	});
 });

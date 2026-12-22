@@ -115,6 +115,8 @@ export class MultiAccountStorage implements CredentialStore {
 	/** File contents, loaded once; every change writes it back. */
 	private state: AccountsFile | undefined;
 	private loading: Promise<AccountsFile> | undefined;
+	/** Vendors with an "another account" sign-in under way: what lands next is a new account, not a new token. */
+	private readonly adding = new Set<string>();
 	/** Per-provider write chain, the same serialization the in-memory store keeps. */
 	private readonly chains = new Map<string, Promise<unknown>>();
 
@@ -175,11 +177,23 @@ export class MultiAccountStorage implements CredentialStore {
 		return queued;
 	}
 
-	/** Adopts the credential PI just stored as a new account (a sign-in that replaced the current one). */
-	private async remember(providerId: string, credential: Credential): Promise<void> {
+	/**
+	 * The current account, when `credential` may be its next token. A token that names nobody (Anthropic) is only told
+	 * apart by its refresh token, which changes at every refresh and would otherwise add the same account again.
+	 */
+	private rotationOf(state: AccountsFile, providerId: string, credential: Credential): StoredAccount | undefined {
+		const unnamed = (c: Credential): boolean => accountIdentity(providerId, c).startsWith("refresh:");
+		if (this.adding.has(providerId) || !unnamed(credential)) return undefined;
+		const current = state.accounts.find((a) => a.provider === providerId && a.id === state.current[providerId]);
+		return current && unnamed(current.credential) ? current : undefined;
+	}
+
+	/** Records the credential PI just stored; `replaces` says it took the place of the one in auth.json. */
+	private async remember(providerId: string, credential: Credential, replaces: boolean): Promise<void> {
 		const state = await this.load();
 		const wanted = accountIdentity(providerId, credential);
 		let account = state.accounts.find((a) => a.provider === providerId && accountIdentity(providerId, a.credential) === wanted);
+		if (!account && replaces) account = this.rotationOf(state, providerId, credential);
 		if (!account) {
 			const index = state.accounts.filter((a) => a.provider === providerId).length;
 			account = { id: newId(), provider: providerId, ...describeAccount(providerId, credential, index), credential, createdAt: new Date().toISOString() };
@@ -187,6 +201,7 @@ export class MultiAccountStorage implements CredentialStore {
 		} else {
 			account.credential = credential;
 		}
+		this.adding.delete(providerId);
 		state.current[providerId] = account.id;
 		await this.save();
 	}
@@ -200,9 +215,16 @@ export class MultiAccountStorage implements CredentialStore {
 		const wanted = accountIdentity(providerId, credential);
 		let account = state.accounts.find((a) => a.provider === providerId && accountIdentity(providerId, a.credential) === wanted);
 		if (!account) {
-			const index = state.accounts.filter((a) => a.provider === providerId).length;
-			account = { id: newId(), provider: providerId, ...describeAccount(providerId, credential, index), credential, createdAt: new Date().toISOString() };
-			state.accounts.push(account);
+			// PI's terminal only refreshes a token that has run out; replacing a live one is another sign-in.
+			const rotated = this.rotationOf(state, providerId, credential);
+			if (rotated?.credential.type === "oauth" && rotated.credential.expires <= Date.now()) {
+				rotated.credential = credential;
+				account = rotated;
+			} else {
+				const index = state.accounts.filter((a) => a.provider === providerId).length;
+				account = { id: newId(), provider: providerId, ...describeAccount(providerId, credential, index), credential, createdAt: new Date().toISOString() };
+				state.accounts.push(account);
+			}
 			await this.save();
 		}
 		state.current[providerId] = account.id;
@@ -225,11 +247,13 @@ export class MultiAccountStorage implements CredentialStore {
 	modify(providerId: string, fn: (current: Credential | undefined) => Promise<Credential | undefined>, options?: AuthOperationOptions): Promise<Credential | undefined> {
 		return this.enqueue(providerId, async () => {
 			const current = (await this.readAuthFile())[providerId];
+			// The list must know which account is in auth.json before that entry is replaced.
+			if (current) await this.adopt(providerId, current).catch(() => undefined);
 			const next = await fn(current);
 			if (next === undefined) return current;
 			await this.writeAuthFile(providerId, next);
 			// PI refreshing the token, or a sign-in: the current account owns whatever is now in auth.json.
-			await this.remember(providerId, next);
+			await this.remember(providerId, next, current !== undefined);
 			this.onChange?.();
 			return next;
 		});
@@ -272,6 +296,7 @@ export class MultiAccountStorage implements CredentialStore {
 		await this.enqueue(provider, async () => {
 			const state = await this.load();
 			if (!state.current[provider]) return;
+			this.adding.add(provider);
 			await this.settleCurrent(provider);
 			await this.save();
 			await this.writeAuthFile(provider, undefined);
@@ -285,6 +310,7 @@ export class MultiAccountStorage implements CredentialStore {
 			const account = state.accounts.find((a) => a.provider === provider && a.id === id);
 			if (!account) return;
 			await this.settleCurrent(provider);
+			this.adding.delete(provider);
 			await this.writeAuthFile(provider, account.credential);
 			state.current[provider] = account.id;
 			await this.save();

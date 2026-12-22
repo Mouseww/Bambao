@@ -1,0 +1,130 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>模型设置拆成三个 tab + 订阅多账号</title><style>
+:root{--ink-950:#1c1814;--ink-900:#242019;--ink-850:#2b261f;--ink-800:#342e27;--ink-700:#443c34;--ink-600:#574d43;--ink-500:#7a6d62;--ink-400:#a09387;--ink-300:#c0b4a7;--ink-200:#d7ccbf;--ink-100:#e9e0d5;--ember-500:#ff5a1f;--ember-300:#ffa055;--ember-200:#ffc061;--moss:#6fcf97;--sky:#7cb7ff;--amber:#f5c04a;--pop:#2a251e}
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0f0d0b;color:var(--ink-100);font:13px/1.5 "IBM Plex Sans","PingFang SC","Microsoft YaHei",sans-serif;padding:28px}
+svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.wrap{max-width:1180px;margin:0 auto}h1{font-size:18px;margin-bottom:4px}.sub{color:var(--ink-500);font-size:12px;margin-bottom:22px;line-height:1.7}
+.cap{font-size:12px;color:var(--ink-400);margin:26px 0 8px}.cap b{color:var(--ember-300);margin-right:6px}
+.win{display:flex;background:var(--ink-950);border:1px solid var(--ink-800);border-radius:14px;overflow:hidden;min-height:440px}
+.rail{width:210px;flex-shrink:0;border-right:1px solid var(--ink-800);padding:12px 8px;display:flex;flex-direction:column;gap:1px}
+.rail .t{display:flex;align-items:center;gap:9px;height:30px;padding:0 10px;border-radius:8px;color:var(--ink-300);font-size:12.5px}
+.rail .t svg{color:var(--ink-400)}.rail .t.on{background:rgba(233,224,213,.08);color:var(--ink-100)}.rail .t.on svg{color:var(--ink-100)}
+.rail .t.new{outline:1.5px dashed var(--ember-300);outline-offset:-1.5px}
+.rail hr{border:0;border-top:1px solid var(--ink-800);margin:6px 4px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.ph{display:flex;align-items:flex-start;gap:12px;padding:16px 22px;border-bottom:1px solid var(--ink-800)}.ph>div{flex:1}.ph h2{font-size:16px;font-weight:600}.ph p{font-size:12px;color:var(--ink-500);margin-top:2px}
+.body{padding:18px 22px;display:grid;gap:12px;align-content:start}
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--ink-700);color:var(--ink-200);font-size:12px;white-space:nowrap}
+.btn.pri{background:var(--ember-500);border-color:var(--ember-500);color:#fff}.btn.sm{height:26px;padding:0 9px;font-size:11.5px}.btn.ghost{border-color:transparent;color:var(--ink-400)}
+.card{border:1px solid var(--ink-800);background:rgba(36,32,25,.6);border-radius:12px;padding:14px}
+.row{display:flex;align-items:center;gap:8px}.grow{flex:1;min-width:0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ink-600);flex-shrink:0}.dot.ok{background:var(--moss)}
+.name{font-weight:600}.mono{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--ink-500)}
+.badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;font-size:11px;background:var(--ink-800);color:var(--ink-300)}.badge.sky{background:rgba(124,183,255,.12);color:var(--sky)}.badge.moss{background:rgba(111,207,151,.12);color:var(--moss)}.badge.ember{background:rgba(255,90,31,.12);color:var(--ember-300)}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.accts{margin-top:12px;border:1px solid var(--ink-800);border-radius:10px;overflow:hidden}
+.acct{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--ink-800);background:rgba(28,24,20,.5)}.acct:last-child{border:0}
+.acct.cur{background:rgba(255,90,31,.06);box-shadow:inset 2px 0 0 var(--ember-500)}
+.radio{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--ink-600);flex-shrink:0}.radio.on{border:4px solid var(--ember-500)}
+.bar{height:5px;border-radius:99px;background:var(--ink-800);overflow:hidden;width:110px}.bar i{display:block;height:100%;background:var(--moss)}.bar i.w{background:var(--amber)}
+.q{font-size:11px;color:var(--ink-500);white-space:nowrap}
+.new{outline:1.5px dashed var(--ember-300);outline-offset:3px;border-radius:10px}
+.flow{margin-top:10px;border:1px solid var(--ink-800);background:rgba(28,24,20,.6);border-radius:9px;padding:11px;display:grid;gap:9px;font-size:12px;color:var(--ink-400)}
+.input{height:32px;border:1px solid var(--ink-700);background:var(--pop);border-radius:8px;padding:0 10px;display:flex;align-items:center;color:var(--ink-500);font-size:12px}
+.note{font-size:11.5px;color:var(--ink-500);line-height:1.6}
+.warn{font-size:12px;line-height:1.6;color:var(--ember-200);background:rgba(255,160,85,.07);border:1px solid rgba(255,160,85,.22);border-radius:10px;padding:9px 11px}
+.next{display:inline-block;font-size:11px;color:var(--ember-300);margin-left:6px;animation:p 1.6s infinite}@keyframes p{50%{opacity:.35}}
+.legend{font-size:12px;color:var(--ink-400);line-height:1.8;border:1px solid var(--ink-800);border-radius:12px;padding:12px 16px;margin-top:26px}.legend b{color:var(--ink-200)}
+</style></head><body><div class="wrap">
+<h1>模型设置拆成三个 tab，订阅登录支持多账号</h1>
+<p class="sub">原来的「网关」一个 tab 拆成「API 网关」「订阅登录」「图片与视频」三个，订阅登录不再是侧边弹出的面板。橙色虚线框是新加或改动的部分。<br>多账号的做法：同一个厂商可以登录多个账号，但同一时间只用其中一个（当前账号）。切换后，所有对话下一次请求就用新账号。</p>
+
+<!-- ============ 1 rail ============ -->
+<div class="cap"><b>1</b>设置左侧：三个 tab 并排，「语音」接在后面</div>
+<div class="win" style="min-height:0">
+<div class="rail">
+<div class="t"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>通用</div>
+<div class="t"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/></svg>外观</div>
+<div class="t"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>对话</div>
+<div class="t"><svg viewBox="0 0 24 24"><path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg>默认模型</div>
+<div class="t"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg>智能体</div>
+<div class="t"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>账号</div>
+<div class="t"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.5"/><rect x="17" y="9" width="4" height="11" rx="1"/><path d="M7 18h6"/></svg>我的设备</div>
+<div class="t on new"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M5 16v-3h14v3M12 8v5"/></svg>API 网关</div>
+<div class="t new"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/></svg>订阅登录</div>
+<div class="t new"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5l2 4M14 5l2 4"/></svg>图片与视频</div>
+<div class="t"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>语音</div>
+</div>
+<div class="main"><div class="ph"><div><h2>API 网关</h2><p>用 API Key 接入的模型服务：自己的 NewAPI、OpenRouter、官方 API……</p></div><span class="btn"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>从 PI 导入</span><span class="btn pri">+ 添加网关</span></div>
+<div class="body"><div class="grid2">
+<div class="card"><div class="row"><span class="dot ok"></span><span class="name">Bambao</span><span class="grow"></span><span class="mono">bambao</span></div><div class="badges"><span class="badge ember">openai-responses</span><span class="badge sky">24 模型</span><span class="badge moss">账号托管</span></div></div>
+<div class="card"><div class="row"><span class="dot ok"></span><span class="name">NewAPI</span><span class="grow"></span><span class="mono">newapi</span></div><div class="mono" style="margin-top:3px">https://api.example.com/v1</div><div class="badges"><span class="badge ember">openai-completions</span><span class="badge">Bearer</span><span class="badge sky">12 模型</span></div></div>
+</div><p class="note">这页只保留 API 网关本身。原来右上角的「订阅登录」按钮和下面的「图片与视频」分区都移走了。</p></div></div>
+</div>
+
+<!-- ============ 2 subs tab, multi-account ============ -->
+<div class="cap"><b>2</b>订阅登录 tab：一个厂商下列出多个账号，点圆圈切换当前账号<span class="next">← 主要看这张</span></div>
+<div class="win">
+<div class="rail"><div class="t">…</div><div class="t">API 网关</div><div class="t on">订阅登录</div><div class="t">图片与视频</div><div class="t">…</div></div>
+<div class="main"><div class="ph"><div><h2>订阅登录</h2><p>用厂商自己的登录页登录订阅，登录后它的模型会出现在模型选择器里。当前账号也会给 PI 终端用。</p></div></div>
+<div class="body">
+
+<div class="card">
+<div class="row"><span class="dot ok"></span><span class="name">Anthropic (Claude Pro/Max)</span><span class="mono">anthropic</span><span class="grow"></span><span class="btn sm"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6"/></svg>管理模型</span></div>
+<div class="badges"><span class="badge">订阅</span><span class="badge sky">9 模型</span><span class="badge moss">2 个账号</span></div>
+<div class="accts new">
+<div class="acct cur"><span class="radio on"></span><div class="grow"><div>工作号 <span class="badge ember" style="height:18px;margin-left:4px">当前</span></div><div class="mono">webber@work.example · Max</div></div><div><div class="q">5 小时 · 已用 72% · 1h 20m 后重置</div><div class="bar" style="margin-top:3px"><i class="w" style="width:72%"></i></div></div><span class="btn sm ghost">重命名</span><span class="btn sm ghost">退出</span></div>
+<div class="acct"><span class="radio"></span><div class="grow"><div>个人号</div><div class="mono">webber@me.example · Pro</div></div><div><div class="q">5 小时 · 已用 8%</div><div class="bar" style="margin-top:3px"><i style="width:8%"></i></div></div><span class="btn sm ghost">重命名</span><span class="btn sm ghost">退出</span></div>
+</div>
+<div class="row" style="margin-top:10px"><span class="btn sm new">+ 再登录一个账号</span><span class="grow"></span><span class="note">切换后，正在进行的回答不受影响，下一次请求起用新账号</span></div>
+</div>
+
+<div class="card">
+<div class="row"><span class="dot ok"></span><span class="name">ChatGPT Plus/Pro (Codex)</span><span class="mono">openai-codex</span><span class="grow"></span><span class="btn sm">管理模型</span></div>
+<div class="badges"><span class="badge">订阅</span><span class="badge sky">6 模型</span><span class="badge moss">已登录</span></div>
+<div class="accts"><div class="acct cur"><span class="radio on"></span><div class="grow"><div>webber@me.example</div><div class="mono">Plus</div></div><div><div class="q">每周 · 已用 31%</div><div class="bar" style="margin-top:3px"><i style="width:31%"></i></div></div><span class="btn sm ghost">重命名</span><span class="btn sm ghost">退出</span></div></div>
+<div class="row" style="margin-top:10px"><span class="btn sm">+ 再登录一个账号</span></div>
+</div>
+
+<div class="card"><div class="row"><span class="dot"></span><span class="name">GitHub Copilot</span><span class="mono">github-copilot</span><span class="grow"></span><span class="btn sm">登录</span></div><div class="badges"><span class="badge">订阅</span><span class="badge sky">14 模型</span></div></div>
+
+</div></div></div>
+
+<!-- ============ 3 adding account ============ -->
+<div class="cap"><b>3</b>点「再登录一个账号」：在卡片里走登录流程，当前账号照常可用</div>
+<div class="win" style="min-height:0">
+<div class="rail"><div class="t">…</div><div class="t">API 网关</div><div class="t on">订阅登录</div><div class="t">图片与视频</div></div>
+<div class="main"><div class="body">
+<div class="card">
+<div class="row"><span class="dot ok"></span><span class="name">Anthropic (Claude Pro/Max)</span><span class="mono">anthropic</span></div>
+<div class="accts"><div class="acct cur"><span class="radio on"></span><div class="grow">工作号 <span class="badge ember" style="height:18px;margin-left:4px">当前</span></div></div><div class="acct"><span class="radio"></span><div class="grow">个人号</div></div></div>
+<div class="flow new">
+<div>正在登录第 3 个账号。登录页已在浏览器打开，<b style="color:var(--ink-200);font-weight:500">请先在登录页退出当前的 Claude 账号</b>，再登录另一个。</div>
+<div class="row"><span class="btn sm">打开登录页</span><span class="btn sm">复制链接</span></div>
+<div>如果浏览器没有自动跳回，把登录页最后显示的代码或地址粘贴到这里：</div>
+<div class="row"><div class="input grow">粘贴代码或地址</div><span class="btn pri sm">提交</span></div>
+<div class="row"><span class="grow"></span><span class="btn sm">取消</span></div>
+</div>
+<p class="note" style="margin-top:8px">登录成功后新账号加到列表末尾，默认不切换。如果登录的是已经在列表里的账号，就更新那一条，不会重复添加。</p>
+</div>
+</div></div></div>
+
+<!-- ============ 4 media tab ============ -->
+<div class="cap"><b>4</b>图片与视频 tab：内容和原来的分区一样，只是独立成一页（媒体插件关闭时这个 tab 不显示）</div>
+<div class="win" style="min-height:0">
+<div class="rail"><div class="t">…</div><div class="t">API 网关</div><div class="t">订阅登录</div><div class="t on">图片与视频</div></div>
+<div class="main"><div class="ph"><div><h2>图片与视频</h2><p>给 Agent 和创作工作台用的生图、生视频网关。用自己的网关时 Bambao 不收费。</p></div><span class="btn pri">+ 添加</span></div>
+<div class="body">
+<div class="grid2"><div class="card"><div class="row"><span class="dot ok"></span><span class="name">OpenAI Images</span><span class="grow"></span><span class="mono">openai-img</span></div><div class="mono" style="margin-top:3px">https://api.openai.com/v1</div><div class="badges"><span class="badge ember">openai-images</span><span class="badge sky">2 个模型</span></div></div>
+<div class="card"><div class="row"><span class="dot ok"></span><span class="name">fal</span><span class="grow"></span><span class="mono">fal</span></div><div class="mono" style="margin-top:3px">https://fal.run</div><div class="badges"><span class="badge ember">fal</span><span class="badge sky">3 个模型</span></div></div></div>
+<div class="card"><div class="name" style="font-size:12.5px;margin-bottom:8px">默认与限额</div><div class="grid2"><div><div class="note">默认图片模型</div><div class="input">OpenAI Images · gpt-image-1</div></div><div><div class="note">默认视频模型</div><div class="input">fal · kling-2</div></div></div><p class="note" style="margin-top:8px">今天已用 1.20，6 次</p></div>
+</div></div></div>
+
+<div class="legend">
+<b>想请你确认的几点</b><br>
+1. 三个 tab 的名字：「API 网关」「订阅登录」「图片与视频」可以吗？<br>
+2. 多账号是「同一时间一个当前账号、手动切换」。要不要额度用完时自动换到下一个账号？我建议首版先不做自动切换。<br>
+3. 账号名默认用登录邮箱（拿不到邮箱时用「账号 1/2」），可以重命名。<br>
+4. 第 3 张里提醒「先在登录页退出当前账号」：有些厂商的浏览器会记住登录状态，不提醒的话很容易又登录成同一个号。
+</div>
+</div></body></html>

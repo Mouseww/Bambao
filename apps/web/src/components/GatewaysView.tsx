@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
-import { CloudDownload, Coins, DatabaseZap, Download, ExternalLink, KeyRound, LoaderCircle, Network, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X, Zap } from "lucide-react";
+import { CloudDownload, Coins, DatabaseZap, Download, ExternalLink, LoaderCircle, Network, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { GATEWAY_PRESETS, gatewayFormats, modelFormat } from "@bambao/protocol";
 import type { GatewayAuth, GatewayConfig, GatewayFormat, GatewayModel, GatewayPreset, ModelPricing, PiGatewayInfo } from "@bambao/protocol";
@@ -8,11 +8,9 @@ import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { loadCenter, useCenter } from "../lib/center.ts";
-import { call, openSettings, pluginActive, refreshGateways, refreshModels, toast, useStore } from "../lib/store.ts";
+import { call, openSettings, refreshGateways, refreshModels, toast, useStore } from "../lib/store.ts";
 import { Badge, Button, Empty, Field, Input, PageHeader, Select } from "./ui.tsx";
-import { MediaGateways } from "./MediaGateways.tsx";
 import { CenterGuideCard } from "./AccountView.tsx";
-import { SubscriptionLogins } from "./SubscriptionLogins.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -24,12 +22,11 @@ const M = defineMessages({
 		authBearer: "Bearer Token",
 		authHeader: "自定义请求头",
 		authNone: "无鉴权",
-		title: "AI 网关",
-		subtitle: "接入任意 OpenAI / Claude / Gemini 兼容端点，自定义地址、鉴权方式与密钥",
+		title: "API 网关",
+		subtitle: "用 API Key 接入的模型服务：自己的 NewAPI、OpenRouter、官方 API……",
 		addGateway: "添加网关",
 		emptyTitle: "还没有网关",
 		emptyBody: "添加一个网关后，它的模型会立即出现在对话的模型选择器中。PI 自带的 /login 账号同样可用。",
-		subscriptions: "订阅登录",
 		managed: "账号托管",
 		refresh: "刷新",
 		refreshed: "已更新，共 {n} 个模型",
@@ -121,12 +118,11 @@ const M = defineMessages({
 		authBearer: "Bearer Token",
 		authHeader: "Custom header",
 		authNone: "No auth",
-		title: "AI Gateways",
-		subtitle: "Connect any OpenAI / Claude / Gemini compatible endpoint with custom URL, auth and keys",
+		title: "API Gateways",
+		subtitle: "Model services reached with an API key: your own NewAPI, OpenRouter, official APIs...",
 		addGateway: "Add gateway",
 		emptyTitle: "No gateways yet",
 		emptyBody: "Once added, a gateway's models appear right away in the chat model picker. Accounts from PI's /login work too.",
-		subscriptions: "Subscription sign-in",
 		managed: "Managed",
 		refresh: "Refresh",
 		refreshed: "Updated, {n} models",
@@ -261,15 +257,12 @@ export function GatewaysView() {
 	const [editing, setEditing] = useState<{ gateway: GatewayConfig; isNew: boolean; preset?: GatewayPreset } | null>(null);
 	const [picking, setPicking] = useState(false);
 	const [piOpen, setPiOpen] = useState(false);
-	const [subsOpen, setSubsOpen] = useState(false);
 	const [managedOpen, setManagedOpen] = useState(false);
-	const plugins = useStore((s) => s.plugins);
 	/** Shows one side panel (or none); they replace each other. */
-	const show = (panel: "pi" | "subs" | "pick" | "managed" | null) => {
+	const show = (panel: "pi" | "pick" | "managed" | null) => {
 		setManagedOpen(panel === "managed");
 		setEditing(null);
 		setPiOpen(panel === "pi");
-		setSubsOpen(panel === "subs");
 		setPicking(panel === "pick");
 	};
 
@@ -305,9 +298,6 @@ export function GatewaysView() {
 				subtitle={t("subtitle")}
 				actions={
 					<div className="flex gap-2">
-						<Button variant="outline" onClick={() => show("subs")}>
-							<KeyRound className="size-4" /> {t("subscriptions")}
-						</Button>
 						<Button variant="outline" onClick={() => show("pi")}>
 							<Download className="size-4" /> {t("importPi")}
 						</Button>
@@ -318,14 +308,14 @@ export function GatewaysView() {
 				}
 			/>
 			<div className="flex min-h-0 flex-1">
-				<div className={clsx("min-h-0 overflow-y-auto p-4 @3xl:p-6", editing || picking || piOpen || subsOpen || managedOpen ? "hidden w-96 shrink-0 border-r hairline @4xl:block" : "flex-1")}>
+				<div className={clsx("min-h-0 overflow-y-auto p-4 @3xl:p-6", editing || picking || piOpen || managedOpen ? "hidden w-96 shrink-0 border-r hairline @4xl:block" : "flex-1")}>
 					<CenterGuideCard className="mb-4" />
 					{list.length === 0 ? (
 						<Empty icon={<Network className="size-5" />} title={t("emptyTitle")}>
 							{t("emptyBody")}
 						</Empty>
 					) : (
-						<div className={clsx("grid gap-3", !editing && !picking && !piOpen && !subsOpen && !managedOpen && "@3xl:grid-cols-2 @5xl:grid-cols-3")}>
+						<div className={clsx("grid gap-3", !editing && !picking && !piOpen && !managedOpen && "@3xl:grid-cols-2 @5xl:grid-cols-3")}>
 							{list.map((g) => (
 								<div key={g.id} className="relative flex min-w-0 animate-rise">
 								<button
@@ -363,9 +353,7 @@ export function GatewaysView() {
 							))}
 						</div>
 					)}
-					{pluginActive(plugins, "media") && <MediaGateways />}
 				</div>
-				{subsOpen && <SubscriptionLogins onClose={() => setSubsOpen(false)} />}
 				{managedOpen && <ManagedGateway gateway={list.find((g) => g.readOnly)} syncedAt={syncedAt} syncing={syncing} onRefresh={() => void refreshManaged()} onClose={() => setManagedOpen(false)} />}
 				{piOpen && (
 					<PiImport

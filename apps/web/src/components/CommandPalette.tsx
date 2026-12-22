@@ -32,7 +32,9 @@ const M = defineMessages({
 		agents: "Agent",
 		account: "Bambao 账号",
 		devices: "我的设备",
-		gateways: "AI 网关",
+		gateways: "API 网关",
+		subscriptions: "订阅登录",
+		media: "图片与视频",
 		voice: "语音输入",
 		pet: "八宝",
 		channels: "IM 通道",
@@ -78,7 +80,9 @@ const M = defineMessages({
 		agents: "Agents",
 		account: "Bambao account",
 		devices: "My devices",
-		gateways: "AI Gateways",
+		gateways: "API Gateways",
+		subscriptions: "Subscription sign-in",
+		media: "Images & video",
 		voice: "Voice input",
 		pet: "Bambao pet",
 		channels: "IM channels",
@@ -101,7 +105,7 @@ const M = defineMessages({
 	},
 });
 
-const TABS: SettingsTab[] = ["general", "appearance", "chat", "defaultModels", "agents", "gateways", "voice", "pet", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
+const TABS: SettingsTab[] = ["general", "appearance", "chat", "defaultModels", "agents", "gateways", "subscriptions", "media", "voice", "pet", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
 
 interface Item {
 	id: string;
@@ -186,7 +190,7 @@ export function CommandPalette() {
 			};
 			list.push({ id: `b-${b.id}`, group: "bots", label: t("talkTo", { name: b.name }), hint: b.trial ? t("trialTag") : undefined, icon: BotIcon, run: close(go) });
 		}
-		for (const tab of TABS) list.push({ id: `set-${tab}`, group: "settings", label: t(tab), hint: t("settings"), icon: Settings, run: close(() => openSettings(tab)) });
+		for (const tab of TABS) if (tab !== "media" || pluginActive(plugins, "media")) list.push({ id: `set-${tab}`, group: "settings", label: t(tab), hint: t("settings"), icon: Settings, run: close(() => openSettings(tab)) });
 		for (const s of sessions) {
 			const label = s.name || s.firstMessage || s.id;
 			list.push({ id: `s-${s.id}`, group: "sessions", label, icon: MessageSquare, run: close(() => void openSession(s.id)) });
