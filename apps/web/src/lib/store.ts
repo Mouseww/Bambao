@@ -69,6 +69,8 @@ const M = defineMessages({
 		retrying: "请求失败，{s} 秒后重试（{a}/{m}）：{e}",
 		retryFailed: "重试失败：{e}",
 		forked: "已 Fork 为新会话",
+		sessionMoved: "已移动到「{name}」",
+		sessionCopied: "已复制到「{name}」",
 		pkgInstalled: "已安装 {name}，会话已重新加载",
 		pkgRemoved: "已卸载 {name}",
 		pkgUpdated: "更新完成，会话已重新加载",
@@ -89,6 +91,8 @@ const M = defineMessages({
 		retrying: "Request failed, retrying in {s}s ({a}/{m}): {e}",
 		retryFailed: "Retry failed: {e}",
 		forked: "Forked into a new session",
+		sessionMoved: "Moved to {name}",
+		sessionCopied: "Copied to {name}",
 		pkgInstalled: "Installed {name}; sessions reloaded",
 		pkgRemoved: "Removed {name}",
 		pkgUpdated: "Update complete; sessions reloaded",
@@ -231,8 +235,6 @@ interface State {
 	view: View;
 	settingsTab: SettingsTab;
 	sessions: SessionSummary[];
-	/** Result of a run that finished in a conversation the user was not looking at; cleared when it is opened. */
-	marks: Record<string, "done" | "error">;
 	workspaces: WorkspaceInfo[];
 	/** The space the user chose; see `useSpace` for the one actually shown (no assistant: work only). */
 	space: Space;
@@ -298,7 +300,6 @@ export const useStore = create<State>(() => ({
 	view: "chat",
 	settingsTab: "general",
 	sessions: [],
-	marks: {},
 	workspaces: [],
 	space: savedSpace(),
 	assistant: null,
@@ -585,15 +586,7 @@ export function handleFrame(frame: ServerFrame): void {
 			if (t === "agent_start" || t === "agent_settled") {
 				const running = t === "agent_start";
 				set((s) => ({ sessions: s.sessions.map((x) => (x.id === frame.sessionId && x.running !== running ? { ...x, running } : x)) }));
-				if (running) {
-					erroredRuns.delete(frame.sessionId);
-					clearMark(frame.sessionId);
-				} else if (frame.event.type === "agent_settled" && !frame.event.aborted && frame.sessionId !== active?.id) {
-					const mark = erroredRuns.has(frame.sessionId) ? "error" : "done";
-					set((s) => ({ marks: { ...s.marks, [frame.sessionId]: mark } }));
-				}
 			}
-			if (frame.event.type === "message_end" && frame.event.message.role === "assistant" && (frame.event.message as AssistantMessage).stopReason === "error") erroredRuns.add(frame.sessionId);
 			if (frame.event.type === "agent_settled" && !frame.event.aborted) notifyTurnDone(get().sessions.find((x) => x.id === frame.sessionId)?.name ?? active?.name ?? "");
 			// A turn that ran to completion without being aborted is what counts as "the app did something for you";
 			// the star card may only consider showing after a few of those. See lib/star.ts.
@@ -1324,12 +1317,19 @@ function remember(s: ActiveSession): void {
 
 let openSeq = 0;
 
-function clearMark(id: string): void {
-	if (get().marks[id]) set((s) => ({ marks: Object.fromEntries(Object.entries(s.marks).filter(([k]) => k !== id)) }));
+/**
+ * A finished run counts as seen once its chat is on screen: drop the mark at once and tell the host, which keeps it
+ * (the run of a chat that was left is never streamed here, so the list from the host is the only source).
+ */
+function markSeen(): void {
+	const { session, view, sessions, client } = get();
+	const id = session?.id;
+	if (!id || !client || view !== "chat" || document.visibilityState !== "visible" || isSharedChat(id)) return;
+	if (!sessions.some((x) => x.id === id && x.unread)) return;
+	set({ sessions: sessions.map((x) => (x.id === id ? { ...x, unread: undefined } : x)) });
+	// An older host has no such method and sends no marks either.
+	void client.rpc("session.read", { sessionId: id }).catch(() => undefined);
 }
-
-/** Sessions whose latest run produced an error reply. */
-const erroredRuns = new Set<string>();
 
 /**
  * Switch to a conversation. Its contents come from the server, which on a slow link takes a while, so the switch shows at
@@ -1339,7 +1339,6 @@ const erroredRuns = new Set<string>();
 export async function openSession(sessionId: string): Promise<void> {
 	cancelWorkspaceWait();
 	const seq = ++openSeq;
-	clearMark(sessionId);
 	const current = get().session;
 	const summary = get().sessions.find((s) => s.id === sessionId);
 	const cached = current?.id === sessionId ? undefined : recent.get(sessionId);
@@ -1729,6 +1728,21 @@ export async function deleteSession(sessionId: string): Promise<void> {
 	if (ok === undefined) return;
 	set((s) => ({ freehand: storeReport(s.freehand, sessionId, null) }));
 	await leaveSession(sessionId);
+}
+
+/** Moves or copies a chat into another workspace; a moved chat that was on screen stays on screen. */
+export async function transferSession(sessionId: string, workspace: { path: string; name: string }, mode: "move" | "copy"): Promise<void> {
+	const follow = mode === "move" && get().session?.id === sessionId;
+	const result = await call((c) => c.rpc("session.transfer", { sessionId, cwd: workspace.path, mode }));
+	if (!result) return;
+	// The copy kept from the last visit still says the old folder.
+	recent.delete(sessionId);
+	toast(tr(M, mode === "move" ? "sessionMoved" : "sessionCopied", { name: workspace.name }));
+	await refreshSessions();
+	if (!follow) return;
+	get().client?.unsubscribe(sessionId);
+	set({ session: null });
+	await openSession(result.sessionId);
 }
 
 export async function renameSession(sessionId: string, name: string): Promise<void> {
@@ -2231,6 +2245,8 @@ export function bindClient(client: BambaoClient): () => void {
 	const offFrame = client.onFrame(handleFrame);
 	const offSpace = useStore.subscribe(followSession);
 	const offDraft = useStore.subscribe(followDraft);
+	const offSeen = useStore.subscribe(markSeen);
+	document.addEventListener("visibilitychange", markSeen);
 	const offState = client.onState((conn) => {
 		set({ conn });
 		if (conn === "open") void onConnected();
@@ -2242,6 +2258,8 @@ export function bindClient(client: BambaoClient): () => void {
 		offState();
 		offSpace();
 		offDraft();
+		offSeen();
+		document.removeEventListener("visibilitychange", markSeen);
 	};
 }
 

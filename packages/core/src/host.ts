@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
@@ -76,6 +77,7 @@ import { AcpRuntime } from "./agent/acp/acp-runtime.ts";
 import { ACP_CAPABILITIES } from "./agent/acp/acp-session.ts";
 import { OPENCODE_CAPABILITIES } from "./agent/opencode/opencode-session.ts";
 import { CC_CAPABILITIES } from "./agent/claude-code/cc-session.ts";
+import { transferTranscript } from "./agent/claude-code/cc-transfer.ts";
 import type { PiRuntime } from "./agent/pi/pi-runtime.ts";
 import type { SubscriptionLogins } from "./agent/pi/subscriptions.ts";
 import { piUpdateInfo } from "./agent/pi/pi-update.ts";
@@ -116,6 +118,7 @@ import { bootstrap, progress, type Runtime } from "./runtime.ts";
 import { AgentStore, Capacity, DEFAULT_LIMITS, type SubagentLimits, LimitsStore, runClaude, runCodex, SubagentRuntime } from "@bambao/subagents";
 import { UIBridge } from "./ui-bridge.ts";
 import { ceilingFor, clampAccess } from "./access.ts";
+import { UnreadStore } from "./unread.ts";
 import { normalizeDir, WorkspaceStore, workspaceId } from "./workspaces.ts";
 import { cloneRepo } from "./clone.ts";
 import { GitMissingError, WorktreeManager } from "./worktree.ts";
@@ -269,6 +272,7 @@ export class BambaoHost {
 	private readonly titling = new Set<string>();
 	private readonly listener: HostListener;
 	private readonly workspaces: WorkspaceStore;
+	private readonly unread: UnreadStore;
 	private readonly center: CenterService;
 	/** My devices: the Center link, E2E sessions with the account's other devices, and the work run for them. */
 	readonly deviceHub: DeviceHub;
@@ -348,6 +352,7 @@ export class BambaoHost {
 		this.usageLedger = new UsageLedger(join(runtime.dataDir, "usage-ledger.jsonl"));
 		this.devices = new Devices(join(runtime.dataDir, "devices.json"));
 		this.workspaces = new WorkspaceStore(join(runtime.dataDir, "workspaces.json"));
+		this.unread = new UnreadStore(join(runtime.dataDir, "unread.json"));
 		this.center = new CenterService({
 			dataDir: runtime.dataDir,
 			config: runtime.config,
@@ -471,9 +476,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const host = new BambaoHost(runtime, pi, options);
 		// An automatic account switch (a spent plan) changes which models are available: tell the clients.
 		pi?.onAccountsChanged(() => host.notifyGatewaysChanged());
-		// Four separate files with no ordering between them: read them side by side.
+		// Separate files with no ordering between them: read them side by side.
 		progress("sessions");
-		await Promise.all([host.index.load(), host.worktrees.load(), host.permissions.load(), host.shares.store.load(), host.devices.load()]);
+		await Promise.all([host.index.load(), host.worktrees.load(), host.permissions.load(), host.shares.store.load(), host.devices.load(), host.unread.load()]);
 		pi?.syncGateways();
 		void pruneUploads().catch(() => {});
 		// Cached device models are registered before the link is up, so reopened sessions still find their model.
@@ -864,6 +869,82 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		return live;
 	}
 
+	/**
+	 * Starts a chat in `dir` that receives the conversation of an open one as context. With `move` the old chat's checkout
+	 * and goal go along and it is deleted; without, it stays as it was.
+	 */
+	private async carryOver(sessionId: string, source: LiveSession, to: { kind: RuntimeKind; agent: string | undefined; dir: string; gateway: GatewayChoice | undefined; move: boolean }): Promise<LiveSession> {
+		const { kind, dir, move } = to;
+		const state = source.session.snapshotState();
+		const from = source.session.ref().runtime;
+		const seed = state.messages.slice(-SEED_MESSAGES);
+		const live = kind !== "pi" ? await this.createExternal(kind, to.agent, dir, to.gateway, seed) : await this.attach((init) => this.needPi.create({ ...init, cwd: normalizeDir(dir), history: seed }));
+		if (move) {
+			// The checkout moves to the new chat; releasing it with the old one would delete it.
+			await this.worktrees.move(sessionId, live.session.id);
+			this.guardWorktree(live, live.session.id);
+		}
+		if (state.name) live.session.setName(state.name);
+		live.gate.setMode(source.gate.mode);
+		const handoff = buildHandoff(state.messages, this.agentName(from, this.index.get(sessionId)?.agent));
+		// PI carries the history itself; the others get the transcript as hidden first-turn context.
+		if (handoff && kind !== "pi") live.handoff = handoff;
+		if (move) {
+			// A goal in progress carries on with the new agent.
+			this.goals.move(sessionId, live.session.id);
+			await this.deleteSession(sessionId);
+		}
+		return live;
+	}
+
+	/** Moves or copies a chat into another workspace; returns the id of the chat that is now there. */
+	private async transferSession(sessionId: string, cwd: string, move: boolean): Promise<string> {
+		const dir = normalizeDir(cwd);
+		if (!(await this.workspaces.list()).some((w) => workspaceId(w.path) === workspaceId(dir))) throw new AppError("workspaceNotFound", { id: cwd });
+		if (!existsSync(dir)) throw new AppError("dirNotFound", { dir });
+		const entry = this.index.get(sessionId);
+		if (entry?.peer) throw new AppError("notSupported");
+		const source = this.live.get(sessionId);
+		if (source?.session.isStreaming) throw new AppError("sessionRunning");
+		if (move && this.worktrees.get(sessionId)) throw new AppError("worktreeSessionMove");
+		const permission = this.permissions.get(sessionId);
+		const handoff = source?.handoff;
+		const now = new Date().toISOString();
+		let id = sessionId;
+		if (!entry || entry.runtime === "pi") {
+			const path = source?.session.ref().path ?? (await this.resolvePath(sessionId));
+			// PI writes the file with the first message: a chat nobody spoke in has nothing to carry.
+			if (!existsSync(path)) throw new AppError("sessionNotFound", { id: sessionId });
+			if (move) await this.closeSession(sessionId);
+			const next = await this.needPi.transferNative({ id: sessionId, path, cwd: dir, move });
+			this.paths.set(next.id, next.path);
+			id = next.id;
+		} else if (entry.runtime === "claude-code") {
+			if (move) await this.closeSession(sessionId);
+			const nativeId = move ? entry.nativeId : randomUUID();
+			const carried = await transferTranscript({ nativeId: entry.nativeId, fromCwd: entry.cwd, toCwd: dir, newId: nativeId });
+			// Without its transcript a chat with history would arrive empty.
+			if (!carried && entry.messageCount > (entry.seed?.length ?? 0)) throw new AppError("sessionNotFound", { id: sessionId });
+			if (move) {
+				this.index.patch(sessionId, { cwd: dir });
+			} else {
+				id = nativeId;
+				this.index.upsert({ ...entry, id, nativeId, cwd: dir, created: now, modified: now });
+			}
+			// Context still waiting for the first turn lives only in memory, so it is handed to the chat in the new folder.
+			if (handoff) (await this.open(id)).handoff = handoff;
+		} else {
+			const from = await this.open(sessionId);
+			const live = await this.carryOver(sessionId, from, { kind: entry.runtime, agent: entry.agent, dir, gateway: entry.gateway, move });
+			id = live.session.id;
+			// Until its first turn the new chat has no messages of its own to be listed by.
+			this.index.patch(id, { firstMessage: entry.firstMessage, messageCount: entry.messageCount });
+		}
+		if (!move && permission) this.permissions.set(id, permission);
+		this.listener.sessionsChanged();
+		return id;
+	}
+
 	// ---------- gateways ----------
 
 	private readonly catalogs = new Map<string, { at: number; catalog: ModelCatalog }>();
@@ -927,6 +1008,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		// Non-PI runtimes keep no transcript to read: each settled turn adds the growth of the session's totals to the ledger.
 		let seen = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
 		let usedModel: { provider: string; model: string } | undefined;
+		/** The run in progress has produced an error reply, so it is marked as failed rather than done. */
+		let failed = false;
 		const recordTurn = (): void => {
 			const kind = session?.ref().runtime;
 			if (!session || !kind || kind === "pi") return;
@@ -951,8 +1034,16 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				this.listener.event(id, e.type === "message_start" || e.type === "message_end" ? { ...e, message: slimMessage(e.message) } : e);
 				if (e.type === "message_end") {
 					this.reportFailure(id, session, e.message);
-					const m = e.message as { role?: string; provider?: string; model?: string };
+					const m = e.message as { role?: string; provider?: string; model?: string; stopReason?: string };
 					if (m.role === "assistant" && m.model) usedModel = { provider: m.provider || session?.ref().runtime || "unknown", model: m.model };
+					if (m.role === "assistant" && m.stopReason === "error") failed = true;
+				}
+				// Before the runtime reports sessionsChanged, so the list asked for next already carries the mark.
+				if (e.type === "agent_start") {
+					failed = false;
+					if (this.unread.set(id, null)) this.listener.sessionsChanged();
+				} else if (e.type === "agent_settled" && !e.aborted) {
+					if (this.unread.set(id, failed ? "error" : "done")) this.listener.sessionsChanged();
 				}
 				if (e.type === "agent_start") this.runtime.plugins.emitActivity({ sessionId: id, runtime: session?.ref().runtime ?? "pi", kind: "start", at: Date.now() });
 				else if (e.type === "tool_execution_start" && !e.parentToolCallId) this.runtime.plugins.emitActivity({ sessionId: id, runtime: session?.ref().runtime ?? "pi", kind: "tool", tool: e.toolName, args: e.args, at: Date.now() });
@@ -1226,6 +1317,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		this.goals.erase(sessionId);
 		this.ask.erase(sessionId);
 		this.permissions.delete(sessionId);
+		this.unread.set(sessionId, null);
 		const entry = this.index.get(sessionId);
 		if (entry && entry.runtime !== "pi") {
 			await this.closeSession(sessionId);
@@ -1260,7 +1352,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		// Chats past the recycle window are dropped below anyway, so the scan skips their files instead of parsing them first.
 		const days = this.runtime.config.get().recycleDays;
 		const keep = new Set<string>();
-		for (const id of this.live.keys()) {
+		// Unread chats are listed like open ones, so a folded project can show it has something to read.
+		const unread = new Set(this.unread.ids());
+		for (const id of [...this.live.keys(), ...unread]) {
 			const path = this.paths.get(id);
 			if (path) keep.add(path);
 		}
@@ -1296,7 +1390,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		for (const e of this.index.list()) {
 			if (e.runtime === "pi") continue;
 			const live = this.live.get(e.id);
-			if (!live && !inScope(e.cwd)) continue;
+			if (!live && !unread.has(e.id) && !inScope(e.cwd)) continue;
 			if (!live && this.recycle([{ ref: { id: e.id }, modified: e.modified }]).length === 0) continue;
 			external.push({
 				id: e.id,
@@ -1316,6 +1410,10 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			});
 		}
 		await this.workspaces.ensure(external.map((e) => ({ path: this.worktrees.rootOf(e.cwd), modified: e.modified })));
+		const marked = (s: SessionSummary): SessionSummary => {
+			const mark = this.unread.get(s.id);
+			return mark ? { ...s, unread: mark } : s;
+		};
 		return [...external, ...infos
 			.map((info) => ({
 				id: info.ref.id,
@@ -1331,6 +1429,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				workspaceId: info.cwd ? workspaceId(this.worktrees.rootOf(info.cwd)) : "",
 				...this.worktreeField(info.ref.id),
 			})), ...unsaved]
+			.map(marked)
 			.sort((a, b) => b.modified.localeCompare(a.modified));
 	}
 
@@ -1760,25 +1859,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"session.switchRuntime": async ({ sessionId, runtime: kind, agent, model, gateway }) => {
 			const source = await this.open(sessionId);
 			if (source.session.isStreaming) throw new AppError("generic");
-			const state = source.session.snapshotState();
-			const from = source.session.ref().runtime;
-			const dir = state.cwd;
-			const seed = state.messages.slice(-SEED_MESSAGES);
-			const live = kind !== "pi" ? await this.createExternal(kind, agent, dir, this.gatewayFromModel(model, gateway), seed) : await this.attach((init) => this.needPi.create({ ...init, cwd: normalizeDir(dir), history: seed }));
-			// The checkout moves to the new chat; releasing it with the old one would delete it.
-			await this.worktrees.move(sessionId, live.session.id);
-			this.guardWorktree(live, live.session.id);
-			if (state.name) live.session.setName(state.name);
-			live.gate.setMode(source.gate.mode);
-			const handoff = buildHandoff(state.messages, this.agentName(from, this.index.get(sessionId)?.agent));
-			// PI carries the history itself; the others get the transcript as hidden first-turn context.
-			if (handoff && kind !== "pi") live.handoff = handoff;
-			// A goal in progress carries on with the new agent.
-			this.goals.move(sessionId, live.session.id);
-			await this.deleteSession(sessionId);
+			const live = await this.carryOver(sessionId, source, { kind, agent, dir: source.session.snapshotState().cwd, gateway: this.gatewayFromModel(model, gateway), move: true });
 			this.listener.sessionsChanged();
 			return this.snapshot(live);
 		},
+		"session.transfer": async ({ sessionId, cwd, mode }) => ({ sessionId: await this.transferSession(sessionId, cwd, mode === "move") }),
 		"session.open": async ({ sessionId, tail }) => {
 			const live = await this.open(sessionId);
 			this.warmed = this.warmed.filter((id) => id !== sessionId);
@@ -1832,6 +1917,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"session.close": async ({ sessionId }) => {
 			await this.closeSession(sessionId);
 			this.listener.sessionsChanged();
+			return null;
+		},
+		"session.read": async ({ sessionId }) => {
+			// Other windows and devices drop their mark too.
+			if (this.unread.set(sessionId, null)) this.listener.sessionsChanged();
 			return null;
 		},
 		"session.archive": async ({ sessionId, archived }) => {

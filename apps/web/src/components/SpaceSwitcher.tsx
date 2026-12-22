@@ -16,14 +16,13 @@ const M = defineMessages({
 function useUnseen(): Record<Space, number> {
 	const home = useStore((s) => s.assistant?.home ?? null);
 	const sessions = useStore((s) => s.sessions);
-	const marks = useStore((s) => s.marks);
 	const waiting = useStore((s) => s.assistant?.pending.length ?? 0);
 	return useMemo(() => {
 		const n: Record<Space, number> = { personal: 0, work: 0 };
-		for (const sess of sessions) if (marks[sess.id]) n[sessionSpace(sess, home)]++;
+		for (const sess of sessions) if (sess.unread && !sess.archived) n[sessionSpace(sess, home)]++;
 		n.personal += waiting;
 		return n;
-	}, [sessions, marks, home, waiting]);
+	}, [sessions, home, waiting]);
 }
 
 /**

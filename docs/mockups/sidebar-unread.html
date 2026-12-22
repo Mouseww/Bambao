@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>侧边栏：完成未看的会话</title>
+<style>
+	/* Light theme, bamboo skin: values copied from apps/web/src/styles.css. */
+	:root { --ink-900: #f7f7f8; --ink-500: #8e8e93; --ink-400: #5d5d63; --ink-200: #2a2a2e; --ink-100: #0d0d0f; --ember: #12a566; --moss: #3f8a2b; --rose: #d23a42; }
+	* { box-sizing: border-box; margin: 0; }
+	body { background: #fff; color: var(--ink-200); font: 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; padding: 16px; }
+	.cols { display: flex; gap: 16px; align-items: flex-start; }
+	h2 { font-size: 14px; margin-bottom: 8px; }
+	.side { width: 250px; background: var(--ink-900); border-radius: 12px; padding: 8px; }
+	.ws { display: flex; align-items: center; gap: 6px; padding: 4px 6px; font-weight: 500; }
+	.ws small { font: 12px monospace; color: #c2c2c8; }
+	.ws .plus { margin-left: auto; color: var(--ink-500); }
+	.rows { margin-left: 12px; }
+	.row { position: relative; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 16px; border-radius: 8px; }
+	.row.on { background: rgb(0 0 0 / .08); }
+	.name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.age { font-size: 12px; color: var(--ink-500); white-space: nowrap; }
+	.unread .name { font-weight: 700; color: var(--ink-100); }
+	.mark { position: absolute; left: 4px; top: 50%; width: 12px; height: 12px; margin-top: -6px; display: grid; place-items: center; }
+	.dot { width: 6px; height: 6px; border-radius: 50%; }
+	.breathe { background: var(--ember); animation: breathe 1.6s ease-in-out infinite; }
+	.done { background: var(--moss); }
+	.error { background: var(--rose); }
+	.spin { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--ember); border-right-color: transparent; animation: spin .9s linear infinite; }
+	@keyframes breathe { 50% { opacity: .35; } }
+	@keyframes spin { to { transform: rotate(360deg); } }
+	.more { padding: 4px 16px; font-size: 12px; color: var(--ink-500); }
+	.folded { margin-top: 4px; }
+	.folded .dot { margin-left: 2px; }
+</style>
+</head>
+<body>
+<div class="cols">
+	<section>
+		<h2>现在</h2>
+		<div class="side">
+			<div class="ws">⌄ 盾构智能体 <small>42</small><span class="plus">＋</span></div>
+			<div class="rows">
+				<div class="row"><span class="mark"><span class="dot breathe"></span></span><span class="name">核验与前置步骤完成状态检查</span><span class="age">1分钟前</span></div>
+				<div class="row"><span class="name">排查并修复分析流程中断</span><span class="age">8分钟前</span></div>
+				<div class="row on"><span class="name">Apple与OpenAI风格UI设计</span><span class="age">···</span></div>
+				<div class="row"><span class="name">整理盾构选型表</span><span class="age">2小时前</span></div>
+				<div class="row"><span class="name">你现在接手盾构智能体项目</span><span class="age">3小时前</span></div>
+				<div class="more">展开全部 42 条</div>
+			</div>
+			<div class="ws folded">› Naer <small>30</small><span class="plus">＋</span></div>
+		</div>
+	</section>
+	<section>
+		<h2>改后</h2>
+		<div class="side">
+			<div class="ws">⌄ 盾构智能体 <small>42</small><span class="plus">＋</span></div>
+			<div class="rows">
+				<div class="row"><span class="mark"><span class="spin"></span></span><span class="name">核验与前置步骤完成状态检查</span><span class="age">1分钟前</span></div>
+				<div class="row unread"><span class="mark"><span class="dot done"></span></span><span class="name">排查并修复分析流程中断</span><span class="age">8分钟前</span></div>
+				<div class="row on"><span class="name">Apple与OpenAI风格UI设计</span><span class="age">···</span></div>
+				<div class="row unread"><span class="mark"><span class="dot error"></span></span><span class="name">整理盾构选型表</span><span class="age">2小时前</span></div>
+				<div class="row"><span class="name">你现在接手盾构智能体项目</span><span class="age">3小时前</span></div>
+				<div class="more">展开全部 42 条</div>
+			</div>
+			<div class="ws folded">› Naer <small>30</small><span class="dot done"></span><span class="plus">＋</span></div>
+		</div>
+	</section>
+</div>
+</body>
+</html>

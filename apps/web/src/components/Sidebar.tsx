@@ -13,6 +13,9 @@ import {
 	BookOpen,
 	Brain,
 	ChevronDown,
+	ChevronLeft,
+	Copy,
+	FolderInput,
 	ChevronUp,
 	Ellipsis,
 	ChevronRight,
@@ -59,6 +62,7 @@ import {
 	startPersonalChat,
 	useSpace,
 	renameSession,
+	transferSession,
 	setView,
 	openSettings,
 	startNewChat,
@@ -88,6 +92,7 @@ const M = defineMessages({
 		moreProjects: "更多项目（{n}）",
 		fewerProjects: "收起",
 		runningN: "{n} 个运行中",
+		unreadN: "{n} 条回答还没看",
 		askingN: "{n} 个等你回答",
 		workspaces: "工作区",
 		collapseEvery: "收起全部工作区",
@@ -117,6 +122,8 @@ const M = defineMessages({
 		share: "分享…",
 		archive: "归档",
 		unarchive: "取消归档",
+		moveTo: "移动到…",
+		copyTo: "复制到…",
 		delete: "删除",
 		confirmDelete: "永久删除会话「{name}」？此操作不可撤销。",
 		removeWorkspace: "从列表移除",
@@ -144,6 +151,7 @@ const M = defineMessages({
 		moreProjects: "More projects ({n})",
 		fewerProjects: "Show less",
 		runningN: "{n} running",
+		unreadN: "{n} unread",
 		askingN: "{n} waiting for you",
 		workspaces: "Workspaces",
 		collapseEvery: "Collapse every workspace",
@@ -173,6 +181,8 @@ const M = defineMessages({
 		share: "Share…",
 		archive: "Archive",
 		unarchive: "Unarchive",
+		moveTo: "Move to…",
+		copyTo: "Copy to…",
 		delete: "Delete",
 		confirmDelete: "Permanently delete \"{name}\"? This cannot be undone.",
 		removeWorkspace: "Remove from list",
@@ -238,8 +248,16 @@ function SessionMenu({ s, onRename }: { s: SessionSummary; onRename: () => void 
 	// Sharing is managed on the machine itself only (the server refuses share.* from anywhere else).
 	const canShare = useStore((st) => st.client?.local ?? false);
 	const title = s.name || localizeError(s.firstMessage ?? "") || t("newSession");
+	// "Move to" / "Copy to" turn the menu into a list of the other workspaces.
+	const [picking, setPicking] = useState<"move" | "copy" | null>(null);
+	const home = useStore((st) => st.assistant?.home ?? null);
+	const workspaces = useStore((st) => st.workspaces);
+	const targets = sessionSpace(s, home) === "work" ? workspaces.filter((w) => w.id !== s.workspaceId && spaceOf(w.path, home) === "work") : [];
+	useEffect(() => {
+		if (!open) setPicking(null);
+	}, [open]);
 	return (
-		<div ref={ref} className="relative" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+		<div ref={ref} className="relative flex" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
 			<button
 				type="button"
 				onClick={() => setOpen(!open)}
@@ -249,49 +267,85 @@ function SessionMenu({ s, onRename }: { s: SessionSummary; onRename: () => void 
 				<MoreHorizontal className={clsx("size-4", !open && "invisible group-hover:visible focus:visible nohover:visible")} />
 			</button>
 			{open && (
-				<FloatingMenu anchor={ref} width={160} onClose={() => setOpen(false)}>
-					<button
-						type="button"
-						className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
-						onClick={() => {
-							setOpen(false);
-							onRename();
-						}}
-					>
-						<Pencil className="size-3.5" /> {t("rename")}
-					</button>
-					{canShare && (
-						<button
-							type="button"
-							className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
-							onClick={() => {
-								setOpen(false);
-								setSharing(true);
-							}}
-						>
-							<Share2 className="size-3.5" /> {t("share")}
-						</button>
+				<FloatingMenu anchor={ref} width={picking ? 220 : 160} onClose={() => setOpen(false)}>
+					{picking ? (
+						<>
+							<button type="button" className={clsx(menuItem, "text-ink-400 hover:bg-ink-800")} onClick={() => setPicking(null)}>
+								<ChevronLeft className="size-3.5" /> {t(picking === "move" ? "moveTo" : "copyTo")}
+							</button>
+							<div className="max-h-64 overflow-y-auto">
+								{targets.map((w) => (
+									<button
+										key={w.id}
+										type="button"
+										title={w.path}
+										className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
+										onClick={() => {
+											setOpen(false);
+											void transferSession(s.id, w, picking);
+										}}
+									>
+										<FolderOpen className="size-3.5 shrink-0" /> <span className="truncate">{w.name}</span>
+									</button>
+								))}
+							</div>
+						</>
+					) : (
+						<>
+							<button
+								type="button"
+								className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
+								onClick={() => {
+									setOpen(false);
+									onRename();
+								}}
+							>
+								<Pencil className="size-3.5" /> {t("rename")}
+							</button>
+							{canShare && (
+								<button
+									type="button"
+									className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
+									onClick={() => {
+										setOpen(false);
+										setSharing(true);
+									}}
+								>
+									<Share2 className="size-3.5" /> {t("share")}
+								</button>
+							)}
+							{targets.length > 0 && !s.worktree && (
+								<button type="button" className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")} onClick={() => setPicking("move")}>
+									<FolderInput className="size-3.5" /> {t("moveTo")}
+								</button>
+							)}
+							{targets.length > 0 && (
+								<button type="button" className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")} onClick={() => setPicking("copy")}>
+									<Copy className="size-3.5" /> {t("copyTo")}
+								</button>
+							)}
+							<button
+								type="button"
+								className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
+								onClick={() => {
+									setOpen(false);
+									void archiveSession(s.id, !s.archived);
+								}}
+							>
+								{s.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />} {s.archived ? t("unarchive") : t("archive")}
+							</button>
+							<button
+								type="button"
+								className={clsx(menuItem, "text-rose-400 hover:bg-rose-400/10")}
+								onClick={() => {
+									setOpen(false);
+									void confirmDialog(t("confirmDelete", { name: title })).then((ok) => { if (ok) void deleteSession(s.id); });
+								}}
+							>
+								<Trash2 className="size-3.5" /> {t("delete")}
+							</button>
+						</>
 					)}
-					<button
-						type="button"
-						className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
-						onClick={() => {
-							setOpen(false);
-							void archiveSession(s.id, !s.archived);
-						}}
-					>
-						{s.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />} {s.archived ? t("unarchive") : t("archive")}
-					</button>
-					<button
-						type="button"
-						className={clsx(menuItem, "text-rose-400 hover:bg-rose-400/10")}
-						onClick={() => {
-							setOpen(false);
-							void confirmDialog(t("confirmDelete", { name: title })).then((ok) => { if (ok) void deleteSession(s.id); });
-						}}
-					>
-						<Trash2 className="size-3.5" /> {t("delete")}
-					</button>
 				</FloatingMenu>
 			)}
 			{sharing && <ShareDialog scope={{ kind: "session", sessionId: s.id }} name={title} onClose={() => setSharing(false)} />}
@@ -312,8 +366,8 @@ function SessionRow({ s, active: isCurrent }: { s: SessionSummary; active: boole
 	const asking = useStore((st) => Boolean(st.assistant?.pending.some((q) => q.sessionId === s.id)) || st.uiQueue.some((q) => q.sessionId === s.id && q.request.method === "permission"));
 	const title = (delegated ? delegationTitle(s.name) : s.name) || localizeError(s.firstMessage ?? "") || t("newSession");
 	// Clicked, contents still on the way (or only the copy from the last visit is shown).
-	const mark = useStore((st) => (st.session?.id === s.id ? undefined : st.marks[s.id]));
 	const loading = useStore((st) => st.opening?.id === s.id || (st.session?.id === s.id && !!st.session.preview));
+	const unread = s.running || loading ? undefined : s.unread;
 	const startRename = () => {
 		setName(s.name || localizeError(s.firstMessage ?? "") || "");
 		setEditing(true);
@@ -335,7 +389,7 @@ function SessionRow({ s, active: isCurrent }: { s: SessionSummary; active: boole
 					onChange={(e) => setName(e.target.value)}
 					onBlur={() => setEditing(false)}
 					onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
-					className="w-full rounded-md border border-ember-500/50 bg-ink-900 px-2 py-1 text-sm text-ink-100 focus:outline-none"
+					className="w-full rounded-md border border-ember-500/50 bg-ink-900 py-1 pr-2 pl-[11px] text-sm text-ink-100 focus:outline-none"
 				/>
 			</form>
 		);
@@ -358,7 +412,7 @@ function SessionRow({ s, active: isCurrent }: { s: SessionSummary; active: boole
 			onFocus={() => !active && prefetchSession(s.id)}
 			onDoubleClick={startRename}
 			className={clsx(
-				"group relative flex cursor-pointer items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-4 transition-colors max-md:min-h-11",
+				"group relative flex cursor-pointer items-center gap-2 rounded-lg py-1 pr-1.5 pl-4 transition-colors max-md:min-h-11",
 				active ? "bg-[rgb(var(--hair)/0.08)]" : "hover:bg-[rgb(var(--hair)/0.05)]",
 				s.archived && "opacity-60",
 			)}
@@ -366,15 +420,17 @@ function SessionRow({ s, active: isCurrent }: { s: SessionSummary; active: boole
 			{/* One line: status, title, and the age on the right; the age gives way to the menu button on hover. */}
 			<div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-ink-200">
 				{/* The status sits in the row's left gutter, out of the flow: when it came and went inline (the spinner while a chat opens) the title was pushed right and back. */}
-				<span className="pointer-events-none absolute top-1/2 left-1 grid size-3 -translate-y-1/2 place-items-center">
-					{loading ? (
-						<LoaderCircle className="size-3 animate-spin text-ember-400" />
-					) : s.running ? (
-						<span className="size-1.5 animate-breathe rounded-full bg-ember-500" />
-					) : mark ? (
-						<span className={clsx("size-1.5 rounded-full", mark === "error" ? "bg-rose-400" : "bg-moss-400")} />
+				<span className="pointer-events-none absolute top-1/2 left-0.5 grid size-3 -translate-y-1/2 place-items-center">
+					{loading || s.running ? (
+						<LoaderCircle className="size-2.5 animate-spin text-ember-400" />
+					) : unread ? (
+						<span className={clsx("size-1.5 rounded-full", unread === "error" ? "bg-rose-400" : "bg-moss-400")} />
 					) : null}
 				</span>
+				<span className={clsx("truncate", unread && "font-semibold text-ink-100")} title={t("messages", { n: s.messageCount })}>
+					{title}
+				</span>
+				{/* Markers follow the title, so every title starts on the same line whatever state its row is in. */}
 				{s.worktree?.state === "active" && (
 					<span className="flex shrink-0" title={`${t("worktreeHint")}
 ${s.worktree.branch}`}>
@@ -384,9 +440,6 @@ ${s.worktree.branch}`}>
 				{followed && <Star className="size-3 shrink-0 fill-current text-ember-400" />}
 				{delegated && <span className="shrink-0 rounded bg-ink-800 px-1 text-xs leading-4 text-ink-300">{t("delegated")}</span>}
 				{asking && <span className="shrink-0 rounded bg-amber-500/20 px-1 text-xs leading-4 text-amber-300">{t("asking")}</span>}
-				<span className="truncate" title={t("messages", { n: s.messageCount })}>
-					{title}
-				</span>
 			</div>
 			{/* Touch screens have no hover, so the menu button sits beside the age instead of on top of it.
 			    The age is clipped rather than overlapping when the row is narrow: it may lose its left end, never run under the menu. */}
@@ -511,6 +564,7 @@ function WorkspaceGroup({ w, sessions, activeId, current }: { w: WorkspaceInfo; 
 	const askingIds = useStore((st) => st.assistant?.pending);
 	const askingCount = live.filter((x) => askingIds?.some((q) => q.sessionId === x.id)).length;
 	const runningCount = live.filter((x) => x.running).length;
+	const unread = live.filter((x) => x.unread && !x.running);
 
 	return (
 		<div className="mb-1">
@@ -522,6 +576,7 @@ function WorkspaceGroup({ w, sessions, activeId, current }: { w: WorkspaceInfo; 
 					{live.length > 0 && <span className="ml-1 font-mono text-xs text-ink-600">{live.length}</span>}
 					{!open.isOpen && askingCount > 0 && <span className="shrink-0 rounded-full bg-ember-500/15 px-1.5 text-xs leading-4 text-ember-400" title={t("askingN", { n: askingCount })}>{t("asking")}</span>}
 					{!open.isOpen && runningCount > 0 && <LoaderCircle className="size-3 shrink-0 animate-spin text-ember-400" aria-label={t("runningN", { n: runningCount })} />}
+					{!open.isOpen && unread.length > 0 && <span className={clsx("size-1.5 shrink-0 rounded-full", unread.some((x) => x.unread === "error") ? "bg-rose-400" : "bg-moss-400")} title={t("unreadN", { n: unread.length })} />}
 				</button>
 				<div ref={menu.ref} className="relative flex items-center">
 					<button
@@ -600,7 +655,7 @@ function WorkspaceGroup({ w, sessions, activeId, current }: { w: WorkspaceInfo; 
 			</div>
 			<Collapse open={open.isOpen}>
 				<div className="mt-0.5 ml-3 space-y-0.5">
-					{live.length === 0 && <div className="px-3 py-1.5 text-xs text-ink-600">{t("empty")}</div>}
+					{live.length === 0 && <div className="py-1.5 pr-3 pl-4 text-xs text-ink-600">{t("empty")}</div>}
 					{shown.map((s) => (
 						<SessionRow key={s.id} s={s} active={s.id === activeId} />
 					))}
@@ -608,7 +663,7 @@ function WorkspaceGroup({ w, sessions, activeId, current }: { w: WorkspaceInfo; 
 						<button
 							type="button"
 							onClick={() => setLimit(live.length > limit + PAGE * 4 ? live.length : limit + PAGE)}
-							className="w-full rounded-md px-3 py-1 text-left text-xs text-ink-500 hover:bg-ink-850 hover:text-ink-300"
+							className="w-full rounded-md py-1 pr-3 pl-4 text-left text-xs text-ink-500 hover:bg-ink-850 hover:text-ink-300"
 						>
 							{limit >= live.length ? t("showLess") : live.length - limit > PAGE * 4 ? t("showAll", { n: live.length }) : t("showMore", { n: Math.min(PAGE, live.length - limit) })}
 						</button>

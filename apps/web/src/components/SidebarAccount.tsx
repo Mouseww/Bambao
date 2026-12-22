@@ -1,18 +1,20 @@
 import clsx from "clsx";
 import { Bell, Check, Coins, LogOut, Monitor, Server, Settings, Settings2, Trash2, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { clearSession, isTauri, localSupported, saveMode, saveRemote } from "../lib/backend.ts";
 import type { BackendTarget } from "../lib/client.ts";
-import { startLogin, useCenter, useCenterBalance } from "../lib/center.ts";
+import { loadInvite, startLogin, useCenter, useCenterBalance } from "../lib/center.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { openExternal } from "../lib/links.ts";
 import { loadPlatforms, PLATFORMS_CHANGED, platformName, samePlatform, switchLocal, switchPlatform } from "../lib/platforms.ts";
 import { deleteNotices, isUnread, markNoticesRead, useNoticePolling, useNotices, useUnreadCount } from "../lib/notices.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { openSettings, useStore } from "../lib/store.ts";
 import { Coachmark } from "./Coachmark.tsx";
+import { InviteCard } from "./InviteCard.tsx";
 import { Avatar, openProfile } from "./Profile.tsx";
 import { usePopover } from "./TitleBar.tsx";
+import { Dialog } from "./ui.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -30,8 +32,7 @@ const M = defineMessages({
 		clearAll: "清空",
 		delete: "删除",
 		points: "积分",
-		topUp: "充值",
-		topUpTitle: "充值积分",
+		invite: "邀请赚积分",
 		login: "登录",
 		loginTitle: "登录 Bambao",
 		loginSub: "注册即送积分",
@@ -54,8 +55,7 @@ const M = defineMessages({
 		clearAll: "Clear all",
 		delete: "Delete",
 		points: "points",
-		topUp: "Top up",
-		topUpTitle: "Top up points",
+		invite: "Invite & earn",
 		login: "Sign in",
 		loginTitle: "Sign in to Bambao",
 		loginSub: "Free points on sign-up",
@@ -208,6 +208,23 @@ function NoticeBell() {
 
 const LOW_POINTS = 100;
 
+/** Whether the signed-in site runs its invite-for-points campaign. */
+function useInviteEnabled(userId: string | undefined): boolean {
+	const [enabled, setEnabled] = useState(false);
+	useEffect(() => {
+		setEnabled(false);
+		if (!userId) return;
+		let alive = true;
+		void loadInvite().then((r) => {
+			if (alive) setEnabled("info" in r && r.info.enabled);
+		});
+		return () => {
+			alive = false;
+		};
+	}, [userId]);
+	return enabled;
+}
+
 /** The account line: avatar (profile), name and balance (account page), and the one action that fits the state. */
 function AccountLine() {
 	const t = useT(M);
@@ -220,7 +237,8 @@ function AccountLine() {
 	const name = profileName || status?.user?.nickname || status?.user?.id || "";
 	const points = status?.points;
 	const low = signedIn && points !== undefined && points < LOW_POINTS;
-	const billing = status?.portalUrl ? `${status.portalUrl}/billing` : "";
+	const canInvite = useInviteEnabled(signedIn ? status?.user?.id : undefined);
+	const [inviting, setInviting] = useState(false);
 	const pill = "shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors max-md:min-h-9";
 	return (
 		<div className="flex items-center gap-2.5 pt-2.5 pr-2.5 pb-1.5 pl-3">
@@ -246,11 +264,21 @@ function AccountLine() {
 					status && <span className="truncate text-xs text-ink-500">{t("loginSub")}</span>
 				)}
 			</button>
-			{signedIn && billing && (
-				<button type="button" onClick={() => void openExternal(billing)} title={t("topUpTitle")} className={clsx(pill, low ? "bg-amber-400/15 text-amber-400 hover:bg-amber-400/25" : "bg-ember-600 text-white hover:bg-ember-500")}>
-					{t("topUp")}
+			{signedIn && canInvite && (
+				<button type="button" onClick={() => setInviting(true)} className={clsx(pill, low ? "bg-amber-400/15 text-amber-400 hover:bg-amber-400/25" : "bg-ember-600 text-white hover:bg-ember-500")}>
+					{t("invite")}
 				</button>
 			)}
+			{/* Portalled: the sidebar (and the mobile drawer's transform) would otherwise box the dialog in. */}
+			{inviting &&
+				createPortal(
+					<div className="fixed inset-0 z-[150]">
+						<Dialog title={t("invite")} onClose={() => setInviting(false)}>
+							<InviteCard />
+						</Dialog>
+					</div>,
+					document.body,
+				)}
 			{status && !signedIn && (
 				<button type="button" disabled={phase === "starting"} onClick={() => (phase === "waiting" ? openSettings("account") : (openSettings("account"), void startLogin()))} className={clsx(pill, "bg-ink-100 text-ink-950 hover:opacity-90 disabled:opacity-60")}>
 					{phase === "waiting" ? t("waiting") : t("login")}
@@ -262,7 +290,7 @@ function AccountLine() {
 
 /**
  * The foot of the sidebar: the Bambao account line (avatar opens the profile, name and balance open the account page, a
- * top-up or sign-in button) above a thin status bar with where the app is connected (opens the server menu), the bell
+ * invite or sign-in button) above a thin status bar with where the app is connected (opens the server menu), the bell
  * and the settings gear. The version and "About" live in settings.
  */
 export function SidebarAccount({ target, onDisconnect }: { target: BackendTarget; onDisconnect: () => void }) {

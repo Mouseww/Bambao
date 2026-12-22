@@ -492,7 +492,12 @@ export interface Caller {
 	identity?: Identity;
 }
 
+/** How the run nobody has looked at yet ended. */
+export type UnreadMark = "done" | "error";
+
 export interface SessionSummary {
+	/** Set when a run finished and the chat has not been opened since. */
+	unread?: UnreadMark;
 	id: string;
 	name?: string;
 	cwd: string;
@@ -2034,6 +2039,11 @@ export interface RpcMethods {
 	"session.setContextMode": { params: { sessionId: string; mode: ContextMode }; result: null };
 	/** FreeHand (PI) report for the context popover and tidy rows; null for chats that never ran in FreeHand. */
 	"session.freehand": { params: { sessionId: string }; result: FreehandReport | null };
+	/**
+	 * Moves or copies a chat into another workspace (`cwd` is its folder). PI and Claude Code carry the whole transcript over;
+	 * the other runtimes start a new session that receives it as context, like `session.switchRuntime`. The result is the chat now in the target.
+	 */
+	"session.transfer": { params: { sessionId: string; cwd: string; mode: "move" | "copy" }; result: { sessionId: string } };
 	"runtime.list": { params: Record<string, never>; result: RuntimeInfo[] };
 	/** Continue a conversation in another runtime: a new session in the same folder that receives the transcript as context on its first turn. The original session is kept. */
 	"session.switchRuntime": { params: { sessionId: string; runtime: RuntimeKind; agent?: string; model?: ModelRef; gateway?: GatewayChoice }; result: SessionSnapshot };
@@ -2093,6 +2103,8 @@ export interface RpcMethods {
 	"session.rename": { params: { sessionId: string; name: string }; result: null };
 	"session.close": { params: { sessionId: string }; result: null };
 	"session.archive": { params: { sessionId: string; archived: boolean }; result: null };
+	/** The user has seen the chat's latest run: clears its unread mark. */
+	"session.read": { params: { sessionId: string }; result: null };
 	"session.delete": { params: { sessionId: string }; result: null };
 	"session.stats": { params: { sessionId: string }; result: SessionStats };
 	"usage.stats": { params: { days?: number }; result: UsageStats };

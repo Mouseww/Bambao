@@ -10,6 +10,8 @@ export const ERROR_PARAMS = {
 	// 会话 / 工作区
 	sessionNotFound: ["id"],
 	sessionNotOpen: [],
+	sessionRunning: [],
+	worktreeSessionMove: [],
 	sessionForbidden: ["id"],
 	shareInvalid: ["field"],
 	shareNotFound: ["id"],

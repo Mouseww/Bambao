@@ -95,6 +95,11 @@ describe("Claude Code through the host", { timeout: 120_000 }, () => {
 		const entry = list.find((s) => s.id === snap.id)!;
 		expect(entry.firstMessage).toContain("remember the number 42");
 		expect(entry.messageCount).toBeGreaterThan(1);
+		// the finished run is unread until a client says it was seen
+		expect(entry.unread).toBe("done");
+		await host.call("session.read", { sessionId: snap.id });
+		list = await host.call("session.list", {});
+		expect(list.find((s) => s.id === snap.id)!.unread).toBeUndefined();
 
 		await host.call("session.close", { sessionId: snap.id });
 		const reopened = await host.call("session.open", { sessionId: snap.id });

@@ -1,6 +1,7 @@
 // PiRuntime: the in-process PI agent behind the AgentRuntime interface. Owns everything PI-specific that
 // used to sit in host.ts: the ModelRuntime, resource loading, session creation and native storage.
-import { readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { cp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	createAgentSession,
@@ -606,6 +607,22 @@ export class PiRuntime implements AgentRuntime {
 
 	async deleteNative(ref: SessionRef): Promise<void> {
 		if (ref.path?.endsWith(".jsonl")) await rm(ref.path, { force: true });
+	}
+
+	/** Writes the transcript at `path` again for `cwd`. A move keeps the session id and removes the old file; a copy gets a new one. */
+	async transferNative(opts: { id: string; path: string; cwd: string; move: boolean }): Promise<{ id: string; path: string }> {
+		const manager = SessionManager.forkFrom(opts.path, opts.cwd, undefined, opts.move ? { id: opts.id } : undefined);
+		const path = manager.getSessionFile();
+		if (!path) throw new AppError("sessionNotFound", { id: opts.id });
+		const id = manager.getSessionId();
+		if (opts.move) {
+			await rm(opts.path, { force: true });
+		} else {
+			// The FreeHand context file lives beside the chat under its id.
+			const own = join(this.runtime.dataDir, "runtimes", "pi", opts.id);
+			if (existsSync(own)) await cp(own, join(this.runtime.dataDir, "runtimes", "pi", id), { recursive: true });
+		}
+		return { id, path };
 	}
 
 	private usageIndex: UsageIndex | undefined;

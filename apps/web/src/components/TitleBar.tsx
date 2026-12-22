@@ -368,7 +368,7 @@ function MoreTools() {
 				className={clsx("relative rounded-lg p-1.5 hover:bg-[rgb(var(--hair)/0.08)] max-md:p-2.5", open ? "bg-ink-800 text-ink-100" : "text-ink-400 hover:text-ink-100")}
 			>
 				<Ellipsis className="size-4" />
-				{subagentsLive && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-ember-400 md:hidden" />}
+				{subagentsLive && <span className="absolute top-1 right-1 size-1.5 hidden rounded-full bg-ember-400 max-md:block @max-[40rem]:block" />}
 			</button>
 			{open && (
 				<div className="absolute top-full right-0 z-40 mt-2 flex animate-rise items-center gap-1 rounded-xl border border-ink-700 bg-pop p-1.5 sheen">
@@ -386,9 +386,12 @@ function MoreTools() {
 	);
 }
 
-/** Shown only below the `md` breakpoint (phones), or only from it up; `contents` keeps the children in the parent's row. */
-const PHONE_ONLY = "contents md:hidden";
-const WIDE_ONLY = "contents max-md:hidden";
+/**
+ * Shown only where the bar is tight (a phone, or a wide window whose chat column is under 40rem because side panels are
+ * open), or only where there is room; `contents` keeps the children in the parent's row.
+ */
+const PHONE_ONLY = "hidden max-md:contents @max-[40rem]:contents";
+const WIDE_ONLY = "contents max-md:hidden @max-[40rem]:hidden";
 
 /** The toggles that sit in the title bar's capsule on a wide screen and in the "more" menu on a phone. */
 function PanelToggles() {
@@ -405,9 +408,9 @@ function PanelToggles() {
 function ViewSwitch() {
 	const t = useT(M);
 	const detailed = usePrefs((p) => p.showThinking);
-	const seg = (on: boolean) => clsx("h-7 rounded-md px-3 text-xs transition-colors", on ? "bg-pop text-ink-100 shadow-[0_1px_2px_rgb(0_0_0/0.1)]" : "text-ink-400 hover:text-ink-100");
+	const seg = (on: boolean) => clsx("h-7 rounded-md px-3 text-xs whitespace-nowrap transition-colors max-sm:px-2 @max-[40rem]:px-2", on ? "bg-pop text-ink-100 shadow-[0_1px_2px_rgb(0_0_0/0.1)]" : "text-ink-400 hover:text-ink-100");
 	return (
-		<div role="radiogroup" className="flex h-8 items-center rounded-[10px] bg-ink-850 p-0.5 max-sm:hidden" title={detailed ? t("thinkingOn") : t("thinkingOff")}>
+		<div role="radiogroup" className="flex h-8 shrink-0 items-center rounded-[10px] bg-ink-850 p-0.5" title={detailed ? t("thinkingOn") : t("thinkingOff")}>
 			<button type="button" role="radio" aria-checked={!detailed} onClick={() => setPrefs({ showThinking: false })} className={seg(!detailed)}>
 				{t("calm")}
 			</button>
@@ -430,7 +433,7 @@ function ShareButton() {
 	if (!session || !canShare || !hasMessages) return null;
 	return (
 		<>
-			<button type="button" onClick={() => setOpen(true)} className="flex h-8 items-center gap-1.5 rounded-[10px] border border-ink-700 px-3 text-sm font-medium text-ink-100 transition-colors hover:bg-ink-800 max-md:hidden">
+			<button type="button" onClick={() => setOpen(true)} className="flex h-8 items-center gap-1.5 rounded-[10px] border border-ink-700 px-3 text-sm font-medium text-ink-100 transition-colors hover:bg-ink-800 max-md:hidden @max-[40rem]:hidden">
 				<Share2 className="size-3.5" />
 				{t("share")}
 			</button>
@@ -618,10 +621,10 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 			<span className="flex min-w-0 items-center gap-1.5 text-sm" data-tauri-drag-region>
 				{ws && (
 					<>
-						<span className="shrink-0 text-ink-400 max-sm:hidden" title={ws.path} data-tauri-drag-region>
+						<span className="shrink-0 text-ink-400 max-sm:hidden @max-[40rem]:hidden" title={ws.path} data-tauri-drag-region>
 							{ws.name}
 						</span>
-						<span className="shrink-0 text-ink-600 max-sm:hidden" data-tauri-drag-region>
+						<span className="shrink-0 text-ink-600 max-sm:hidden @max-[40rem]:hidden" data-tauri-drag-region>
 							/
 						</span>
 					</>
@@ -630,20 +633,20 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 				{/* No 40vw cap on a phone: there the title is the only thing left in this row. */}
 				{/* The groups page names itself at the top of its own list; saying it again up here only repeats it. */}
 				{!onGroups && (
-					<span className="max-w-[min(26rem,40vw)] truncate font-semibold text-ink-100 max-sm:max-w-none" title={name} data-tauri-drag-region>
+					<span className="max-w-[min(26rem,40vw)] truncate font-semibold text-ink-100 max-sm:max-w-none @max-[40rem]:max-w-none" title={name} data-tauri-drag-region>
 						{name}
 					</span>
 				)}
 				{/* On a phone the branch is picked from the run settings under the composer, like the branch chip below hides. */}
 				{plain && (
-					<span className="contents max-sm:hidden">
+					<span className="contents max-sm:hidden @max-[40rem]:hidden">
 						<BranchPicker down />
 					</span>
 				)}
 				{branch && (
-					<span className="flex shrink-0 items-center gap-1 rounded-full bg-ember-500/15 px-2 py-0.5 font-mono text-xs text-ember-400 max-sm:hidden" title={t("worktreeHint")} data-tauri-drag-region>
-						<GitBranch className="size-3" />
-						{branch}
+					<span className="flex min-w-0 items-center gap-1 rounded-full bg-ember-500/15 px-2 py-0.5 font-mono text-xs text-ember-400 max-sm:hidden @max-[40rem]:hidden" title={`${t("worktreeHint")}\n${branch}`} data-tauri-drag-region>
+						<GitBranch className="size-3 shrink-0" />
+						<span className="truncate">{branch}</span>
 					</span>
 				)}
 			</span>
@@ -651,7 +654,7 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 	}
 
 	return (
-		<header className="titlebar glass relative z-30 flex min-h-11 shrink-0 items-center gap-2 pl-2" data-tauri-drag-region>
+		<header className="titlebar glass @container relative z-30 flex min-h-11 shrink-0 items-center gap-2 pl-2" data-tauri-drag-region>
 			{/* macOS draws its own traffic lights over this bar (titleBarStyle Overlay); leave them room. */}
 			{mac && !focusHost && !sidebarShown && <span className="mac-lights w-[68px] shrink-0" data-tauri-drag-region />}
 			{onToggleSidebar && !sidebarShown && (
