@@ -26,6 +26,7 @@ import { pluginBuilderExtension } from "../../plugin-tool.ts";
 import type { Runtime } from "../../runtime.ts";
 import { UsageIndex } from "../../usage.ts";
 import type { AgentRuntime, GatewayChoice, NativeSessionInfo, ResumeInit, RuntimeHealth, RuntimeSession, SessionInit, SessionRef } from "../types.ts";
+import { keepCatalogFresh } from "./catalog-refresh.ts";
 import { PendingForks } from "./forks.ts";
 import { SessionScanner } from "./session-scan.ts";
 import { DEFAULT_COMPACT_PERCENT } from "./compaction.ts";
@@ -136,6 +137,7 @@ export class PiRuntime implements AgentRuntime {
 			})();
 			// The usage index reads in slices and yields between them, so it can run alongside whatever the user does.
 			void this.warming.then(() => this.collectUsage(0)).catch(() => undefined);
+			keepCatalogFresh(this.modelRuntime, () => this.accountsChanged());
 		// Not at once: the warm-up loads a lot of code on the one event loop, and the first screen's requests (which start
 		// right as the server comes up) would wait behind it. A new chat that opens sooner just waits for it, as before.
 		}, 4000);

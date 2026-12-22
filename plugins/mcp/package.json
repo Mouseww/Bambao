@@ -13,8 +13,8 @@
   "dependencies": {
     "@bambao/plugin-sdk": "workspace:*",
     "@bambao/protocol": "workspace:*",
-    "@earendil-works/pi-coding-agent": "^1.10.0",
-    "@earendil-works/pi-mcp": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.11.0",
+    "@earendil-works/pi-mcp": "^1.11.0",
     "smol-toml": "1.9.1"
   }
 }
