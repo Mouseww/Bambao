@@ -7,7 +7,7 @@ import { defineMessages, relativeTime, useT } from "../lib/i18n.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { onPluginChange, openSession, pluginActive, pluginCall, toast, useStore } from "../lib/store.ts";
 import { LocationField } from "./FlowLocation.tsx";
-import { IntervalField } from "./IntervalField.tsx";
+import { IntervalField, toLocalInput } from "./IntervalField.tsx";
 import { Badge, Button, Dialog, Empty, Field, Input, PageHeader, Select, Textarea } from "./ui.tsx";
 
 const M = defineMessages({
@@ -153,13 +153,6 @@ type Row = AutomationTask & { scheduleText: string };
 type Kind = "interval" | "daily" | "once";
 
 const blank = (workspaceId: string): AutomationInput => ({ name: "", prompt: "", workspaceId, schedule: { type: "daily", time: "09:00" }, access: "readonly", enabled: true });
-
-/** `<input type="datetime-local">` speaks local time without a zone. */
-const toLocalInput = (iso: string) => {
-	const d = new Date(iso);
-	const p = (n: number) => String(n).padStart(2, "0");
-	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
 
 function TaskDialog({ initial, onClose, onSaved }: { initial: (AutomationInput & { id?: string }) | null; onClose: () => void; onSaved: () => void }) {
 	const t = useT(M);

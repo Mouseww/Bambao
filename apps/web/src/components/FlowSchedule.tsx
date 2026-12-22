@@ -4,7 +4,7 @@ import type { AutomationSchedule } from "@bambao/protocol";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import type { Flow } from "@bambao/protocol";
 import { LocationField } from "./FlowLocation.tsx";
-import { IntervalField, intervalInvalid } from "./IntervalField.tsx";
+import { IntervalField, intervalInvalid, toLocalInput } from "./IntervalField.tsx";
 import { Button, Dialog, Field, Input, Select, Textarea } from "./ui.tsx";
 
 const M = defineMessages({
@@ -56,12 +56,6 @@ export interface ScheduleValue {
 	scheduleInput?: string;
 	scheduleWorkspaceId?: string;
 }
-
-const toLocalInput = (iso: string) => {
-	const d = new Date(iso);
-	const p = (n: number) => String(n).padStart(2, "0");
-	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
 
 export function describeSchedule(s: AutomationSchedule | undefined, lang: "zh" | "en"): string {
 	if (!s) return "";

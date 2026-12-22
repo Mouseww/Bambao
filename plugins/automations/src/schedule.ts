@@ -8,6 +8,7 @@ const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 /** Reasons a schedule is unusable; empty when fine. */
 export function validateSchedule(s: AutomationSchedule): string[] {
+	if ((s.type === "interval" || s.type === "calendar") && s.startAt !== undefined && Number.isNaN(Date.parse(s.startAt))) return ["开始时间不合法"];
 	if (s.type === "interval") {
 		if (!Number.isInteger(s.minutes) || s.minutes < MIN_INTERVAL || s.minutes > MAX_INTERVAL) return [`间隔需为 ${MIN_INTERVAL} 到 ${MAX_INTERVAL} 分钟的整数`];
 		return [];
@@ -43,8 +44,22 @@ function addMonths(after: Date, months: number): Date {
  * land on the right wall-clock time.
  */
 export function nextRun(s: AutomationSchedule, after: Date): Date | undefined {
-	if (s.type === "interval") return new Date(after.getTime() + s.minutes * 60_000);
-	if (s.type === "calendar") return addMonths(after, s.unit === "year" ? s.every * 12 : s.every);
+	if (s.type === "interval" || s.type === "calendar") {
+		const start = s.startAt ? new Date(s.startAt) : undefined;
+		if (start && start.getTime() > after.getTime()) return start;
+		if (s.type === "interval") {
+			const step = s.minutes * 60_000;
+			if (!start) return new Date(after.getTime() + step);
+			return new Date(start.getTime() + (Math.floor((after.getTime() - start.getTime()) / step) + 1) * step);
+		}
+		const months = s.unit === "year" ? s.every * 12 : s.every;
+		if (!start) return addMonths(after, months);
+		// Always counted from the start, so a 31st stays the 31st after passing a shorter month.
+		const elapsed = (after.getFullYear() - start.getFullYear()) * 12 + after.getMonth() - start.getMonth();
+		let k = Math.floor(elapsed / months);
+		while (addMonths(start, k * months).getTime() <= after.getTime()) k++;
+		return addMonths(start, k * months);
+	}
 	if (s.type === "once") {
 		const at = new Date(s.at);
 		return at.getTime() > after.getTime() ? at : undefined;

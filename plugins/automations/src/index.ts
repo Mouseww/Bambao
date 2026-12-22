@@ -69,14 +69,14 @@ export default definePlugin({
 			name: "automation_create",
 			label: "创建自动化任务",
 			description:
-				"Create a persistent scheduled automation that runs the agent unattended in the current workspace (shown in the Automations view). schedule: {type:'interval',minutes} (5..10080), {type:'calendar',every,unit:'month'|'year'} (every 1..120 months or 1..10 years), {type:'daily',time:'HH:MM',days?:[0-6]} in local time, or {type:'once',at:ISO datetime}. access: readonly (default) | edits | full.",
+				"Create a persistent scheduled automation that runs the agent unattended in the current workspace (shown in the Automations view). schedule: {type:'interval',minutes,startAt?} (5..10080), {type:'calendar',every,unit:'month'|'year',startAt?} (every 1..120 months or 1..10 years; startAt = ISO datetime of the first run, default one step from now), {type:'daily',time:'HH:MM',days?:[0-6]} in local time, or {type:'once',at:ISO datetime}. access: readonly (default) | edits | full.",
 			promptSnippet: "automation_create: schedule a recurring or one-off unattended agent task",
 			parameters: Type.Object({
 				name: Type.String({ description: "Short task name" }),
 				prompt: Type.String({ description: "Complete, self-contained instruction the agent will run each time" }),
 				schedule: Type.Union([
-					Type.Object({ type: Type.Literal("interval"), minutes: Type.Integer() }),
-					Type.Object({ type: Type.Literal("calendar"), every: Type.Integer(), unit: Type.Union([Type.Literal("month"), Type.Literal("year")]) }),
+					Type.Object({ type: Type.Literal("interval"), minutes: Type.Integer(), startAt: Type.Optional(Type.String({ description: "ISO 8601 datetime of the first run" })) }),
+					Type.Object({ type: Type.Literal("calendar"), every: Type.Integer(), unit: Type.Union([Type.Literal("month"), Type.Literal("year")]), startAt: Type.Optional(Type.String({ description: "ISO 8601 datetime of the first run" })) }),
 					Type.Object({ type: Type.Literal("daily"), time: Type.String({ description: "HH:MM local" }), days: Type.Optional(Type.Array(Type.Integer())) }),
 					Type.Object({ type: Type.Literal("once"), at: Type.String({ description: "ISO 8601 datetime" }) }),
 				]),

@@ -1678,9 +1678,10 @@ export interface GitDiff {
 // ---------- Automations plugin ----------
 
 export type AutomationSchedule =
-	| { type: "interval"; minutes: number }
+	/** `startAt` (ISO) is the first run; later runs stay aligned to it. Without it the first run is one step from now. */
+	| { type: "interval"; minutes: number; startAt?: string }
 	/** Calendar steps that have no fixed length in minutes: every `every` months or years (a day past the end of a shorter month lands on its last day). */
-	| { type: "calendar"; every: number; unit: "month" | "year" }
+	| { type: "calendar"; every: number; unit: "month" | "year"; startAt?: string }
 	/** `time` is local "HH:MM"; `days` are weekdays 0 (Sunday) to 6, every day when omitted. */
 	| { type: "daily"; time: string; days?: number[] }
 	| { type: "once"; at: string };

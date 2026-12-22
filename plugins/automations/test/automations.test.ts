@@ -7,6 +7,19 @@ import { catchUpDue, describeSchedule, nextRun, validateSchedule } from "../src/
 const local = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi, 0, 0);
 
 describe("nextRun", () => {
+	it("starts at startAt and stays aligned to it", () => {
+		const startAt = local(2026, 1, 31, 9, 0).toISOString();
+		const hourly = { type: "interval", minutes: 60, startAt } as const;
+		expect(nextRun(hourly, local(2026, 1, 1, 0, 0))).toEqual(local(2026, 1, 31, 9, 0));
+		expect(nextRun(hourly, local(2026, 1, 31, 9, 0))).toEqual(local(2026, 1, 31, 10, 0));
+		expect(nextRun(hourly, local(2026, 1, 31, 11, 20))).toEqual(local(2026, 1, 31, 12, 0));
+		const monthly = { type: "calendar", every: 1, unit: "month", startAt } as const;
+		expect(nextRun(monthly, local(2026, 1, 1, 0, 0))).toEqual(local(2026, 1, 31, 9, 0));
+		expect(nextRun(monthly, local(2026, 1, 31, 9, 0))).toEqual(local(2026, 2, 28, 9, 0));
+		expect(nextRun(monthly, local(2026, 2, 28, 9, 0))).toEqual(local(2026, 3, 31, 9, 0));
+		expect(validateSchedule({ type: "interval", minutes: 60, startAt: "nope" })).not.toEqual([]);
+	});
+
 	it("interval: adds the interval", () => {
 		expect(nextRun({ type: "interval", minutes: 30 }, local(2026, 1, 1, 10, 0))).toEqual(local(2026, 1, 1, 10, 30));
 	});
