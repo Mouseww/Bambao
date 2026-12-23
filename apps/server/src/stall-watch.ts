@@ -13,9 +13,10 @@ const SETTLE_MS = 200;
 const SIDE_THREAD = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { Session } = require("node:inspector");
-const SILENT_MS = 1500, AGAIN_MS = 1000, MAX_SAMPLES = 5, FRAMES = 6;
+const { writeSync } = require("node:fs");
+const SILENT_MS = 1500, AGAIN_MS = 1000, MAX_SAMPLES = 5, FRAMES = 6, HUNG_MS = 60000;
 const beat = new Int32Array(workerData);
-let seen = -1, since = 0, next = 0, taken = 0, busy = false, session;
+let seen = -1, since = 0, next = 0, taken = 0, busy = false, told = false, stack = "", session;
 const describe = (f) => (f.functionName || "(匿名)") + (f.url ? " " + f.url.split("/").slice(-3).join("/") + ":" + (f.location.lineNumber + 1) : "");
 const post = (method) => new Promise((ok, no) => session.post(method, (err) => (err ? no(err) : ok())));
 async function sample() {
@@ -27,7 +28,7 @@ async function sample() {
 			session.on("Debugger.paused", ({ params }) => {
 				session.post("Debugger.resume");
 				// A stall with nothing running (a sleeping computer) pauses at whatever comes next: our own heartbeat says nothing.
-				if (params.callFrames[0]?.functionName !== "stallBeat") parentPort.postMessage(params.callFrames.slice(0, FRAMES).map(describe).join(" ← "));
+				if (params.callFrames[0]?.functionName !== "stallBeat") parentPort.postMessage((stack = params.callFrames.slice(0, FRAMES).map(describe).join(" ← ")));
 			});
 			await post("Debugger.enable");
 		}
@@ -48,7 +49,12 @@ setInterval(() => {
 		seen = n;
 		since = Date.now();
 		next = taken = 0;
-		busy = false;
+		busy = told = false;
+		stack = "";
+	} else if (!told && Date.now() - since >= HUNG_MS) {
+		// It may never come back to write its log. The desktop app keeps the last lines of stderr and logs them after the restart.
+		told = true;
+		try { writeSync(2, "[prometheus] 主线程已卡住 " + HUNG_MS / 1000 + " 秒" + (stack && "，正在执行：" + stack) + "\\n"); } catch {}
 	} else if (!busy && taken < MAX_SAMPLES && Date.now() - since >= SILENT_MS && Date.now() >= next) void sample();
 }, 250);
 `;

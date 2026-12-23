@@ -1,16 +1,19 @@
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent};
 
+mod keepalive;
 mod runtimes;
 #[cfg(desktop)]
 mod legacy_id;
+#[cfg(windows)]
+mod process_guard;
 #[cfg(windows)]
 mod server_exe;
 #[cfg(windows)]
@@ -80,6 +83,12 @@ struct Backend {
     /// How the previous server ended when nobody stopped it. The next one writes it to the error log: a server that runs out of
     /// memory or is killed from outside cannot log that itself.
     crash: Arc<Mutex<Option<String>>>,
+    /// Held while the server is started or stopped, so the page and `supervise` never do it at the same time.
+    lifecycle: Arc<Mutex<()>>,
+    /// Counts up whenever a server is ended: whoever looks after an earlier one knows it is no longer its business.
+    generation: Arc<AtomicU64>,
+    /// Servers in a row that died soon after they came up.
+    short_lives: Arc<AtomicU32>,
 }
 
 const STDERR_LINES: usize = 40;
@@ -95,6 +104,9 @@ impl Backend {
             last: Arc::new(Mutex::new(None)),
             stderr: Arc::new(Mutex::new(Vec::new())),
             crash: Arc::new(Mutex::new(None)),
+            lifecycle: Arc::new(Mutex::new(())),
+            generation: Arc::new(AtomicU64::new(0)),
+            short_lives: Arc::new(AtomicU32::new(0)),
         }
     }
 
@@ -135,7 +147,20 @@ impl Backend {
         self.child.lock().unwrap().as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
     }
 
+    /// Ends the server for good: nothing starts it again until somebody asks for it.
+    fn stop(&self) {
+        let _guard = self.lifecycle.lock().unwrap();
+        self.kill();
+        self.set(Status::Idle);
+    }
+
+    fn is_current(&self, generation: u64) -> bool {
+        self.generation.load(Ordering::SeqCst) == generation
+    }
+
+    /// The caller holds `lifecycle`.
     fn kill(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(mut child) = self.child.lock().unwrap().take() {
             // Already gone before anyone stopped it: remember how.
             if let Ok(Some(status)) = child.try_wait() {
@@ -424,7 +449,8 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
     let last = backend.last.lock().unwrap().clone();
     let token = last.as_ref().map_or_else(random_token, |l| l.token.clone());
 
-    let crash = backend.crash.lock().unwrap().take();
+    let exit_note = exit_note_file(app);
+    let crash = backend.crash.lock().unwrap().take().or_else(|| exit_note.as_ref().and_then(|f| std::fs::read_to_string(f).ok()));
     let command = |program: &std::path::Path| {
         let mut cmd = Command::new(program);
         cmd.arg(&launch.entry)
@@ -474,7 +500,16 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
     })?;
     let stdout = child.stdout.take().ok_or("无法读取后端输出")?;
     let stderr = child.stderr.take().ok_or("无法读取后端输出")?;
+    #[cfg(windows)]
+    if let Err(e) = process_guard::end_with_app(&child).and_then(|()| process_guard::protect(&child)) {
+        eprintln!("[prometheus] the server process could not be protected: {e}");
+    }
     *backend.child.lock().unwrap() = Some(child);
+    let generation = backend.generation.load(Ordering::SeqCst);
+    // The new server has it now and writes it to its error log.
+    if let Some(file) = exit_note {
+        let _ = std::fs::remove_file(file);
+    }
 
     let stderr_tail = backend.stderr.clone();
     stderr_tail.lock().unwrap().clear();
@@ -508,9 +543,13 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
                 }
                 if let Some(port) = line.strip_prefix("BAMBAO_READY ").and_then(|p| p.trim().parse().ok()) {
                     ready = true;
-                    let info = BackendInfo { port, token: token.clone() };
-                    *backend.last.lock().unwrap() = Some(info.clone());
-                    backend.set(Status::Ready(info));
+                    if backend.is_current(generation) {
+                        let info = BackendInfo { port, token: token.clone() };
+                        *backend.last.lock().unwrap() = Some(info.clone());
+                        backend.set(Status::Ready(info));
+                        let (app, backend) = (app_handle.clone(), backend.clone());
+                        std::thread::spawn(move || supervise(&app, &backend, generation, port));
+                    }
                     continue;
                 }
             }
@@ -525,10 +564,73 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
             } else {
                 format!("本地后端在就绪前退出：\n{tail}")
             };
-            backend.set(Status::Failed(msg));
+            // Stopped on purpose, or replaced already: its end says nothing about the server there is now.
+            if backend.is_current(generation) {
+                backend.set(Status::Failed(msg));
+            }
         }
     });
     Ok(())
+}
+
+/// How the last server ended, for the case that the app is closed before the next one starts and can log it.
+fn exit_note_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_local_data_dir().ok().map(|d| d.join("server-last-exit.txt"))
+}
+
+/// Looks after one server from the moment it is up: when it dies, or stops answering for minutes, the next one is started at once at the
+/// same address, and open pages reconnect by themselves. Ends when that server was stopped or replaced by somebody else.
+fn supervise(app: &tauri::AppHandle, backend: &Backend, generation: u64, port: u16) {
+    let started = Instant::now();
+    let mut pulse = keepalive::Pulse::default();
+    let mut probed = Instant::now();
+    let reason = loop {
+        std::thread::sleep(keepalive::CHECK_EVERY);
+        if !backend.is_current(generation) {
+            return;
+        }
+        let exited = backend.child.lock().unwrap().as_mut().and_then(|c| c.try_wait().ok().flatten());
+        if let Some(status) = exited {
+            break status.to_string();
+        }
+        // A debug build may sit at a breakpoint.
+        if !cfg!(debug_assertions) && probed.elapsed() >= keepalive::PROBE_EVERY {
+            let stuck = pulse.stuck(keepalive::answers(port));
+            probed = Instant::now();
+            if stuck {
+                break "长时间没有响应，已强制结束".to_string();
+            }
+        }
+    };
+
+    let lived = started.elapsed();
+    let short_lives = keepalive::short_lives(backend.short_lives.load(Ordering::SeqCst), lived);
+    let ours = {
+        let _guard = backend.lifecycle.lock().unwrap();
+        if !backend.is_current(generation) {
+            return;
+        }
+        backend.kill();
+        backend.set(Status::Idle);
+        backend.short_lives.store(short_lives, Ordering::SeqCst);
+        let lines = backend.stderr.lock().unwrap().join("\n");
+        let note = format!("{reason}（运行 {} 秒后）\n{lines}", lived.as_secs()).trim().to_string();
+        if let Some(file) = exit_note_file(app) {
+            let _ = std::fs::write(file, &note);
+        }
+        *backend.crash.lock().unwrap() = Some(note);
+        backend.generation.load(Ordering::SeqCst)
+    };
+
+    std::thread::sleep(keepalive::restart_delay(short_lives));
+    let _guard = backend.lifecycle.lock().unwrap();
+    if !backend.is_current(ours) || !backend.claim_start() {
+        return;
+    }
+    if let Err(e) = spawn_backend(app, backend) {
+        eprintln!("[prometheus] {e}");
+        backend.set(Status::Failed(e));
+    }
 }
 
 /// How long a prestarted server waits for the page to ask for it before it is treated as unwanted (remote mode).
@@ -559,10 +661,13 @@ fn remember_local_mode(app: &tauri::AppHandle, local: bool) {
 /// Only when the last launch was local; if the page never asks (it switched to remote), the server is stopped again.
 #[cfg(desktop)]
 fn prestart_backend(app: &tauri::AppHandle, backend: &Backend) {
+    let guard = backend.lifecycle.lock().unwrap();
     if !local_mode_marker(app).is_some_and(|m| m.exists()) || !backend.claim_start() {
         return;
     }
-    if let Err(e) = spawn_backend(app, backend) {
+    let spawned = spawn_backend(app, backend);
+    drop(guard);
+    if let Err(e) = spawned {
         // Not fatal: the page's own start_local_backend call retries and shows the error (or the setup screen).
         eprintln!("[prometheus] prestart failed: {e}");
         backend.set(Status::Failed(e));
@@ -573,8 +678,7 @@ fn prestart_backend(app: &tauri::AppHandle, backend: &Backend) {
     std::thread::spawn(move || {
         std::thread::sleep(PRESTART_GRACE);
         if !backend.requested.load(Ordering::SeqCst) {
-            backend.kill();
-            backend.set(Status::Idle);
+            backend.stop();
             remember_local_mode(&app, false);
         }
     });
@@ -589,11 +693,14 @@ async fn start_local_backend(app: tauri::AppHandle, state: tauri::State<'_, Back
     let backend = state.inner().clone();
     backend.requested.store(true, Ordering::SeqCst);
     remember_local_mode(&app, true);
-    if backend.claim_start() {
-        if let Err(e) = spawn_backend(&app, &backend) {
-            eprintln!("[prometheus] {e}");
-            backend.set(Status::Failed(e.clone()));
-            return Err(e);
+    {
+        let _guard = backend.lifecycle.lock().unwrap();
+        if backend.claim_start() {
+            if let Err(e) = spawn_backend(&app, &backend) {
+                eprintln!("[prometheus] {e}");
+                backend.set(Status::Failed(e.clone()));
+                return Err(e);
+            }
         }
     }
     tauri::async_runtime::spawn_blocking(move || backend.wait(Duration::from_secs(90)))
@@ -615,8 +722,7 @@ fn frame_theme<R: tauri::Runtime>(window: tauri::WebviewWindow<R>, dark: bool) {
 /// Stops the bundled server so an installer can replace its files (Windows locks them while running).
 #[tauri::command]
 fn stop_local_backend(state: tauri::State<'_, Backend>) {
-    state.kill();
-    state.set(Status::Idle);
+    state.stop();
 }
 
 /// Whether the local server is still running. The page asks this before it restarts the server: an HTTP check from the page
@@ -656,7 +762,7 @@ fn open_external(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn relaunch_app(app: tauri::AppHandle, state: tauri::State<'_, Backend>) {
-    state.kill();
+    state.stop();
     app.restart();
 }
 
@@ -764,7 +870,7 @@ pub fn run() {
 
     app.run(move |_, event| {
         if let RunEvent::Exit = event {
-            backend.kill();
+            backend.stop();
         }
     });
 }

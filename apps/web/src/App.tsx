@@ -31,7 +31,7 @@ import { UpdateDialog } from "./components/UpdateDialog.tsx";
 import type { BackendTarget } from "./lib/client.ts";
 import { BambaoClient } from "./lib/client.ts";
 import { BACK_LAYER, useBackLayer } from "./lib/back.ts";
-import { BACKEND_RESTARTED_EVENT, clearSession, discoverBackend, establishCookie, isDesktopShell, parseSetupNeeded, restartLocal, restartLocalBackend, type SetupComponent, saveMode, saveSession } from "./lib/backend.ts";
+import { BACKEND_RESTARTED_EVENT, clearSession, discoverBackend, establishCookie, isDesktopShell, parseSetupNeeded, restartLocal, restartLocalBackend, type SetupComponent, saveMode, saveSession, startLocal } from "./lib/backend.ts";
 import { type Recovery, watchLocalBackend } from "./lib/localRecovery.ts";
 import { bindClient, openSession, pluginActive, setSpace, setView, toggleWorkbenchKind, useStore } from "./lib/store.ts";
 import { CONNECT_EVENT } from "./lib/platforms.ts";
@@ -442,11 +442,12 @@ export function App() {
 	}, [conn]);
 	useEffect(() => {
 		if (focusHost || installingUpdate || !target || target.label !== "local" || !down) return;
-		return watchLocalBackend({
+		return watchLocalBackend(target, {
 			alive: async () => {
 				const { invoke } = await import("@tauri-apps/api/core");
 				return invoke<boolean>("local_backend_alive").catch(() => false);
 			},
+			current: startLocal,
 			restart: restartLocal,
 			onState: setRecovery,
 			onTarget: setTarget,
