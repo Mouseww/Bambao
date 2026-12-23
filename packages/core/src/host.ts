@@ -5,7 +5,7 @@ import { mkdir } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DEFAULT_CATALOG_URL, listModels, matchModelDefaults, mergeGatewayUpdate, type ModelCatalog, parseModelCatalog, redactGateway } from "@bambao/gateway";
-import type { CompleteOptions, AgentRunOptions, AgentRunResult, OpenSessionOptions, BambaoPlugin, SessionSignalKind, StreamPublishOptions } from "@bambao/plugin-sdk";
+import type { CompleteOptions, AgentRunOptions, AgentRunResult, OpenSessionOptions, BambaoPlugin, SessionSignalKind, StreamPublishOptions, WorkspaceChat } from "@bambao/plugin-sdk";
 import {
 	type AgentProfile,
 	type AgentUpdateInfo,
@@ -60,6 +60,7 @@ import {
 	CONTEXT_MODES,
 	type ContextMode,
 	promptMarks,
+	splitReferenceNote,
 } from "@bambao/protocol";
 import { ToolBus } from "./agent/bus/tool-bus.ts";
 import { goalFocus } from "./agent/goal-focus.ts";
@@ -70,6 +71,8 @@ import { isShareIdentity, ShareGuard } from "./share/guard.ts";
 import { modeWithin } from "./share/policy.ts";
 import { collectFiles, packBundle, saveSnapshotFile, SNAPSHOT_VERSION, snapshotSlug, unpackBundle, writeFiles } from "./share/snapshot.ts";
 import { ShareStore, viewOf } from "./share/store.ts";
+import { readClaudeHistory } from "./agent/claude-code/cc-history.ts";
+import { readPiHistory } from "./agent/pi/pi-session.ts";
 import { bundledClaudeBinary, bundledClaudeVersion, ClaudeCodeRuntime } from "./agent/claude-code/cc-runtime.ts";
 import { CodexRuntime } from "./agent/codex/codex-runtime.ts";
 import { CODEX_CAPABILITIES } from "./agent/codex/codex-session.ts";
@@ -441,6 +444,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		runtime.plugins.sessionExists = (id) => this.sessionExists(id);
 		runtime.plugins.complete = (options) => this.pluginComplete(options);
 		runtime.plugins.sessionMessages = (id) => this.live.get(id)?.session.messages() ?? [];
+		runtime.plugins.workspaceChats = (cwd) => this.workspaceChats(cwd);
+		runtime.plugins.sessionHistory = (id) => this.sessionHistory(id);
 		runtime.plugins.onChanged = () => this.listener.pluginsChanged();
 		runtime.plugins.notifyPlugin = (name) => this.listener.pluginNotify(name);
 		runtime.plugins.publishPlugin = (name, topic, data, opts) => this.listener.pluginEvent?.(name, topic, data, opts);
@@ -823,7 +828,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (!live || !model || !firstMessage.trim() || !this.pi) return;
 		this.titling.add(sessionId);
 		try {
-			const reply = await this.pi.completeSimple(model, titleRequest(firstMessage), { signal: AbortSignal.timeout(TITLE_TIMEOUT_MS) });
+			const reply = await this.pi.completeSimple(model, titleRequest(splitReferenceNote(firstMessage).text || firstMessage), { signal: AbortSignal.timeout(TITLE_TIMEOUT_MS) });
 			if (reply.stopReason === "error") throw new Error(reply.errorMessage ?? "title request failed");
 			const title = cleanTitle(reply.content.map((c) => (c.type === "text" ? c.text : "")).join(""));
 			// The user may have renamed the chat, or closed it, while the title was being written.
@@ -1437,6 +1442,25 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			})), ...unsaved]
 			.map(marked)
 			.sort((a, b) => b.modified.localeCompare(a.modified));
+	}
+
+	/** Saved chats of the workspace `cwd` belongs to, for reading across chats. Chats on behalf of a peer stay private. */
+	private async workspaceChats(cwd: string): Promise<WorkspaceChat[]> {
+		const scope = workspaceId(this.worktrees.rootOf(cwd));
+		return (await this.listSessions([scope]))
+			.filter((s) => s.workspaceId === scope && s.messageCount > 0 && !this.index.get(s.id)?.peer)
+			.map((s) => ({ id: s.id, title: s.name?.trim() || s.firstMessage.replace(/\s+/g, " ").trim().slice(0, 80) || s.id, modified: s.modified, messageCount: s.messageCount, running: s.running }));
+	}
+
+	/** The whole conversation of a chat. PI and Claude Code are read from their files; others have to be opened. */
+	private async sessionHistory(sessionId: string): Promise<ChatMessage[]> {
+		const entry = this.index.get(sessionId);
+		// A resumed Claude Code chat only holds what follows its last compaction, so its file is read either way.
+		if (entry?.runtime === "claude-code") return [...(entry.seed ?? []), ...(await readClaudeHistory(entry.nativeId, entry.cwd))];
+		const live = this.live.get(sessionId);
+		if (live) return live.session.snapshotState().messages;
+		if (!entry || entry.runtime === "pi") return readPiHistory(await this.resolvePath(sessionId));
+		return (await this.open(sessionId)).session.snapshotState().messages;
 	}
 
 	private gatewayOf(ref: { id: string; runtime: RuntimeKind }): GatewayChoice | undefined {

@@ -16,6 +16,7 @@ import pet from "@bambao/plugin-pet";
 import packages from "@bambao/plugin-packages";
 import modes from "@bambao/plugin-modes";
 import type { BambaoPlugin } from "@bambao/plugin-sdk";
+import sessions from "@bambao/plugin-sessions";
 import skills from "@bambao/plugin-skills";
 import ssh from "@bambao/plugin-ssh";
 import studio from "@bambao/plugin-studio";
@@ -40,6 +41,7 @@ export const builtinPlugins: BambaoPlugin[] = [
 	// Knowledge and capabilities
 	lancedb,
 	memory,
+	sessions,
 	skills,
 	mcp,
 	connectors,

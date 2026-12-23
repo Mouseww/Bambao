@@ -340,6 +340,9 @@ importers:
       '@bambao/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@bambao/plugin-sessions':
+        specifier: workspace:*
+        version: link:../sessions
       '@bambao/plugin-skills':
         specifier: workspace:*
         version: link:../skills
@@ -553,6 +556,18 @@ importers:
       '@bambao/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+
+  plugins/sessions:
+    dependencies:
+      '@bambao/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@bambao/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      typebox:
+        specifier: 1.3.27
+        version: 1.3.27
 
   plugins/skills:
     dependencies:

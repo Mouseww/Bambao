@@ -18,7 +18,7 @@ export const SENSITIVE_CAPABILITIES: readonly PluginCapability[] = ["hooks", "fi
 /** Names the built-in plugins use, which no market plugin may take. */
 export const RESERVED_PLUGIN_NAMES: readonly string[] = [
 	"bambao", "builtin", "team", "assistant", "automations", "browser", "choice", "computer-use", "connectors", "flows", "folder", "git", "groups",
-	"knowledge-lancedb", "logs", "mcp", "media", "memory", "modes", "packages", "pet", "skills", "ssh", "studio", "subagents", "suggestions",
+	"knowledge-lancedb", "logs", "mcp", "media", "memory", "modes", "packages", "pet", "sessions", "skills", "ssh", "studio", "subagents", "suggestions",
 	"terminal", "todos", "veil", "voice", "workbench",
 ];
 

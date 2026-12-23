@@ -41,6 +41,7 @@ const sources = [
 	"plugins/mcp",
 	"plugins/skills",
 	"plugins/memory",
+	"plugins/sessions",
 	"plugins/packages",
 	"plugins/todos",
 	"plugins/suggestions",

@@ -3,11 +3,13 @@ import clsx from "clsx";
 import { sessionSpace } from "../lib/spaces.ts";
 import { ArrowUp, Brain, Check, ChevronDown, CornerDownRight, File as FileIcon, FileText, Folder as FolderIcon, ListEnd, Maximize2, Pencil, Plus, Search, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type CommandInfo, type ImageContent, parseAskCommand, type ThinkingLevel } from "@bambao/protocol";
+import { type CommandInfo, type ImageContent, parseAskCommand, type ThinkingLevel, type ReferencedChat, type SessionSummary, withReferenceNote } from "@bambao/protocol";
 import { isTouchPrimary } from "../lib/backend.ts";
 import { haptic } from "../lib/haptics.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { Mentions, SlashCommands } from "./suggestions.tsx";
+import { ChatChips, ChatSuggestions } from "./ChatRefs.tsx";
+import { addChats, chatCandidates, chatTitle, chatTrigger, takeReferences } from "../lib/chat-refs.ts";
 import { type Attachment, AttachmentError, fileToAttachment, formatSize, isPicture, MAX_FILE_MB, MAX_FILES } from "../lib/attachments.ts";
 import { fileToImage, ImageError, imageSrc, MAX_IMAGES } from "../lib/images.ts";
 import { inputAt, rememberInput } from "../lib/inputHistory.ts";
@@ -686,20 +688,22 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	textRef.current = text;
 	const [images, setImages] = useState<ImageContent[]>(() => loadDraft(draftKey).images);
 	const [docs, setDocs] = useState<Attachment[]>(() => loadDraft(draftKey).docs);
+	const [chats, setChats] = useState<ReferencedChat[]>(() => loadDraft(draftKey).chats ?? []);
 	// ArrowUp history: position in the sent messages (-1: not browsing) and what was typed before browsing; per conversation too.
 	const history = useRef(loadDraft(draftKey).history ?? { at: -1, draft: "" });
 	const [shownKey, setShownKey] = useState(draftKey);
 	if (shownKey !== draftKey) {
 		// Another conversation while this component stays: keep what was typed with the one left, show the other's.
-		const next = switchDraft(shownKey, draftKey, { text, images, docs, history: history.current });
+		const next = switchDraft(shownKey, draftKey, { text, images, docs, chats, history: history.current });
 		history.current = next.history ?? { at: -1, draft: "" };
 		setShownKey(draftKey);
 		setText(next.text);
 		setImages(next.images);
 		setDocs(next.docs);
+		setChats(next.chats ?? []);
 	}
 	// ArrowUp changes the text together with the history position, so saving on text changes keeps both.
-	useEffect(() => saveDraft(shownKey, { text, images, docs, history: history.current }), [shownKey, text, images, docs]);
+	useEffect(() => saveDraft(shownKey, { text, images, docs, chats, history: history.current }), [shownKey, text, images, docs, chats]);
 	const [reading, setReading] = useState(0);
 	const [dragging, setDragging] = useState(false);
 	const files = useRef<HTMLInputElement>(null);
@@ -728,7 +732,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	};
 	const sheet = useVisualViewport();
 	const preparing = useStore((s) => s.pendingWorkspace !== null);
-	const canSend = (!!text.trim() || images.length > 0 || docs.length > 0) && reading === 0 && (session ? !session.preview : !!draftPath) && !preparing;
+	const canSend = (!!text.trim() || images.length > 0 || docs.length > 0 || chats.length > 0) && reading === 0 && (session ? !session.preview : !!draftPath) && !preparing;
 
 	// A view (settings, git, ...) is drawn under the sheet's portal: step aside rather than hide it.
 	useEffect(() => {
@@ -741,8 +745,13 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		// Each request fills one composer once; a composer built later (another conversation) must not apply it again.
 		if (editorText && editorText.nonce > appliedEditorNonce) {
 			appliedEditorNonce = editorText.nonce;
-			const { text: next, images: attached, append } = editorText;
-			setText(append && textRef.current.trim() ? `${next}\n${textRef.current}` : next);
+			const { images: attached, append } = editorText;
+			const taken = takeReferences(editorText.text);
+			const next = taken.text;
+			const more = [...taken.chats, ...(editorText.chats ?? [])];
+			if (more.length) setChats((cur) => addChats(cur, more));
+			// A request that only adds references leaves what is typed alone.
+			if (next || !(append || editorText.chats)) setText(append && textRef.current.trim() ? `${next}\n${textRef.current}` : next);
 			if (attached?.length) setImages((cur) => [...cur, ...attached].slice(0, MAX_IMAGES));
 			activeInput()?.focus();
 		}
@@ -811,11 +820,22 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 			clearTimeout(timer);
 		};
 	}, [mentionQuery, cwd]);
+	// `#`: other chats of this workspace, to be read by the agent.
+	const sessions = useStore((s) => s.sessions);
+	const [chatCursor, setChatCursor] = useState(0);
+	const hash = useMemo(() => chatTrigger(text, caret), [text, caret]);
+	const hashQuery = hash && dismissed !== `#${hash.start}:${hash.query}` ? hash.query : undefined;
+	const chatItems = useMemo(
+		() => (hashQuery === undefined ? [] : chatCandidates(sessions, { workspaceId: session?.workspaceId || draftId, currentId: session?.id, taken: chats }, hashQuery)),
+		[sessions, hashQuery, session?.workspaceId, session?.id, draftId, chats],
+	);
+	useEffect(() => setChatCursor(0), [hashQuery]);
 	// A view (settings, git, ...) is drawn in a modal that these popups out-rank, so they step aside instead of
 	// floating over it. The sheet is a portal above both and closes with the view, so it keeps its own copies.
 	const suggesting = view === "chat";
 	const showMention = suggesting && mentionQuery !== undefined && mentionItems.length > 0;
-	const showCommands = suggesting && !showMention && matches.length > 0;
+	const showChats = suggesting && !showMention && chatItems.length > 0;
+	const showCommands = suggesting && !showMention && !showChats && matches.length > 0;
 
 	const pickMention = (item: { path: string; dir: boolean }) => {
 		if (!mention) return;
@@ -825,6 +845,21 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		const pos = mention.start + token.length;
 		setText(next);
 		setCaret(pos);
+		requestAnimationFrame(() => {
+			const el = activeInput();
+			if (!el) return;
+			el.focus();
+			el.setSelectionRange(pos, pos);
+		});
+	};
+
+	const pickChat = (s: SessionSummary) => {
+		if (!hash) return;
+		const before = text.slice(0, hash.start);
+		const pos = before.length;
+		setText(before + text.slice(caret));
+		setCaret(pos);
+		setChats((cur) => addChats(cur, [{ id: s.id, title: chatTitle(s) }]));
 		requestAnimationFrame(() => {
 			const el = activeInput();
 			if (!el) return;
@@ -846,7 +881,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	/** Sends the draft; resolves false when nothing went out, so the expanded sheet only closes on a real send. */
 	const submit = async (): Promise<boolean> => {
 		const value = text.trim();
-		if ((!value && !images.length && !docs.length) || reading > 0) return false;
+		if ((!value && !images.length && !docs.length && !chats.length) || reading > 0) return false;
 		// /btw goes to the 问一下 panel; it never becomes a message of the conversation.
 		const question = session && !session.preview && !images.length && !docs.length ? parseAskCommand(value) : undefined;
 		if (question !== undefined && session) {
@@ -863,7 +898,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 			haptic("tap");
 			if (!(await setGoalObjective(value))) return false;
 			setGoalCompose(null);
-			saveDraft(shownKey, { text: "", images, docs });
+			saveDraft(shownKey, { text: "", images, docs, chats });
 			return true;
 		}
 		// The copy from the last visit is on screen and not followed yet; sending waits the moment until the real one is in.
@@ -877,6 +912,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		if (!session && !(await materializeWorkspace())) return false;
 		const attached = images;
 		const attachedDocs = docs;
+		// A bare command ("/compact") would take the note as its argument: the chips wait for a real message.
+		const attachedChats = /^\/\S+$/.test(value) ? [] : chats;
 		rememberInput(value);
 		history.current = { at: -1, draft: "" };
 		// A dictation still running would write its last words back into the box that was just sent: end it first.
@@ -884,23 +921,25 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		setText("");
 		setImages([]);
 		setDocs([]);
+		if (attachedChats.length) setChats([]);
 		const mode = session?.capabilities && !session.capabilities.steering ? "followUp" : sendMode;
 		haptic("tap");
 		// With the Goal switch on, the message is the objective of a new goal (the same as typing /goal before it).
 		const asGoal = newGoal && !!value && !value.startsWith("/");
-		const ok = await sendPrompt(asGoal ? `/goal ${value}` : value, streaming ? mode : undefined, attached, attachedDocs);
+		const ok = await sendPrompt(withReferenceNote(asGoal ? `/goal ${value}` : value, attachedChats), streaming ? mode : undefined, attached, attachedDocs);
 		if (ok && asGoal) setGoalCompose(null);
 		if (!ok) {
 			// This composer may be gone by now (the pending echo swaps the new-chat page for the chat): keep it as the draft too.
-			saveDraft(shownKey, { text: value, images: attached, docs: attachedDocs });
+			saveDraft(shownKey, { text: value, images: attached, docs: attachedDocs, chats });
 			setText(value);
 			setImages(attached);
 			setDocs(attachedDocs);
+			setChats(chats);
 		} else {
 			// Went out: the sent text must not stay behind as this conversation's draft, or reopening it (or opening another
 			// new chat in the same workspace) would show the message again. Explicit, because this composer is typically
 			// unmounted by the pending echo before its save effect runs with the emptied box.
-			saveDraft(shownKey, { text: "", images: [], docs: [] });
+			saveDraft(shownKey, { text: "", images: [], docs: [], chats: attachedChats.length ? [] : chats });
 		}
 		return ok;
 	};
@@ -987,6 +1026,26 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 			if (e.key === "Escape" && mention) {
 				e.preventDefault();
 				setDismissed(`${mention.start}:${mention.query}`);
+				return;
+			}
+		}
+		if (showChats && !e.nativeEvent.isComposing) {
+			if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+				e.preventDefault();
+				setChatCursor((c) => (c + (e.key === "ArrowDown" ? 1 : chatItems.length - 1)) % chatItems.length);
+				return;
+			}
+			if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+				const pick = chatItems[chatCursor];
+				if (pick) {
+					e.preventDefault();
+					pickChat(pick);
+					return;
+				}
+			}
+			if (e.key === "Escape" && hash) {
+				e.preventDefault();
+				setDismissed(`#${hash.start}:${hash.query}`);
 				return;
 			}
 		}
@@ -1098,6 +1157,12 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 				</div>
 			)}
 
+			{showChats && (
+				<div className="absolute right-3 bottom-full left-3 z-30 mb-2 animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen md:right-5 md:left-5">
+					<ChatSuggestions items={chatItems} cursor={chatCursor} onPick={pickChat} onHover={setChatCursor} />
+				</div>
+			)}
+
 			{showCommands && (
 				<div className="absolute right-3 bottom-full left-3 z-30 mb-2 animate-rise overflow-hidden rounded-xl border border-ink-700 bg-pop sheen md:right-5 md:left-5">
 					<SlashCommands items={matches} cursor={cursor} onPick={pickSlash} />
@@ -1125,6 +1190,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 						className="px-3 pt-3"
 					/>
 				)}
+				<ChatChips chats={chats} onRemove={(id) => setChats((cur) => cur.filter((c) => c.id !== id))} className="px-3 pt-3" />
 				{lacksVision && <div className="px-4 pt-2 text-xs text-ember-300">{t("noVision")}</div>}
 				{editingGoal && (
 					<div className="px-4 pt-2.5">
@@ -1260,21 +1326,30 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 					textareaRef={expandedRef}
 					placeholder={editingGoal ? t("placeholderGoalEdit") : newGoal ? t("placeholderGoal") : choosing ? t("placeholderChoice") : streaming ? t("placeholderStreaming", { mode: t(sendMode) }) : t("placeholder")}
 					attachments={
-						images.length > 0 || docs.length > 0 || reading > 0 ? (
-							<Attachments
-								docs={docs}
-								images={images}
-								reading={reading}
-								onRemoveDoc={(i) => setDocs((cur) => cur.filter((_, j) => j !== i))}
-								onRemoveImage={(i) => setImages((cur) => cur.filter((_, j) => j !== i))}
-								className="px-4 py-2.5 md:px-5"
-							/>
+						images.length > 0 || docs.length > 0 || chats.length > 0 || reading > 0 ? (
+							<>
+								{(images.length > 0 || docs.length > 0 || reading > 0) && (
+									<Attachments
+										docs={docs}
+										images={images}
+										reading={reading}
+										onRemoveDoc={(i) => setDocs((cur) => cur.filter((_, j) => j !== i))}
+										onRemoveImage={(i) => setImages((cur) => cur.filter((_, j) => j !== i))}
+										className="px-4 py-2.5 md:px-5"
+									/>
+								)}
+								<ChatChips chats={chats} onRemove={(id) => setChats((cur) => cur.filter((c) => c.id !== id))} className="px-4 py-2.5 md:px-5" />
+							</>
 						) : undefined
 					}
 					suggestions={
 						showMention ? (
 							<div className="max-h-56 shrink-0 overflow-y-auto border-t hairline">
 								<Mentions items={mentionItems} cursor={mentionCursor} onPick={pickMention} onHover={setMentionCursor} />
+							</div>
+						) : showChats ? (
+							<div className="max-h-56 shrink-0 overflow-y-auto border-t hairline">
+								<ChatSuggestions items={chatItems} cursor={chatCursor} onPick={pickChat} onHover={setChatCursor} />
 							</div>
 						) : showCommands ? (
 							<div className="max-h-56 shrink-0 overflow-y-auto border-t hairline">

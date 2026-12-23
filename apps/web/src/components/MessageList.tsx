@@ -5,7 +5,8 @@ import { Collapse } from "./ui.tsx";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { Brain, Check, Eye, ChevronDown, ChevronRight, CircleAlert, Copy, FileDiff, GitBranch, LoaderCircle, Pencil, RotateCcw, Square, Target, Trash2, Volume2 } from "lucide-react";
 import { type ReactNode, cloneElement, isValidElement, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type SavedAttachment, splitAttachmentNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote, CHOICE_TOOL, type ChoiceOutcome, type ParityFeature, parseChoiceResult } from "@bambao/protocol";
+import { type AssistantMessage, type ChatMessage, type ImageContent, parseGoalDirective, type ReferencedChat, type SavedAttachment, splitAttachmentNote, splitReferenceNote, withReferenceNote, stripGoalStatus, type ToolCallContent, type ToolResultMessage, type UserMessage, withAttachmentNote, CHOICE_TOOL, type ChoiceOutcome, type ParityFeature, parseChoiceResult } from "@bambao/protocol";
+import { ChatChips } from "./ChatRefs.tsx";
 import { FileText } from "lucide-react";
 import { DownloadButton } from "./FileDownloadButton.tsx";
 import { formatSize } from "../lib/attachments.ts";
@@ -19,7 +20,7 @@ import { toolNote } from "../lib/toolNote.ts";
 import { imagesOf } from "../lib/images.ts";
 import { usePrefs } from "../lib/prefs.ts";
 import { onlySupported } from "../lib/parity.ts";
-import { deleteMessage, editMessage, fetchToolResult, forkMessage, openChangesTab, openFile, pluginActive, pluginCall, retryMessage, type ToolRun, toast, useStore } from "../lib/store.ts";
+import { deleteMessage, editMessage, fetchToolResult, forkMessage, openChangesTab, openFile, pluginActive, pluginCall, retryMessage, type ToolRun, toast, useStore, openSession } from "../lib/store.ts";
 import { advanceFreshTracker, createFreshTracker } from "../lib/freshMessages.ts";
 import { assistantTurnLive, ponderingGate, showsPondering, showsThinkingStatus, turnPresentation } from "../lib/turnLive.ts";
 import { ImageStrip } from "./ImageStrip.tsx";
@@ -209,12 +210,14 @@ function rawUserText(m: UserMessage): string {
 }
 
 /** What the user typed and the files they attached; the note that tells the model where the files are is not shown as text. */
-function userParts(m: UserMessage): { text: string; files: SavedAttachment[]; skill?: { name: string; raw: string } } {
-	const { text, files } = splitAttachmentNote(rawUserText(m));
+function userParts(m: UserMessage): { text: string; files: SavedAttachment[]; chats: ReferencedChat[]; skill?: { name: string; raw: string } } {
+	const attached = splitAttachmentNote(rawUserText(m));
+	const files = attached.files;
+	const { text, chats } = splitReferenceNote(attached.text);
 	// /skill:name expands to a <skill> block ahead of the user's words; show it as a chip instead of the whole SKILL.md.
 	const hit = /^<skill name="([^"]*)"[^>]*>[\s\S]*?<\/skill>(?:\r?\n){0,2}/.exec(text);
-	if (!hit) return { text, files };
-	return { text: text.slice(hit[0].length), files, skill: { name: hit[1] ?? "", raw: hit[0] } };
+	if (!hit) return { text, files, chats };
+	return { text: text.slice(hit[0].length), files, chats, skill: { name: hit[1] ?? "", raw: hit[0] } };
 }
 
 /** A turn the host sent for /goal: the objective once, then a thin divider per continuation, never the instructions. */
@@ -267,12 +270,13 @@ function userImages(m: UserMessage): ImageContent[] {
 }
 
 /** The bubble of a sent message: pictures above the words, either part optional. */
-function UserBubble({ text, images, files = [], skill }: { text: string; images: ImageContent[]; files?: { name: string; size: number; path?: string }[]; skill?: string }) {
+function UserBubble({ text, images, files = [], chats = [], skill }: { text: string; images: ImageContent[]; files?: { name: string; size: number; path?: string }[]; chats?: ReferencedChat[]; skill?: string }) {
 	return (
 		<div className="flex min-w-0 max-w-[85%] flex-col items-end gap-2">
 			{skill && <div className="rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1 font-mono text-xs text-ember-300">/skill:{skill}</div>}
 			<ImageStrip images={images} align="end" />
 			<FileChips files={files} />
+			<ChatChips chats={chats} onOpen={(id) => void openSession(id)} className="justify-end" />
 			{/* `anywhere`, not `break-words`: a long unbroken run (URL, path, log line) must also shrink the bubble's min width, or it pushes the bubble past the column. */}
 			{text && <div className="max-w-full rounded-[18px] rounded-br-md bg-ink-800 px-4 py-2.5 text-base whitespace-pre-wrap text-ink-100 [overflow-wrap:anywhere]">{text}</div>}
 		</div>
@@ -280,15 +284,15 @@ function UserBubble({ text, images, files = [], skill }: { text: string; images:
 }
 
 /** Inline editor for a sent message; resending branches the chat from before it. */
-function UserEditor({ index, initial, files, skillRaw = "", onClose }: { index: number; initial: string; files: SavedAttachment[]; skillRaw?: string; onClose: () => void }) {
+function UserEditor({ index, initial, files, chats, skillRaw = "", onClose }: { index: number; initial: string; files: SavedAttachment[]; chats: ReferencedChat[]; skillRaw?: string; onClose: () => void }) {
 	const t = useT(M);
 	const [value, setValue] = useState(initial);
 	const [busy, setBusy] = useState(false);
 	const send = async () => {
-		if (busy || (!value.trim() && !files.length)) return;
+		if (busy || (!value.trim() && !files.length && !chats.length)) return;
 		setBusy(true);
 		// The files stay attached: the note that points the model at them goes back after the edited words.
-		const ok = await editMessage(index, withAttachmentNote(skillRaw + value, files));
+		const ok = await editMessage(index, withAttachmentNote(withReferenceNote(skillRaw + value, chats), files));
 		setBusy(false);
 		if (ok) onClose();
 	};
@@ -312,7 +316,7 @@ function UserEditor({ index, initial, files, skillRaw = "", onClose }: { index: 
 				<button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
 					{t("cancel")}
 				</button>
-				<button type="button" disabled={busy || (!value.trim() && !files.length)} onClick={() => void send()} className="rounded-lg bg-ink-100 px-3 py-1.5 font-medium text-ink-950 hover:opacity-85 disabled:opacity-40">
+				<button type="button" disabled={busy || (!value.trim() && !files.length && !chats.length)} onClick={() => void send()} className="rounded-lg bg-ink-100 px-3 py-1.5 font-medium text-ink-950 hover:opacity-85 disabled:opacity-40">
 					{t("resend")}
 				</button>
 			</div>
@@ -1152,7 +1156,7 @@ interface UserTurnProps {
 
 /** One user prompt with its actions. Memoized: a streamed frame leaves every earlier prompt untouched. */
 const UserTurn = memo(function UserTurn({ message, index, editing, streaming, fresh, at, onEditAt }: UserTurnProps) {
-	const { text, files: attachedFiles, skill } = userParts(message);
+	const { text, files: attachedFiles, chats, skill } = userParts(message);
 	// FreeHand (detailed view): a prompt the model took out of its context is faded, with the mark beside it.
 	const detailed = usePrefs((p) => p.showThinking);
 	const mark = useMessageMark(message);
@@ -1163,9 +1167,9 @@ const UserTurn = memo(function UserTurn({ message, index, editing, streaming, fr
 				{outOfContext ? (
 					<div className="flex min-w-0 flex-1 items-center justify-end gap-2 [&>div:last-child]:opacity-50">
 						<FreehandMarkBadge mark={{ kind: "removed" }} />
-						<UserBubble text={text} images={userImages(message)} files={attachedFiles} skill={skill?.name} />
+						<UserBubble text={text} images={userImages(message)} files={attachedFiles} chats={chats} skill={skill?.name} />
 					</div>
-				) : editing ?<UserEditor index={index} initial={text} files={attachedFiles} skillRaw={skill?.raw} onClose={() => onEditAt(null)} /> : <UserBubble text={text} images={userImages(message)} files={attachedFiles} skill={skill?.name} />}
+				) : editing ?<UserEditor index={index} initial={text} files={attachedFiles} chats={chats} skillRaw={skill?.raw} onClose={() => onEditAt(null)} /> : <UserBubble text={text} images={userImages(message)} files={attachedFiles} chats={chats} skill={skill?.name} />}
 			</div>
 			{!editing && <Actions index={index} text={text} canRetry={!streaming} align="end" onEdit={() => onEditAt(index)} />}
 		</div>
@@ -1579,7 +1583,7 @@ export function MessageList({
 				// Same key as the real message will get, so the bubble is reused instead of replayed when the server echoes it.
 				<div key={messages.length + offset} className="group/msg animate-rise">
 					<div className="flex justify-end">
-						<UserBubble text={pending.text} images={pending.images ?? []} files={pending.files ?? []} />
+						<UserBubble text={splitReferenceNote(pending.text).text} chats={splitReferenceNote(pending.text).chats} images={pending.images ?? []} files={pending.files ?? []} />
 					</div>
 				</div>
 			)}

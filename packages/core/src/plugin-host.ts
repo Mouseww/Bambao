@@ -30,6 +30,7 @@ import type {
 	RpcHandler,
 	StreamPublishOptions,
 	WorkspaceRef,
+	WorkspaceChat,
 } from "@bambao/plugin-sdk";
 import { AppError, type ChatMessage, type DefaultModelSurface, encodeError, type ModelRef, type GatewayConfig, type PanelInfo, type PluginFile, type PluginInfo, type PluginInstallResult, type RunAccess } from "@bambao/protocol";
 import { mergeContributions } from "./agent/launch-policy.ts";
@@ -234,6 +235,8 @@ export class PluginHost {
 	sessionExists: (sessionId: string) => Promise<boolean> = async () => false;
 	/** Wired by the session host: the transcript of an open chat (empty when it is not open). */
 	sessionMessages: (sessionId: string) => ChatMessage[] = () => [];
+	workspaceChats: (cwd: string) => Promise<WorkspaceChat[]> = async () => [];
+	sessionHistory: (sessionId: string) => Promise<ChatMessage[]> = async () => [];
 	/** Wired by the session host: a tool-less model call (see `PluginContext.complete`). */
 	complete: (options: CompleteOptions) => Promise<string> = async () => {
 		throw new AppError("pluginBackgroundUnsupported");
@@ -860,6 +863,8 @@ export class PluginHost {
 					const limit = options?.limit === undefined ? all.length : Math.max(0, options.limit);
 					return all.slice(from, from + limit);
 				},
+				list: (cwd) => this.workspaceChats(cwd),
+				history: (id) => this.sessionHistory(id),
 			},
 			callPlugin: async (plugin, method, params) => {
 				const handler = this.rpcs.get(`${plugin}/${method}`);

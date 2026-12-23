@@ -113,6 +113,30 @@ function displayedEdits(branch: readonly BranchEntry[]): ReadonlyMap<string, Rep
 	return edits;
 }
 
+/** The messages of a branch as the chat shows them, each with the entry it came from. */
+function displayedHistory(branch: ReturnType<SessionManager["getBranch"]>): Entry[] {
+	const edits = displayedEdits(branch);
+	const out: Entry[] = [];
+	for (const e of branch) {
+		// Only the summary is shown for a compaction; its system message is part of the model context, not the chat.
+		const messages = e.type === "compaction" ? sessionEntryToContextMessages(e).slice(-1) : sessionEntryToContextMessages(e);
+		const edit = edits.get(e.id);
+		if (edit === null) continue;
+		for (const m of messages) {
+			const r = m as unknown as { role: string; content?: unknown };
+			const edited = edit && (r.role === "user" || r.role === "assistant" || r.role === "toolResult" || r.role === "custom");
+			const content = edited ? (r.role !== "user" && typeof edit.content === "string" ? [{ type: "text", text: edit.content }] : edit.content) : undefined;
+			out.push({ entryId: e.id, message: (edited ? { ...r, content } : m) as unknown as ChatMessage });
+		}
+	}
+	return out;
+}
+
+/** The whole conversation of a saved chat, read from its file without starting an agent. */
+export function readPiHistory(path: string): ChatMessage[] {
+	return displayedHistory(SessionManager.open(path).getBranch()).map((x) => x.message);
+}
+
 /** Read only tool text previously tidied on this branch. User edits/deletions always win. */
 export function recallToolText(branch: readonly BranchEntry[], id: string): string | undefined {
 	const source = branch.find((e) => e.id === id);
@@ -463,22 +487,7 @@ export class PiRuntimeSession implements RuntimeSession {
 	 * `messages()` is the model context and starts at the latest compaction summary, which would hide the history.
 	 */
 	private displayEntries(): Entry[] {
-		const branch = this.session.sessionManager.getBranch();
-		const edits = displayedEdits(branch);
-		const out: Entry[] = [];
-		for (const e of branch) {
-			// Only the summary is shown for a compaction; its system message is part of the model context, not the chat.
-			const messages = e.type === "compaction" ? sessionEntryToContextMessages(e).slice(-1) : sessionEntryToContextMessages(e);
-			const edit = edits.get(e.id);
-			if (edit === null) continue;
-			for (const m of messages) {
-				const r = m as unknown as { role: string; content?: unknown };
-				const edited = edit && (r.role === "user" || r.role === "assistant" || r.role === "toolResult" || r.role === "custom");
-				const content = edited ? (r.role !== "user" && typeof edit.content === "string" ? [{ type: "text", text: edit.content }] : edit.content) : undefined;
-				out.push({ entryId: e.id, message: (edited ? { ...r, content } : m) as unknown as ChatMessage });
-			}
-		}
-		return out;
+		return displayedHistory(this.session.sessionManager.getBranch());
 	}
 
 	snapshotState(): RuntimeSnapshot {

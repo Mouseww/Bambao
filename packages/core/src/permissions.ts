@@ -11,7 +11,7 @@ const READ = new Set(["read", "grep", "find", "ls"]);
 const EDIT = new Set(["edit", "write"]);
 const EXEC = new Set(["bash", "powershell"]);
 // codemode only forwards to other tools, and every nested call passes through the gate itself.
-const SAFE = new Set(["codemode", "tool_search", "knowledge_search", "memory_search", "memory_save", "memory_forget", EXIT_PLAN_MODE, TODO_TOOL, OPEN_FILE_TOOL]);
+const SAFE = new Set(["codemode", "tool_search", "knowledge_search", "memory_search", "memory_save", "memory_forget", "session_read", "session_search", EXIT_PLAN_MODE, TODO_TOOL, OPEN_FILE_TOOL]);
 
 export function toolKind(name: string): ToolKind {
 	if (READ.has(name)) return "read";

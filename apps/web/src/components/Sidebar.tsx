@@ -37,8 +37,8 @@ import {
 	Share2,
 	SquarePen,
 	Trash2,
-	X,
-} from "lucide-react";
+	X, MessageSquarePlus } from "lucide-react";
+import { chatTitle } from "../lib/chat-refs.ts";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PanelInfo, SessionSummary, WorkspaceInfo } from "@bambao/protocol";
@@ -63,6 +63,7 @@ import {
 	useSpace,
 	renameSession,
 	transferSession,
+	continueInNewChat,
 	setView,
 	openSettings,
 	startNewChat,
@@ -124,6 +125,7 @@ const M = defineMessages({
 		unarchive: "取消归档",
 		moveTo: "移动到…",
 		copyTo: "复制到…",
+		continueInNew: "在新会话中继续",
 		delete: "删除",
 		confirmDelete: "永久删除会话「{name}」？此操作不可撤销。",
 		removeWorkspace: "从列表移除",
@@ -183,6 +185,7 @@ const M = defineMessages({
 		unarchive: "Unarchive",
 		moveTo: "Move to…",
 		copyTo: "Copy to…",
+		continueInNew: "Continue in new chat",
 		delete: "Delete",
 		confirmDelete: "Permanently delete \"{name}\"? This cannot be undone.",
 		removeWorkspace: "Remove from list",
@@ -252,6 +255,7 @@ function SessionMenu({ s, onRename }: { s: SessionSummary; onRename: () => void 
 	const [picking, setPicking] = useState<"move" | "copy" | null>(null);
 	const home = useStore((st) => st.assistant?.home ?? null);
 	const workspaces = useStore((st) => st.workspaces);
+	const workspace = workspaces.find((w) => w.id === s.workspaceId);
 	const targets = sessionSpace(s, home) === "work" ? workspaces.filter((w) => w.id !== s.workspaceId && spaceOf(w.path, home) === "work") : [];
 	useEffect(() => {
 		if (!open) setPicking(null);
@@ -267,7 +271,7 @@ function SessionMenu({ s, onRename }: { s: SessionSummary; onRename: () => void 
 				<MoreHorizontal className={clsx("size-4", !open && "invisible group-hover:visible focus:visible nohover:visible")} />
 			</button>
 			{open && (
-				<FloatingMenu anchor={ref} width={picking ? 220 : 160} onClose={() => setOpen(false)}>
+				<FloatingMenu anchor={ref} width={picking ? 220 : 180} onClose={() => setOpen(false)}>
 					{picking ? (
 						<>
 							<button type="button" className={clsx(menuItem, "text-ink-400 hover:bg-ink-800")} onClick={() => setPicking(null)}>
@@ -302,6 +306,18 @@ function SessionMenu({ s, onRename }: { s: SessionSummary; onRename: () => void 
 							>
 								<Pencil className="size-3.5" /> {t("rename")}
 							</button>
+							{workspace && s.messageCount > 0 && (
+								<button
+									type="button"
+									className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
+									onClick={() => {
+										setOpen(false);
+										void continueInNewChat(workspace, { id: s.id, title: chatTitle(s) || title });
+									}}
+								>
+									<MessageSquarePlus className="size-3.5" /> {t("continueInNew")}
+								</button>
+							)}
 							{canShare && (
 								<button
 									type="button"

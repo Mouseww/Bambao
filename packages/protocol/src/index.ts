@@ -2559,6 +2559,113 @@ export function withAttachmentNote(text: string, files: readonly SavedAttachment
 	return text.trim() ? `${text}\n\n${formatAttachmentNote(files)}` : formatAttachmentNote(files);
 }
 
+// ---------- plain-text transcripts ----------
+
+const TOOL_ARGS_CHARS = 200;
+
+/** How much of a conversation a transcript keeps. */
+export interface TranscriptBudget {
+	/** Characters for the whole transcript; the most recent messages are kept. */
+	totalChars: number;
+	/** Characters per tool result. */
+	toolResultChars: number;
+}
+
+function textOf(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.map((b: any) => (b?.type === "text" ? String(b.text ?? "") : b?.type === "image" ? "[image]" : ""))
+		.filter(Boolean)
+		.join("\n");
+}
+
+function clip(text: string, max: number): string {
+	return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/** One line-oriented rendering of a message, or "" for the ones that carry nothing a new agent needs. */
+function render(m: ChatMessage, toolResultChars: number): string {
+	const msg = m as any;
+	switch (msg.role) {
+		case "user":
+			return `User: ${textOf(msg.content).trim()}`;
+		case "assistant": {
+			const parts: string[] = [];
+			for (const b of msg.content ?? []) {
+				if (b.type === "text" && b.text?.trim()) parts.push(b.text.trim());
+				else if (b.type === "toolCall") parts.push(`[tool ${b.name}(${clip(JSON.stringify(b.arguments ?? {}), TOOL_ARGS_CHARS)})]`);
+			}
+			return parts.length ? `Assistant: ${parts.join("\n")}` : "";
+		}
+		case "toolResult":
+			return `[tool result${msg.isError ? " (error)" : ""}: ${clip(textOf(msg.content).trim(), toolResultChars)}]`;
+		case "compactionSummary":
+		case "branchSummary":
+			return typeof msg.summary === "string" ? `Summary of earlier work: ${msg.summary}` : "";
+		default:
+			return "";
+	}
+}
+
+/**
+ * Plain-text lines of a conversation, newest kept when it is over budget (then the first line says so).
+ * Returns [] when no message carries anything worth showing.
+ */
+export function renderTranscript(messages: readonly ChatMessage[], budget: TranscriptBudget): string[] {
+	const lines = messages.map((m) => render(m, budget.toolResultChars)).filter(Boolean);
+	let total = 0;
+	const kept: string[] = [];
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const line = lines[i]!;
+		if (total + line.length > budget.totalChars && kept.length > 0) {
+			kept.unshift("[earlier messages omitted]");
+			break;
+		}
+		kept.unshift(line);
+		total += line.length;
+	}
+	return kept;
+}
+
+// ---------- referenced chats ----------
+
+/** Another chat of the same workspace the user pointed at with `#`; the model reads it with the session tools. */
+export interface ReferencedChat {
+	id: string;
+	title: string;
+}
+
+/** Opens the note that names the referenced chats; the UI recognises it to show them as chips. */
+export const REFERENCE_HEADER = "Referenced chats of this workspace (read them with session_read / session_search before answering):";
+
+/** What the user typed, then the note naming the chats. Goes on before the attachment note, which the host appends last. */
+export function withReferenceNote(text: string, chats: readonly ReferencedChat[]): string {
+	if (!chats.length) return text;
+	const note = [REFERENCE_HEADER, ...chats.map((c) => `- ${c.title.replace(/\s+/g, " ").trim()} [id: ${c.id}]`)].join("\n");
+	return text.trim() ? `${text}\n\n${note}` : note;
+}
+
+/** Splits a message (attachment note already removed) into what the user typed and the chats it referenced. */
+export function splitReferenceNote(text: string): { text: string; chats: ReferencedChat[] } {
+	let start = -1;
+	if (text.startsWith(REFERENCE_HEADER)) start = 0;
+	else {
+		const at = text.lastIndexOf(`\n\n${REFERENCE_HEADER}`);
+		if (at >= 0) start = at + 2;
+	}
+	if (start < 0) return { text, chats: [] };
+	const lines = text.slice(start + REFERENCE_HEADER.length).trimEnd().split("\n").slice(1);
+	const chats: ReferencedChat[] = [];
+	for (const line of lines) {
+		const m = /^- (.*) \[id: ([^\]]+)\]$/.exec(line);
+		if (!m) return { text, chats: [] };
+		chats.push({ title: m[1]!, id: m[2]! });
+	}
+	if (!chats.length) return { text, chats: [] };
+	return { text: start === 0 ? "" : text.slice(0, start - 2), chats };
+}
+
 /** One prompt of a conversation, in short, for the timeline beside the chat. */
 export interface PromptMark {
 	/** Index of the message in the whole conversation. */
@@ -2584,7 +2691,9 @@ export function promptMark(m: UserMessage, at: number): PromptMark | null {
 	const raw = typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
 	const goal = parseGoalDirective(raw);
 	if (goal) return goal.turn <= 1 ? { at, text: cutPrompt(goal.objective), images: 0, files: [], goal: true } : null;
-	const { text, files } = splitAttachmentNote(raw);
+	const attached = splitAttachmentNote(raw);
+	const files = attached.files;
+	const { text } = splitReferenceNote(attached.text);
 	// `/skill:name` expands to a <skill> block ahead of the user's words.
 	const skill = /^<skill name="([^"]*)"[^>]*>[\s\S]*?<\/skill>(?:\r?\n){0,2}/.exec(text);
 	const images = typeof m.content === "string" ? 0 : m.content.filter((c) => c.type === "image").length;

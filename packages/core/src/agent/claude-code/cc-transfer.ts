@@ -19,7 +19,7 @@ export function projectDirName(cwd: string): string {
 	return `${name.slice(0, MAX_DIR_NAME)}-${Math.abs(hash).toString(36)}`;
 }
 
-async function findTranscriptDir(nativeId: string, cwd: string): Promise<string | undefined> {
+export async function findTranscriptDir(nativeId: string, cwd: string): Promise<string | undefined> {
 	const projects = join(configDir(), "projects");
 	const has = (name: string): boolean => existsSync(join(projects, name, `${nativeId}.jsonl`));
 	const expected = projectDirName(cwd);

@@ -32,6 +32,7 @@
     "@bambao/plugin-studio": "workspace:*",
     "@bambao/plugin-subagents": "workspace:*",
     "@bambao/plugin-pet": "workspace:*",
+    "@bambao/plugin-sessions": "workspace:*",
     "@bambao/plugin-suggestions": "workspace:*",
     "@bambao/plugin-terminal": "workspace:*",
     "@bambao/plugin-todos": "workspace:*",

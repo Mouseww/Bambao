@@ -1,4 +1,5 @@
 import { CornerDownRight, ListEnd, Pencil, X } from "lucide-react";
+import { typedText } from "../lib/chat-refs.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { unqueue, useStore } from "../lib/store.ts";
 
@@ -22,9 +23,9 @@ export function QueuedPrompts() {
 	return (
 		<div className="chat-col mx-auto mb-2 flex w-full flex-col gap-1 px-4 md:px-6">
 			{queued.map(({ q, steer, index }) => (
-				<div key={`${steer ? "s" : "f"}${index}`} className="group/q flex min-w-0 items-center gap-1.5 text-xs text-ink-400" title={q}>
+				<div key={`${steer ? "s" : "f"}${index}`} className="group/q flex min-w-0 items-center gap-1.5 text-xs text-ink-400" title={typedText(q)}>
 					{steer ? <CornerDownRight className="size-3 shrink-0 text-ember-300" /> : <ListEnd className="size-3 shrink-0 text-ink-500" />}
-					<span className="min-w-0 flex-1 truncate">{t(steer ? "steered" : "queued", { q })}</span>
+					<span className="min-w-0 flex-1 truncate">{t(steer ? "steered" : "queued", { q: typedText(q) })}</span>
 					<button type="button" title={t("editQueued")} onClick={() => void unqueue(steer ? "steer" : "followUp", index, q, true)} className="shrink-0 rounded p-1 text-ink-500 hover:bg-ink-800 hover:text-ink-100">
 						<Pencil className="size-3" />
 					</button>

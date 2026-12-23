@@ -4,7 +4,7 @@ import { initChatRemote, initRemotes } from "./remotes.ts";
 import { type Attachment, toWire } from "./attachments.ts";
 import { uuid } from "./uuid.ts";
 import { notifyTurnDone } from "./notify.ts";
-import { OPEN_FILE_TOOL, type FreehandReport, type PromptMark, mergeSubagents } from "@bambao/protocol";
+import { OPEN_FILE_TOOL, type FreehandReport, type PromptMark, mergeSubagents, type ReferencedChat } from "@bambao/protocol";
 import { storeReport, withTidy } from "./freehand.ts";
 import type {
 	AssistantMessage,
@@ -250,7 +250,7 @@ interface State {
 	uiQueue: { sessionId: string; request: UIRequest }[];
 	toasts: Toast[];
 	title: string | null;
-	editorText: { text: string; nonce: number; images?: ImageContent[]; append?: boolean } | null;
+	editorText: { text: string; nonce: number; images?: ImageContent[]; append?: boolean; chats?: ReferencedChat[] } | null;
 	/** The composer writes a goal: a new one (its "Goal" switch is on) or the open goal's rewritten objective. Tied to the chat it was set in (null: the new-chat page). */
 	goalCompose: GoalCompose | null;
 	/** True once the first connection has restored (or decided not to restore) a session. */
@@ -1694,6 +1694,12 @@ async function prepareChat(path: string, prev: State["session"], preparedChat?: 
 		clearTimeout(timer);
 		stop();
 	}
+}
+
+/** A new chat in the same workspace with `chat` already referenced in the box; nothing is sent. */
+export async function continueInNewChat(workspace: WorkspaceInfo, chat: ReferencedChat): Promise<void> {
+	await newChatIn(workspace);
+	set({ editorText: { text: "", chats: [chat], nonce: Date.now() } });
 }
 
 /** New-chat page with `workspace` already chosen; keeps the current model and thinking level like the picker does. */

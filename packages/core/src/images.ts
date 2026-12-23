@@ -1,4 +1,4 @@
-import { ATTACHMENT_HEADER, goalTitle } from "@bambao/protocol";
+import { ATTACHMENT_HEADER, goalTitle, REFERENCE_HEADER } from "@bambao/protocol";
 import { AppError, encodeError, type ImageContent } from "@bambao/protocol";
 
 export const MAX_IMAGES = 10;
@@ -52,17 +52,20 @@ export function titleWithoutNote(firstMessage: string): string {
 	// A conversation that began with /goal is named after its objective, not the instructions around it.
 	const goal = goalTitle(firstMessage);
 	if (goal !== null) return goal;
-	let at = firstMessage.indexOf(ATTACHMENT_HEADER);
+	const headers = [REFERENCE_HEADER, ATTACHMENT_HEADER];
+	const found = headers.map((h) => firstMessage.indexOf(h)).filter((i) => i >= 0);
+	let at = found.length ? Math.min(...found) : -1;
 	if (at < 0) {
-		// A first message cut short inside the header itself.
+		// A first message cut short inside a header itself.
 		const cut = firstMessage.lastIndexOf("\n\n") + 2;
 		const tail = firstMessage.slice(cut > 1 ? cut : 0);
-		if (tail.length < 8 || !ATTACHMENT_HEADER.startsWith(tail)) return firstMessage;
+		if (tail.length < 8 || !headers.some((h) => h.startsWith(tail))) return firstMessage;
 		at = cut > 1 ? cut : 0;
 	}
 	const typed = firstMessage.slice(0, at).trim();
 	if (typed) return typed;
-	const first = /^- (.*?) \(\d+ bytes\)/m.exec(firstMessage.slice(at));
+	const note = firstMessage.slice(at);
+	const first = note.startsWith(REFERENCE_HEADER) ? /^- (.*?) \[id: /m.exec(note) : /^- (.*?) \(\d+ bytes\)/m.exec(note);
 	return first?.[1] ?? "file";
 }
 

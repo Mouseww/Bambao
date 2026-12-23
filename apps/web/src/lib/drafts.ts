@@ -2,13 +2,15 @@
 // carries a draft along nor loses it. The composer is torn down and rebuilt on many switches (the loading placeholder
 // has none), so its own state cannot be the place a draft lives. Text also goes to localStorage to survive a reload;
 // pictures and attached files only live for this page (they can be large).
-import type { ImageContent } from "@bambao/protocol";
+import type { ImageContent, ReferencedChat } from "@bambao/protocol";
 import type { Attachment } from "./attachments.ts";
 
 export interface Draft {
 	text: string;
 	images: ImageContent[];
 	docs: Attachment[];
+	/** Other chats referenced with `#`; small, so kept across a reload like the text. */
+	chats?: ReferencedChat[];
 	/** ArrowUp browsing of sent messages: position (-1: not browsing) and what was typed before; this page only. */
 	history?: { at: number; draft: string };
 }
@@ -29,9 +31,10 @@ const STORAGE_KEY = "bambao.drafts";
 const MAX_SAVED = 200;
 
 const memory = new Map<string, Draft>();
-let saved: Record<string, { text: string; at: number }> | null = null;
+type Saved = { text: string; at: number; chats?: ReferencedChat[] };
+let saved: Record<string, Saved> | null = null;
 
-function storage(): Record<string, { text: string; at: number }> {
+function storage(): Record<string, Saved> {
 	if (saved) return saved;
 	try {
 		const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
@@ -58,17 +61,19 @@ function persist(): void {
 export function loadDraft(key: string): Draft {
 	const kept = memory.get(key);
 	if (kept) return kept;
-	return { text: storage()[key]?.text ?? "", images: [], docs: [] };
+	const stored = storage()[key];
+	return { text: stored?.text ?? "", images: [], docs: [], ...(stored?.chats ? { chats: stored.chats } : {}) };
 }
 
 export function saveDraft(key: string, draft: Draft): void {
-	const empty = !draft.text && !draft.images.length && !draft.docs.length && !(draft.history && (draft.history.at >= 0 || draft.history.draft));
+	const chats = draft.chats?.length ? draft.chats : undefined;
+	const empty = !draft.text && !draft.images.length && !draft.docs.length && !chats && !(draft.history && (draft.history.at >= 0 || draft.history.draft));
 	if (empty) memory.delete(key);
 	else memory.set(key, draft);
 	const all = storage();
-	const before = all[key]?.text ?? "";
-	if (before === draft.text) return;
-	if (draft.text) all[key] = { text: draft.text, at: Date.now() };
+	const before = all[key];
+	if ((before?.text ?? "") === draft.text && JSON.stringify(before?.chats) === JSON.stringify(chats)) return;
+	if (draft.text || chats) all[key] = { text: draft.text, at: Date.now(), ...(chats ? { chats } : {}) };
 	else delete all[key];
 	persist();
 }
@@ -79,9 +84,9 @@ export function saveDraft(key: string, draft: Draft): void {
  */
 export function adoptDraft(from: string, to: string): Draft {
 	const target = loadDraft(to);
-	if (target.text || target.images.length || target.docs.length) return target;
+	if (target.text || target.images.length || target.docs.length || target.chats?.length) return target;
 	const source = loadDraft(from);
-	if (!source.text && !source.images.length && !source.docs.length) return target;
+	if (!source.text && !source.images.length && !source.docs.length && !source.chats?.length) return target;
 	saveDraft(to, source);
 	saveDraft(from, { text: "", images: [], docs: [] });
 	return source;

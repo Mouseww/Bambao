@@ -387,6 +387,15 @@ export interface PolicyContribution {
 
 export type PolicyContributor = (req: PolicyRequest) => PolicyContribution | undefined | Promise<PolicyContribution | undefined>;
 
+export interface WorkspaceChat {
+	id: string;
+	title: string;
+	/** ISO time of the last activity. */
+	modified: string;
+	messageCount: number;
+	running: boolean;
+}
+
 /** Read-only view of chats, for plugins that learn from them. Nothing here can change a chat. */
 export interface PluginSessions {
 	/** Called when any chat's agent starts a turn or a tool. A throwing listener is ignored. */
@@ -400,6 +409,10 @@ export interface PluginSessions {
 	 * Resolves to an empty list for a chat that is not open or does not exist.
 	 */
 	messages(sessionId: string, options?: { afterIndex?: number; limit?: number }): Promise<ChatMessage[]>;
+	/** Every saved chat of the workspace `cwd` belongs to, newest first. */
+	list(cwd: string): Promise<WorkspaceChat[]>;
+	/** The whole conversation of a saved chat, open or not, including what compaction took out of the model's context. */
+	history(sessionId: string): Promise<ChatMessage[]>;
 }
 
 export interface PluginContext {
