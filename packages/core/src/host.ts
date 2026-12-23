@@ -72,7 +72,6 @@ import { modeWithin } from "./share/policy.ts";
 import { collectFiles, packBundle, saveSnapshotFile, SNAPSHOT_VERSION, snapshotSlug, unpackBundle, writeFiles } from "./share/snapshot.ts";
 import { ShareStore, viewOf } from "./share/store.ts";
 import { readClaudeHistory } from "./agent/claude-code/cc-history.ts";
-import { readPiHistory } from "./agent/pi/pi-session.ts";
 import { bundledClaudeBinary, bundledClaudeVersion, ClaudeCodeRuntime } from "./agent/claude-code/cc-runtime.ts";
 import { CodexRuntime } from "./agent/codex/codex-runtime.ts";
 import { CODEX_CAPABILITIES } from "./agent/codex/codex-session.ts";
@@ -1459,7 +1458,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (entry?.runtime === "claude-code") return [...(entry.seed ?? []), ...(await readClaudeHistory(entry.nativeId, entry.cwd))];
 		const live = this.live.get(sessionId);
 		if (live) return live.session.snapshotState().messages;
-		if (!entry || entry.runtime === "pi") return readPiHistory(await this.resolvePath(sessionId));
+		if (!entry || entry.runtime === "pi") {
+			// Loaded on demand: the server has to start without the PI packages.
+			const { readPiHistory } = await import("./agent/pi/pi-session.ts");
+			return readPiHistory(await this.resolvePath(sessionId));
+		}
 		return (await this.open(sessionId)).session.snapshotState().messages;
 	}
 
