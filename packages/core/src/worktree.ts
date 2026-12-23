@@ -84,6 +84,45 @@ function inside(path: string, dir: string): boolean {
 	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+/** The same text for every spelling of a folder: paths ignore case on Windows. */
+function dirKey(path: string): string {
+	const dir = normalizeDir(path);
+	return process.platform === "win32" ? dir.toLowerCase() : dir;
+}
+
+/**
+ * Finds the project of a working folder by looking its parent folders up instead of comparing it with every checkout. Listing chats asks
+ * several times per chat, and with many chats and checkouts the comparing held the whole server up for many seconds.
+ */
+class RootIndex {
+	private readonly roots = new Map<string, string>();
+	private readonly answers = new Map<string, string>();
+
+	constructor(worktrees: readonly SessionWorktree[]) {
+		for (const wt of worktrees) {
+			const key = dirKey(wt.path);
+			if (!this.roots.has(key)) this.roots.set(key, wt.root);
+		}
+	}
+
+	rootOf(cwd: string): string {
+		const known = this.answers.get(cwd);
+		if (known !== undefined) return known;
+		const root = this.find(cwd);
+		this.answers.set(cwd, root);
+		return root;
+	}
+
+	private find(cwd: string): string {
+		if (!this.roots.size) return cwd;
+		for (let dir = dirKey(cwd); ; dir = dirname(dir)) {
+			const root = this.roots.get(dir);
+			if (root !== undefined) return root;
+			if (dirname(dir) === dir) return cwd;
+		}
+	}
+}
+
 function slugOf(name: string): string {
 	return (
 		name
@@ -153,6 +192,8 @@ export type Inspection = { ok: true; repo: string; subdir: string; baseBranch: s
 export class WorktreeManager {
 	private readonly store: JsonStore<WorktreeFile_>;
 	private cache: WorktreeFile_ = { sessions: {} };
+	/** Built from `cache` when first asked; dropped whenever that is replaced. */
+	private roots: RootIndex | undefined;
 	private readonly locks = new Map<string, Promise<unknown>>();
 	readonly baseDir: string;
 
@@ -164,6 +205,7 @@ export class WorktreeManager {
 	async load(): Promise<void> {
 		const raw = await this.store.read();
 		this.cache = { sessions: raw.sessions ?? {} };
+		this.roots = undefined;
 		// Housekeeping only (ensure() and dispose() prune again right before they touch a worktree), so it must not hold up
 		// the server's start: one git process per repository, run side by side in the background.
 		const repos = [...new Set(Object.values(this.cache.sessions).map((w) => w.repo))].filter((repo) => existsSync(repo));
@@ -176,6 +218,7 @@ export class WorktreeManager {
 			fn(next);
 			return next;
 		});
+		this.roots = undefined;
 	}
 
 	get(sessionId: string): SessionWorktree | undefined {
@@ -192,8 +235,8 @@ export class WorktreeManager {
 	/** The project folder a working directory belongs to: the folder itself, or the real project when it is a chat's checkout. */
 	rootOf(cwd: string): string {
 		if (!cwd) return cwd;
-		for (const wt of Object.values(this.cache.sessions)) if (inside(cwd, wt.path)) return wt.root;
-		return cwd;
+		this.roots ??= new RootIndex(Object.values(this.cache.sessions));
+		return this.roots.rootOf(cwd);
 	}
 
 	/** Where writes made by this chat must not land: the repository, except the chat's own checkout. */

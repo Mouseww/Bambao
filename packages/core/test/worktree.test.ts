@@ -321,6 +321,32 @@ describe("worktree mode", () => {
 		expect(mgr.pending(workspaceId(repo)).map((p) => p.sessionId)).toEqual(["s1"]);
 	});
 
+	it("forgets what it knew about a folder when checkouts change", async () => {
+		const wt = await mgr.create(repo);
+		expect(mgr.rootOf(wt.cwd)).toBe(wt.cwd);
+		await mgr.bind("s1", wt);
+		expect(mgr.rootOf(wt.cwd)).toBe(wt.root);
+		// A folder that only starts with the same text is not inside the checkout.
+		expect(mgr.rootOf(`${wt.path}-other`)).toBe(`${wt.path}-other`);
+		expect(mgr.rootOf(join(wt.path, ".."))).toBe(join(wt.path, ".."));
+		if (process.platform === "win32") expect(mgr.rootOf(wt.cwd.toUpperCase().replaceAll("\\", "/"))).toBe(wt.root);
+	});
+
+	it("finds the project at once however many checkouts there are", async () => {
+		const file = join(tmp, "data", "sessions", "worktrees.json");
+		const sessions = Object.fromEntries(
+			Array.from({ length: 2_000 }, (_, i) => [`s${i}`, { root: join(tmp, `p${i % 20}`), path: join(tmp, "data", "worktrees", `w${i % 20}`, `id${i}`), repo: join(tmp, "gone"), state: "active" }]),
+		);
+		mkdirSync(join(tmp, "data", "sessions"), { recursive: true });
+		writeFileSync(file, JSON.stringify({ sessions }));
+		await mgr.load();
+		const started = performance.now();
+		for (let i = 0; i < 5_000; i++) mgr.rootOf(join(tmp, `p${i}`));
+		// Comparing with every checkout took more than ten seconds here.
+		expect(performance.now() - started).toBeLessThan(1_000);
+		expect(mgr.rootOf(join(tmp, "data", "worktrees", "w7", "id1987", "src"))).toBe(join(tmp, "p7"));
+	});
+
 	it("works from a sub-folder of the repository", async () => {
 		mkdirSync(join(repo, "pkg"));
 		writeFileSync(join(repo, "pkg", "p.txt"), "p\n");
