@@ -44,6 +44,11 @@ const rec = (v: unknown): Rec | undefined => (v && typeof v === "object" && !Arr
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+/** How much of a task brief goes out with the run list; the whole brief comes with `detail()`. */
+const LIST_TASK = 200;
+/** A run as the list and its updates carry it. */
+const listed = (run: SubagentRun): SubagentRun => ({ ...run, task: clip(run.task, LIST_TASK) });
 const isDone = (s: SubagentState) => s === "completed" || s === "failed" || s === "stopped";
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const span = (ms: number): string => {
@@ -66,7 +71,8 @@ export interface SubagentRuntimeOptions {
 	store: AgentStore;
 	runners: Record<RunnerKind, Runner>;
 	cwd: () => string;
-	emit: (runs: SubagentRun[]) => void;
+	/** Gets the runs that changed or are new since the last call, never the whole list. */
+	emit: (changed: SubagentRun[]) => void;
 	/**
 	 * The caps in force. Read every time work is admitted, so a change in the settings applies to
 	 * the runs that follow without rebuilding the runtime. `maxParallel` is ignored when `capacity`
@@ -210,6 +216,8 @@ export class SubagentRuntime {
 	private limits: SubagentLimits = { ...DEFAULT_LIMITS };
 	private refreshing: Promise<void> | undefined;
 	private flush: ReturnType<typeof setTimeout> | undefined;
+	/** Runs to send with the next flush. A long chat holds hundreds, so resending all of them ran the server out of memory. */
+	private readonly dirty = new Set<Entry>();
 	private disposed = false;
 	private send: ((message: { customType: string; content: string; display: boolean; details: unknown }) => void) | undefined;
 
@@ -253,7 +261,7 @@ export class SubagentRuntime {
 	// ---------- panel surface ----------
 
 	list(): SubagentRun[] {
-		return [...this.runs.values()].map((e) => ({ ...e.run }));
+		return [...this.runs.values()].map((e) => listed(e.run));
 	}
 
 	detail(id: string): SubagentDetail {
@@ -278,6 +286,7 @@ export class SubagentRuntime {
 
 	/** Rebuild finished runs from saved tool results; anything unfinished died with the previous process. */
 	restore(messages: readonly unknown[]): void {
+		const restored: Entry[] = [];
 		for (const message of messages) {
 			const m = rec(message);
 			if (!m) continue;
@@ -294,9 +303,10 @@ export class SubagentRuntime {
 				};
 				if (entry.run.filesChanged === undefined) seal(entry); // saved by an older version
 				this.runs.set(run.id, entry);
+				restored.push(entry);
 			}
 		}
-		this.changed();
+		this.changed(...restored);
 	}
 
 	// ---------- the tool ----------
@@ -438,7 +448,7 @@ export class SubagentRuntime {
 
 		const background = p.background === true;
 		const entries = slots.map((slot, i) => this.launch(callId, i, slot, agents.find((a) => a.name === slot.agent) as AgentView, background));
-		this.changed();
+		this.changed(...entries);
 
 		if (background) {
 			const ids = entries.map((e) => e.run.id);
@@ -526,7 +536,7 @@ export class SubagentRuntime {
 		if (!e.deliver) throw new Error(`${e.run.agent} 用的运行器不支持中途收消息（只有 PI 子代理可以）`);
 		await e.deliver(`[Message from ${from === "main" ? "the main agent" : "the user"} while you work]\n${message}`);
 		e.steps.push({ kind: "message", text: message, from });
-		this.changed();
+		this.changed(e);
 	}
 
 	/** Answers a question put to a run, as a parallel copy of it, from its task and steps. Never reaches the run itself. */
@@ -639,7 +649,7 @@ export class SubagentRuntime {
 		aborted.catch(() => {});
 		entry.run.state = "running";
 		entry.run.startedAt = Date.now();
-		this.changed();
+		this.changed(entry);
 		try {
 			const work = this.opts.runners[def.runner](
 				{ def, task: slot.task, cwd: this.opts.cwd(), ...(slot.model || def.model ? { model: slot.model || def.model } : {}), ...((slot.thinking || def.thinking) ? { thinking: slot.thinking || def.thinking } : {}) },
@@ -648,25 +658,24 @@ export class SubagentRuntime {
 						last = Date.now();
 						entry.steps.push(s);
 						if (entry.steps.length > MAX_STEPS * 2) entry.steps.splice(0, MAX_STEPS);
-						this.changed();
+						this.changed(entry);
 					},
 					tool: (name) => {
 						last = Date.now();
 						entry.run.currentTool = name;
 						entry.run.toolCount = (entry.run.toolCount ?? 0) + 1;
-						this.changed();
+						this.changed(entry);
 					},
 					tokens: (n) => {
 						entry.run.tokens = Math.max(entry.run.tokens ?? 0, n);
-						this.changed();
+						this.changed(entry);
 					},
 					touch: () => {
 						last = Date.now();
-						this.changed();
 					},
 					model: (name) => {
 						entry.run.model = name;
-						this.changed();
+						this.changed(entry);
 					},
 					inbox: (handler) => {
 						entry.deliver = handler;
@@ -707,14 +716,17 @@ export class SubagentRuntime {
 		if (output !== undefined) entry.output = output;
 		if (error && state !== "completed") entry.run.error = clip(error, 600);
 		seal(entry);
-		this.changed();
+		this.changed(entry);
 	}
 
-	private changed(): void {
-		if (this.disposed || this.flush) return;
+	private changed(...entries: readonly Entry[]): void {
+		for (const e of entries) this.dirty.add(e);
+		if (this.disposed || this.flush || !this.dirty.size) return;
 		this.flush = setTimeout(() => {
 			this.flush = undefined;
-			if (!this.disposed) this.opts.emit(this.list());
+			const runs = [...this.dirty].map((e) => listed(e.run));
+			this.dirty.clear();
+			if (!this.disposed) this.opts.emit(runs);
 		}, EMIT_MS);
 		this.flush.unref();
 	}

@@ -223,7 +223,9 @@ export class ToolBus {
 		const progressToken = params?._meta?.progressToken;
 		const stream = progressToken !== undefined && String(req.headers.accept ?? "").includes("text/event-stream");
 
-		const toolCallId = `bus-${++e.seq}`;
+		// Claude Code names the model's call it is running: what the tool starts is then found on that call's card.
+		const toolUseId: unknown = params?._meta?.["claudecode/toolUseId"];
+		const toolCallId = typeof toolUseId === "string" && toolUseId ? toolUseId : `bus-${++e.seq}`;
 		const controller = new AbortController();
 		e.calls.set(id, controller);
 		// A client that hangs up cancels the call.

@@ -4,7 +4,7 @@ import { initChatRemote, initRemotes } from "./remotes.ts";
 import { type Attachment, toWire } from "./attachments.ts";
 import { uuid } from "./uuid.ts";
 import { notifyTurnDone } from "./notify.ts";
-import { OPEN_FILE_TOOL, type FreehandReport, type PromptMark } from "@bambao/protocol";
+import { OPEN_FILE_TOOL, type FreehandReport, type PromptMark, mergeSubagents } from "@bambao/protocol";
 import { storeReport, withTidy } from "./freehand.ts";
 import type {
 	AssistantMessage,
@@ -523,8 +523,11 @@ export function reduce(session: ActiveSession, e: SessionEvent): ActiveSession {
 			return { ...session, model: e.model };
 		case "permission_mode_changed":
 			return { ...session, permissionMode: e.mode };
+		// Older servers send the whole list, current ones only what changed.
 		case "subagents_update":
 			return { ...session, subagents: e.runs };
+		case "subagents_patch":
+			return { ...session, subagents: mergeSubagents(session.subagents, e.runs) };
 		case "goal_update":
 			return { ...session, goal: e.goal };
 		case "policy_pending":
@@ -1349,7 +1352,7 @@ export async function openSession(sessionId: string): Promise<void> {
 		set({ opening: { id: sessionId, title: summary?.name || summary?.firstMessage }, view: "chat" });
 	}
 	// The server decides how much of the conversation comes now; the rest loads as the user scrolls up.
-	const snap = await call((c) => c.rpc("session.open", { sessionId }));
+	const snap = await call((c) => c.rpc("session.open", { sessionId, patches: true }));
 	if (seq !== openSeq) return;
 	if (snap) {
 		activate(snap);

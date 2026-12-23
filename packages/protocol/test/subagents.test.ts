@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupSubagents, sortSubagents, type SubagentRun } from "../src/index.ts";
+import { groupSubagents, mergeSubagents, sortSubagents, type SubagentRun } from "../src/index.ts";
 
 const run = (id: string, state: SubagentRun["state"], startedAt: number, endedAt?: number): SubagentRun => ({
 	id,
@@ -32,6 +32,16 @@ describe("groupSubagents", () => {
 	it("keeps a batch launched in the same millisecond in its order, #10 after #2", () => {
 		const batch = ["call#10", "call#2", "call#1"].map((id) => ({ ...run(id, "running", 7), createdAt: 7 }));
 		expect(groupSubagents(batch).live.map((r) => r.id)).toEqual(["call#1", "call#2", "call#10"]);
+	});
+});
+
+describe("mergeSubagents", () => {
+	it("replaces the runs it carries, adds new ones and keeps the rest", () => {
+		const before = [run("a", "completed", 1, 2), run("b", "running", 3)];
+		const after = mergeSubagents(before, [run("b", "completed", 3, 4), run("c", "queued", 5)]);
+		expect(after.map((r) => [r.id, r.state])).toEqual([["a", "completed"], ["b", "completed"], ["c", "queued"]]);
+		expect(after[0]).toBe(before[0]);
+		expect(before[1]?.state).toBe("running");
 	});
 });
 

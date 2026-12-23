@@ -127,6 +127,8 @@ export type SessionEvent =
 	| { type: "permission_mode_changed"; mode: PermissionMode }
 	/** The full subagent list of this conversation changed (a child started, progressed or finished). */
 	| { type: "subagents_update"; runs: SubagentRun[] }
+	/** Only the runs that changed or are new; the client merges them by id (see `mergeSubagents`). */
+	| { type: "subagents_patch"; runs: SubagentRun[] }
 	/** History rewritten (delete / retry / tree navigation): replace the client's message list. */
 	/** The latest turns after the history changed; `offset` is the index of `messages[0]` in the whole conversation (absent: 0). */
 	| { type: "messages_reset"; messages: ChatMessage[]; offset?: number }
@@ -687,6 +689,13 @@ export function sortSubagents(runs: readonly SubagentRun[], by: SubagentSortKey)
 		}
 		return STATE_RANK[a.state] - STATE_RANK[b.state] || byStart(a, b);
 	});
+}
+
+/** Applies a `subagents_patch`: runs it carries replace the ones with the same id, new ones go last. */
+export function mergeSubagents(runs: readonly SubagentRun[], changed: readonly SubagentRun[]): SubagentRun[] {
+	const byId = new Map(runs.map((r) => [r.id, r]));
+	for (const r of changed) byId.set(r.id, r);
+	return [...byId.values()];
 }
 
 /**
@@ -2080,7 +2089,8 @@ export interface RpcMethods {
 	 * Sends only the latest turns; earlier ones come from `session.messages`. How many is the server's limit (a few turns,
 	 * fewer when they are large); `tail` can ask for fewer, not more.
 	 */
-	"session.open": { params: { sessionId: string; tail?: number }; result: SessionSnapshot };
+	/** `patches`: the client takes `subagents_patch`; without it every change to the runs arrives as the whole list. */
+	"session.open": { params: { sessionId: string; tail?: number; patches?: true }; result: SessionSnapshot };
 	/** The `turns` turns that precede message index `before`, for scrolling back through a long conversation. */
 	/** The untruncated content of one tool result of a conversation (see `ToolResultMessage.truncatedChars`). */
 	"session.toolResult": { params: { sessionId: string; toolCallId: string }; result: { content: ToolResultMessage["content"] } };

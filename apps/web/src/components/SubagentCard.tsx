@@ -1,11 +1,11 @@
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { SubagentRun } from "@bambao/protocol";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { NO_SUBAGENTS, selectSubagent, useStore } from "../lib/store.ts";
-import { formatElapsed, isLive } from "./SubagentPanel.tsx";
+import { formatElapsed, isLive, useNow } from "./SubagentPanel.tsx";
 
 const M = defineMessages({
 	zh: { waits: "查询 ×{n}", open: "在右侧打开完整过程", task: "派发任务", tools: "{n} 次工具", files: "改 {n} 个文件", now: "正在 {x}", queued: "排队中" },
@@ -24,6 +24,8 @@ function RunCard({ run, thinking, selected }: { run: SubagentRun; thinking?: str
 	const t = useT(M);
 	const [open, setOpen] = useState(false);
 	const live = isLive(run);
+	// Updates arrive only when something changes, so the running time keeps its own clock.
+	const now = useNow(live);
 	// Summary and file count come with the run itself (the server fills them in when it ends): no request per card.
 	const files = run.filesChanged ?? 0;
 	const count = useStore((s) => s.session?.messages.length ?? 0);
@@ -40,6 +42,20 @@ function RunCard({ run, thinking, selected }: { run: SubagentRun; thinking?: str
 		}
 		return n;
 	}, [count, run.id]); // recount when messages are added, not on every streamed token
+	// The run list carries only the start of a long brief; the whole one is fetched when the card is opened.
+	const sessionId = useStore((s) => s.session?.id);
+	const [task, setTask] = useState<string>();
+	const clipped = run.task.endsWith("…");
+	useEffect(() => {
+		const client = useStore.getState().client;
+		if (!open || !clipped || task !== undefined || !client || !sessionId) return;
+		let dead = false;
+		client.rpc("subagent.detail", { sessionId, id: run.id }).then(
+			(detail) => void (dead || setTask(detail.task)),
+			() => undefined, // The start of the brief stays on screen, its "…" saying there is more.
+		);
+		return () => void (dead = true);
+	}, [open, clipped, task, sessionId, run.id]);
 	const model = [modelName(run.model), thinking].filter(Boolean).join(" · ");
 	const summary = live ? (run.currentTool ? t("now", { x: run.currentTool }) : run.state === "queued" ? t("queued") : "") : run.error ? localizeError(run.error) : (run.summary ?? "");
 	const failed = run.state === "failed";
@@ -52,7 +68,7 @@ function RunCard({ run, thinking, selected }: { run: SubagentRun; thinking?: str
 				<span className="min-w-0 flex-1 truncate text-sm font-medium text-ink-100">{shortTitle(run.task) || "—"}</span>
 				<span className={clsx("shrink-0 font-mono text-xs tabular-nums", live ? "text-ember-300" : failed ? "text-rose-400" : "text-emerald-500")}>
 					{live ? "● " : failed ? "✕ " : "✓ "}
-					{formatElapsed((run.endedAt ?? Date.now()) - run.startedAt)}
+					{formatElapsed((run.endedAt ?? now) - run.startedAt)}
 				</span>
 				<ChevronRight className={clsx("size-3.5 shrink-0 text-ink-500 transition-transform", open && "rotate-90")} />
 			</button>
@@ -69,7 +85,7 @@ function RunCard({ run, thinking, selected }: { run: SubagentRun; thinking?: str
 				<div className="space-y-3 border-t hairline bg-ink-950/40 px-3 py-2.5 pl-7 text-xs">
 					<div>
 						<div className="mb-1 font-mono text-[11px] text-ink-500">{t("task")}{run.model ? ` · ${run.model}` : ""}{thinking ? ` · thinking ${thinking}` : ""}</div>
-						<p className="max-h-40 overflow-auto break-words whitespace-pre-wrap text-ink-300">{run.task}</p>
+						<p className="max-h-40 overflow-auto break-words whitespace-pre-wrap text-ink-300">{task ?? run.task}</p>
 					</div>
 					<button type="button" onClick={() => selectSubagent(run.id)} className="text-ember-300 hover:underline">{t("open")} →</button>
 				</div>

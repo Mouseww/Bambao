@@ -32,7 +32,7 @@ import { isLoopbackAddress, originAllowed, parseCookies, tokensEqual } from "./s
 import { defaultWebRoot, serveStatic } from "./static.ts";
 import { FixedTunnel } from "./fixed-tunnel.ts";
 import { QuickTunnel } from "./tunnel.ts";
-import { createSocketServers } from "./socket-servers.ts";
+import { asWholeList, createSocketServers, sendOrDrop } from "./socket-servers.ts";
 import { pickPeerBase } from "./peer-address.ts";
 import { PeerAccessHub, isPeerMcpPath, PEER_MCP_PATH } from "./peer-access.ts";
 import { isWebMcpPath, WebAccess } from "./web-access.ts";
@@ -72,6 +72,8 @@ interface Client {
 	watches: Set<string>;
 	/** Set for a share guest; absent means the machine's own user. */
 	identity?: Identity;
+	/** The client takes `subagents_patch`; others get the whole list of runs instead. */
+	patches?: boolean;
 }
 
 const clients = new Set<Client>();
@@ -92,7 +94,7 @@ function publishPluginEvent(plugin: string, topic: string, data: unknown, option
 			c.ws.send(bytes, { binary: true, compress: false });
 		} else {
 			text ??= JSON.stringify({ type: "plugin.event", plugin, topic, data } satisfies ServerFrame);
-			c.ws.send(text);
+			sendOrDrop(c.ws, text);
 		}
 	}
 }
@@ -106,25 +108,34 @@ function reportWatchers(key: string): void {
 }
 
 function send(client: Client, frame: ServerFrame): void {
-	if (client.ws.readyState === WebSocket.OPEN) client.ws.send(JSON.stringify(frame));
+	if (client.ws.readyState === WebSocket.OPEN) sendOrDrop(client.ws, JSON.stringify(frame));
 }
 
 /** Sends to the signed-in clients that may answer for the session: local ones, and guests whose grant allows it. */
 function broadcastToActors(frame: ServerFrame, sessionId: string): void {
 	const data = JSON.stringify(frame);
 	for (const c of actors(clients, (grantId) => host.shares.mayRespond(grantId, sessionId))) {
-		if (c.ws.readyState === WebSocket.OPEN) c.ws.send(data);
+		if (c.ws.readyState === WebSocket.OPEN) sendOrDrop(c.ws, data);
 	}
 }
 
 function broadcast(frame: ServerFrame, sessionId?: string): void {
 	const data = JSON.stringify(frame);
+	let whole: string | undefined;
 	for (const c of clients) {
 		if (!c.authed || c.ws.readyState !== WebSocket.OPEN) continue;
 		if (sessionId && !c.sessions.has(sessionId)) continue;
 		// Checked per frame, not at subscribe time only: a grant can be narrowed or revoked while the guest is connected.
 		if (!mayReceive(c.identity, sessionId, frame.type, (grantId, id) => host.shares.maySee(grantId, id))) continue;
-		c.ws.send(data);
+		if (!c.patches) {
+			const older = whole ?? asWholeList(frame, (id) => host.subagentsOf(id));
+			if (older) {
+				whole = typeof older === "string" ? older : JSON.stringify(older);
+				sendOrDrop(c.ws, whole);
+				continue;
+			}
+		}
+		sendOrDrop(c.ws, data);
 	}
 }
 
@@ -684,6 +695,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 					} else {
 						data = await host.call(frame.method, frame.params as never, client.identity ? { identity: client.identity } : undefined);
 						if (frame.method === "session.create" || frame.method === "session.open") client.sessions.add((data as { id: string }).id);
+						if (frame.method === "session.open" && (frame.params as { patches?: true }).patches) client.patches = true;
 					}
 					send(client, { type: "response", id: frame.id, ok: true, data });
 				} catch (err) {

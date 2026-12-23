@@ -20,6 +20,7 @@ const M = defineMessages({
 		cancel: "取消",
 		offline: "暂时连不上 Bambao 服务，显示的是上次的状态。本地功能不受影响。",
 		points: "积分",
+		topUp: "充值 / 订单",
 		checkin: "签到领积分",
 		checkedToday: "今天已签到",
 		streak: "连续 {n} 天，下次 +{r}",
@@ -58,6 +59,7 @@ const M = defineMessages({
 		cancel: "Cancel",
 		offline: "Cannot reach the Bambao service right now; showing the last known state. Local features are unaffected.",
 		points: "Points",
+		topUp: "Top up / orders",
 		checkin: "Check in for points",
 		checkedToday: "Checked in today",
 		streak: "{n}-day streak, next +{r}",
@@ -242,6 +244,9 @@ export function AccountView() {
 										<Coins className="size-3.5" /> {t("points")}: <b className="text-ink-100">{status.points ?? "—"}</b>
 									</div>
 								</div>
+								<Button variant="outline" onClick={() => void openExternal(`${status.portalUrl}/billing`)}>
+									<ExternalLink className="size-4" /> {t("topUp")}
+								</Button>
 							</div>
 							{checkin && (
 								<div className="flex flex-wrap items-center gap-3 border-t hairline pt-4">

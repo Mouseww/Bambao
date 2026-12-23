@@ -1,8 +1,8 @@
 import { pbkdf2 } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket, type WebSocketServer } from "ws";
-import { createSocketServers } from "../src/socket-servers.ts";
+import { asWholeList, createSocketServers, sendOrDrop } from "../src/socket-servers.ts";
 
 /** Keeps every libuv threadpool thread busy for a while, as slow disk or DNS work does. */
 function saturateThreadpool(): void {
@@ -53,5 +53,42 @@ describe("createSocketServers", () => {
 		serverSide.ping();
 		await new Promise((r) => serverSide.once("pong", r));
 		expect(Date.now() - sent).toBeLessThan(300);
+	});
+});
+
+describe("asWholeList", () => {
+	const run = (id: string) => ({ id, callId: id, agent: "scout", task: "t", state: "running" as const, background: false, startedAt: 0, stoppable: true });
+	const all = () => [run("a"), run("b")];
+
+	// An app released before `subagents_patch` ignores it: its cards for running subagents would never appear.
+	it("turns a patch into the whole list, under the event older clients know", () => {
+		const frame = asWholeList({ type: "event", sessionId: "s1", event: { type: "subagents_patch", runs: [run("b")] } }, all);
+		expect(frame).toEqual({ type: "event", sessionId: "s1", event: { type: "subagents_update", runs: all() } });
+	});
+
+	it("leaves every other frame alone", () => {
+		const runs = vi.fn(all);
+		expect(asWholeList({ type: "sessions.changed" }, runs)).toBeUndefined();
+		expect(asWholeList({ type: "event", sessionId: "s1", event: { type: "agent_start" } }, runs)).toBeUndefined();
+		expect(runs).not.toHaveBeenCalled();
+	});
+});
+
+describe("sendOrDrop", () => {
+	const socket = (bufferedAmount: number) => ({ bufferedAmount, send: vi.fn(), terminate: vi.fn() });
+
+	it("sends to a client that keeps up", () => {
+		const ws = socket(10);
+		expect(sendOrDrop(ws, "frame", 100)).toBe(true);
+		expect(ws.send).toHaveBeenCalledWith("frame");
+		expect(ws.terminate).not.toHaveBeenCalled();
+	});
+
+	// Unsent frames sit in this process's heap, so a viewer that stopped reading must not keep collecting them.
+	it("ends the socket of a client that is too far behind", () => {
+		const ws = socket(101);
+		expect(sendOrDrop(ws, "frame", 100)).toBe(false);
+		expect(ws.send).not.toHaveBeenCalled();
+		expect(ws.terminate).toHaveBeenCalled();
 	});
 });

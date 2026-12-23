@@ -106,6 +106,52 @@ describe("subagent tool", () => {
 		expect(rt.list()[0]).toMatchObject({ state: "failed", error: "503: No ready deployment" });
 	});
 
+	describe("updates to clients", () => {
+		const settle = () => new Promise((r) => setTimeout(r, 200));
+
+		// A long chat holds hundreds of runs with their briefs: resending all of them on every change ran the server out of memory.
+		it("carries only the runs that changed", async () => {
+			const { exec, emitted } = setup(async () => "ok");
+			await exec("old", { agent: "scout", task: "first" });
+			await settle();
+			emitted.length = 0;
+			await exec("new", { agent: "scout", task: "second" });
+			await settle();
+			expect(emitted.length).toBeGreaterThan(0);
+			expect(emitted.flat().map((r) => r.id)).toEqual(emitted.flat().map(() => "new#0"));
+		});
+
+		// The list goes out when a chat is opened: with whole briefs, hundreds of runs made that first screen megabytes big.
+		it("lists only the start of a long brief, and detail carries all of it", async () => {
+			const { exec, rt, emitted } = setup(async () => "ok");
+			const task = "核对".repeat(1000);
+			await exec("c", { agent: "scout", task });
+			await settle();
+			for (const run of [rt.list()[0]!, ...emitted.flat()]) expect(run.task).toBe(`${task.slice(0, 200)}…`);
+			expect(rt.detail("c#0").task).toBe(task);
+			expect(rt.detail("c#0").run.task).toBe(task);
+		});
+
+		it("sends nothing for streamed output that changes no run", async () => {
+			const g = gate();
+			let touch = () => {};
+			const { exec, emitted } = setup(async (_job, hooks) => {
+				touch = () => hooks.touch();
+				await g.p;
+				return "ok";
+			});
+			await exec("c", { agent: "scout", task: "t", background: true });
+			await settle();
+			emitted.length = 0;
+			touch();
+			await settle();
+			expect(emitted).toHaveLength(0);
+			g.open();
+			await settle();
+			expect(emitted.flat().map((r) => r.state)).toContain("completed");
+		});
+	});
+
 	describe("stall watchdog", () => {
 		const fast: Watchdog = { idleTimeoutMs: 60, toolIdleTimeoutMs: 400, idleCheckMs: 10 };
 		const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

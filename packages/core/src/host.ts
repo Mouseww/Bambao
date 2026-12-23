@@ -48,6 +48,7 @@ import {
 	type SessionSnapshot,
 	type SessionSummary,
 	type SessionWorktree,
+	type SubagentRun,
 	type DefaultModelSurface,
 	type SubscriptionModel,
 	type WorktreeSetting,
@@ -983,7 +984,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const subagents = new SubagentRuntime({
 			store: new AgentStore(this.pi?.agentDir ?? piAgentDir()),
 			cwd: () => session?.cwd ?? this.cwd,
-			emit: (runs) => this.listener.event(id, { type: "subagents_update", runs }),
+			emit: (runs) => this.listener.event(id, { type: "subagents_patch", runs }),
 			limits: () => this.subagentCaps(),
 			capacity: this.subagentSlots,
 			// `ask` on a subagent: one tool-less call with the model the side thread uses.
@@ -1160,6 +1161,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (tokens <= 0) return usage;
 		const window = usage.contextWindow > 0 ? usage.contextWindow : DEFAULT_CONTEXT_WINDOW;
 		return { ...usage, contextTokens: tokens, contextEstimated: true, contextWindow: window, contextPercent: Math.min(100, (tokens / window) * 100) };
+	}
+
+	/** Every subagent run of an open chat, as `session.open` lists them; none for a chat that is not open. */
+	subagentsOf(sessionId: string): SubagentRun[] {
+		return this.live.get(sessionId)?.subagents.list() ?? [];
 	}
 
 	private require(sessionId: string): LiveSession {

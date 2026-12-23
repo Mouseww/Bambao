@@ -94,6 +94,13 @@ describe("ToolBus", () => {
 		expect(end.result.details).toEqual({ n: 1 });
 	});
 
+	// A tool keeps this id with what it started (a subagent run): the chat finds it by the id of the call in its transcript.
+	it("runs a call under the id the agent knows it by, when the client says which", async () => {
+		await (await call("echo", { text: "hi" }, 1, { _meta: { "claudecode/toolUseId": "toolu_01" } })).json();
+		await (await call("echo", { text: "hi" }, 2)).json();
+		expect(events.map((e) => e.toolCallId)).toEqual(["toolu_01", "toolu_01", "bus-1", "bus-1"]);
+	});
+
 	it("turns thrown errors and isError results into isError", async () => {
 		tools = [
 			{ ...echo, name: "boom", execute: async () => { throw new Error("nope"); } },
