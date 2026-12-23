@@ -82,6 +82,9 @@ interface Client {
 }
 
 const clients = new Set<Client>();
+/** Set once the server is on its way out. */
+let stopping = false;
+const SHUTDOWN_LIMIT_MS = 10_000;
 /** A client further behind than this misses droppable stream messages (video frames) until it catches up. */
 const STREAM_BACKLOG = 2 * 1024 * 1024;
 const MAX_WATCHES = 64;
@@ -578,6 +581,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 	send(client, { type: "hello", protocol: PROTOCOL_VERSION, authRequired: access.mode !== "none", ...(login ? { login } : {}), local: access.local });
 	const authTimer = client.authed ? undefined : setTimeout(() => ws.close(4001, "auth timeout"), AUTH_TIMEOUT_MS);
 
+	const since = Date.now();
 	let alive = true;
 	ws.on("pong", () => {
 		alive = true;
@@ -602,7 +606,10 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 		ws.terminate();
 	});
 
-	ws.on("close", () => {
+	ws.on("close", (code) => {
+		// A page that is closed or reloaded says goodbye (1001, 1005). A local link that breaks without one, or never signs in, is a
+		// disconnect the user sees while this server is fine; nothing else would tell.
+		if (access.local && !stopping && (code === 1006 || code === 4001)) console.warn(`[prometheus] 本机客户端连接异常断开：代码 ${code}，已连接 ${Math.round((Date.now() - since) / 1000)} 秒，${client.authed ? "已登录" : "未完成登录"}`);
 		clearTimeout(authTimer);
 		clearInterval(heartbeat);
 		clients.delete(client);
@@ -775,6 +782,11 @@ listenReachable(main, listenPort, HOST, (port) => {
 });
 
 async function shutdown(): Promise<void> {
+	if (stopping) return;
+	stopping = true;
+	// Every client is cut off from here on. A cleanup that hangs would keep the process alive but unreachable, and the desktop app only
+	// restarts a server that is gone.
+	setTimeout(() => process.exit(0), SHUTDOWN_LIMIT_MS).unref();
 	for (const c of clients) c.ws.close(1001, "server shutdown");
 	main.close();
 	tunnel.stop();
@@ -784,7 +796,10 @@ async function shutdown(): Promise<void> {
 	await host.dispose().catch(() => {});
 	process.exit(0);
 }
-process.on("SIGINT", shutdown);
+// The desktop app never stops its server with Ctrl+C, but any tool an agent runs shares the server's hidden console on Windows, and a
+// Ctrl+C it sends there reaches this process too.
+if (process.env.BAMBAO_PARENT_WATCH === "1") process.on("SIGINT", () => console.warn("[prometheus] 收到 Ctrl+C（来自服务端运行的某个工具），已忽略"));
+else process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 // Desktop shell holds our stdin; when it exits (even if killed) the pipe closes and we follow.
 if (process.env.BAMBAO_PARENT_WATCH === "1") {

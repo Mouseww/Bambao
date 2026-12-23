@@ -15,6 +15,7 @@ import { RuleSet, builtinRules, validateRule, type Rule } from "./engine/rules.t
 import { MappingStore, loadOrCreateKey } from "./engine/store.ts";
 import { desensitizeJson, desensitizeString, parseJson, restoreAssistantMessage, restoreInPlace } from "./engine/walk.ts";
 import { relayWanted, veilPolicy } from "./policy.ts";
+import { directBaseUrl, gatewayAddress, relayedBaseUrl } from "./proxy/gateway-routes.ts";
 import { createRestorer, redactBuffer, VeilRelay } from "./proxy/relay.ts";
 import { parseProxyUrl, type ProxySettings } from "./proxy/transport.ts";
 
@@ -66,7 +67,10 @@ export default definePlugin({
 
 		const relay = new VeilRelay({
 			host: "127.0.0.1",
-			port: configFile.get().relayPort,
+			// Read at every start, so a port changed in the panel is the one it listens on.
+			get port() {
+				return configFile.get().relayPort;
+			},
 			rules: () => ruleset,
 			store,
 			proxy: () => configFile.get().proxy,
@@ -74,6 +78,7 @@ export default definePlugin({
 			regionNeutral: () => configFile.get().regionNeutral,
 			bodyLimitBytes: () => 32 * 1024 * 1024,
 			routes: () => configFile.get().routes,
+			gatewayUpstream: (id) => gatewayAddress(ctx.gateways(), id),
 			defaultUpstream: () => configFile.get().upstream,
 			egress: () => configFile.get().relay,
 			log: { info: (m) => ctx.log.info(m), warn: (m) => ctx.log.warn(m), error: (m) => ctx.log.error(m) },
@@ -162,22 +167,27 @@ export default definePlugin({
 		/**
 		 * Points every enabled gateway at the local relay, so requests physically leave through the
 		 * configured proxy. `registerProvider` with only a `baseUrl` overrides an existing provider's
-		 * address; the API key and models stay as Bambao registered them.
+		 * address; the API key and models stay as Bambao registered them. PI keeps an override until it is replaced, for every
+		 * chat, so switching the exit proxy off has to put the real addresses back.
 		 */
+		const relayed = new Set<string>();
+		let disposed = false;
 		const syncGatewayRoutes = (pi: {
 			registerProvider: (name: string, config: Record<string, unknown>) => void;
 		}): void => {
-			const cfg = configFile.get();
+			const cfg = { relay: configFile.get().relay && !disposed };
 			const status = relay.status();
-			if (!cfg.relay || !status.running) return;
+			// On but not listening: keep the relay address, so requests fail instead of leaving without the exit proxy.
+			if (cfg.relay && !status.running) return;
 			for (const gateway of ctx.gateways()) {
-				if (gateway.enabled === false) continue;
-				// The SDKs append their own path, so a base URL already ending in /v1 must not keep it.
-				const base = gateway.format === "anthropic-messages" ? status.baseUrl : `${status.baseUrl}/v1`;
+				if (gateway.enabled === false || !gateway.baseUrl) continue;
+				if (!cfg.relay && !relayed.has(gateway.id)) continue;
+				const base = cfg.relay ? relayedBaseUrl(status.baseUrl, gateway.id) : directBaseUrl(gateway);
 				try {
 					pi.registerProvider(gateway.id, { baseUrl: base });
+					if (cfg.relay) relayed.add(gateway.id);
 				} catch (err) {
-					ctx.log.warn(`无法把网关 ${gateway.id} 指向转发端口：${err instanceof Error ? err.message : String(err)}`);
+					ctx.log.warn(`无法更新网关 ${gateway.id} 的地址：${err instanceof Error ? err.message : String(err)}`);
 				}
 			}
 		};
@@ -201,7 +211,14 @@ export default definePlugin({
 			// Outside PI (Claude Code, Codex, ...) the gateway relay hook above already redacts requests and
 			// restores responses, so the PI-only routing and message rewrite are skipped there.
 			const outsidePi = (pi as unknown as { bambaoExternal?: boolean }).bambaoExternal === true;
-			if (!outsidePi) syncGatewayRoutes(pi as unknown as { registerProvider: (name: string, config: Record<string, unknown>) => void });
+			if (!outsidePi) {
+				const routes = pi as unknown as { registerProvider: (name: string, config: Record<string, unknown>) => void };
+				syncGatewayRoutes(routes);
+				// Switched off as a whole: the plugin is disposed, then open chats reload without it. This is its last word there.
+				pi.on("session_shutdown", () => {
+					if (disposed) syncGatewayRoutes(routes);
+				});
+			}
 
 			// Outbound: replace secrets with placeholders, and neutralise region-bearing headers.
 			pi.on("before_provider_request", (event) => {
@@ -400,6 +417,7 @@ export default definePlugin({
 		// (`apps/web/src/components/VeilView.tsx`), so it inherits the host's skin and theme directly.
 
 		ctx.onDispose(async () => {
+			disposed = true;
 			await relay.stop();
 			await store.flush();
 			await configFile.flush();

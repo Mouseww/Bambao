@@ -37,6 +37,7 @@ import { PiRuntimeSession } from "./pi-session.ts";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { readQuota, readQuotaWithToken, tokenOf } from "./subscription-quota.ts";
 import { SubscriptionLogins } from "./subscriptions.ts";
+import { PackageInstallLimit } from "./bounded-resolve.ts";
 import { MultiAccountStorage } from "./subscription-accounts.ts";
 import { geminiCliProvider } from "./gemini-cli/provider.ts";
 import { antigravityProvider } from "./antigravity/provider.ts";
@@ -365,6 +366,7 @@ export class PiRuntime implements AgentRuntime {
 	// ---------- sessions ----------
 
 	private readonly discovery = new Map<string, { at: number; value: unknown }>();
+	private readonly packageInstalls = new PackageInstallLimit();
 
 	/** Forgets what resource discovery found, so the next session sees new or removed skills and packages at once. */
 	invalidateDiscovery(): void {
@@ -390,7 +392,9 @@ export class PiRuntime implements AgentRuntime {
 			const hit = this.discovery.get(key);
 			return hit && Date.now() - hit.at < DISCOVERY_TTL_MS ? hit : undefined;
 		};
-		const resolve = pm.resolve.bind(pm);
+		const original = pm.resolve.bind(pm);
+		// Stays for later reloads too: they install missing packages just the same.
+		const resolve = (...args: unknown[]): Promise<unknown> => (args.length ? original(...args) : this.packageInstalls.run(original));
 		const updateSkills = l.updateSkillsFromPaths.bind(loader);
 		pm.resolve = (...args: unknown[]) => {
 			if (args.length) return resolve(...args);
@@ -414,7 +418,7 @@ export class PiRuntime implements AgentRuntime {
 			this.discovery.set(key, { at: Date.now(), value: { skills: l.skills, diagnostics: l.skillDiagnostics } });
 		};
 		return () => {
-			delete (pm as { resolve?: unknown }).resolve;
+			pm.resolve = resolve;
 			delete (l as { updateSkillsFromPaths?: unknown }).updateSkillsFromPaths;
 		};
 	}

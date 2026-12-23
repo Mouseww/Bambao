@@ -22,6 +22,7 @@ const M = defineMessages({
 		installing: "安装中…",
 		queued: "排队中…",
 		installedBadge: "已安装",
+		reinstall: "重新安装",
 		remove: "卸载",
 		removing: "卸载中…",
 		confirmRemove: "卸载 {name}？",
@@ -72,6 +73,7 @@ const M = defineMessages({
 		installing: "Installing…",
 		queued: "Queued…",
 		installedBadge: "Installed",
+		reinstall: "Reinstall",
 		remove: "Remove",
 		removing: "Removing…",
 		confirmRemove: "Remove {name}?",
@@ -119,6 +121,9 @@ const npmName = (source: string): string | undefined => {
 	const at = spec.lastIndexOf("@");
 	return at > 0 ? spec.slice(0, at) : spec;
 };
+
+/** Sources the install call accepts; a local folder that went missing cannot be fetched again. */
+const canFetch = (source: string): boolean => /^(npm:|git:|https:\/\/)/.test(source);
 
 const isActive = (j: PackageJob) => j.status === "queued" || j.status === "running";
 
@@ -240,7 +245,7 @@ export function MarketView() {
 		if (tab === "discover" && results.length === 0 && !searching && !searchError) void runSearch(query, 0);
 	}, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
-	const installedNames = useMemo(() => new Set(installed.flatMap((p) => [npmName(p.source), p.name]).filter(Boolean)), [installed]);
+	const installedNames = useMemo(() => new Set(installed.filter((p) => p.installed).flatMap((p) => [npmName(p.source), p.name]).filter(Boolean)), [installed]);
 	const updatable = useMemo(() => new Set(updates.map((u) => u.source)), [updates]);
 
 	const install = (source: string, label: string) => startPackageJob("install", { source, label });
@@ -317,6 +322,7 @@ export function MarketView() {
 									{installed.map((p) => {
 										const removing = activeFor("remove", p.source);
 										const updating = activeFor("update", p.source) ?? activeFor("update", "*");
+										const installing = activeFor("install", p.source);
 										return (
 											<div key={`${p.scope}:${p.source}`} className="animate-rise rounded-xl border hairline bg-ink-900/60 p-4">
 												<div className="flex flex-wrap items-center gap-2">
@@ -331,7 +337,13 @@ export function MarketView() {
 																{updating ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUpCircle className="size-4" />} {updating ? t("updating") : t("update")}
 															</Button>
 														)}
-														<Button variant="danger" disabled={busy || p.scope !== "user"} onClick={() => remove(p)}>
+														{/* Not held back by other jobs: they queue, so several missing packages can be clicked one after another. */}
+													{!p.installed && p.scope === "user" && canFetch(p.source) && (
+														<Button variant="outline" disabled={!!installing} onClick={() => void install(p.source, p.name)}>
+															{installing ? <LoaderCircle className="size-4 animate-spin" /> : <Download className="size-4" />} {installing ? t(installing.status === "queued" ? "queued" : "installing") : t("reinstall")}
+														</Button>
+													)}
+													<Button variant="danger" disabled={busy || p.scope !== "user"} onClick={() => remove(p)}>
 															{removing ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />} {removing ? t("removing") : t("remove")}
 														</Button>
 													</span>

@@ -11,7 +11,7 @@
  * If step 4 cannot run (the mapping table failed), the relay answers 502 rather than passing a
  * response full of `{{PHONE_…}}` to the caller. Nothing leaves the machine that was not scanned.
  */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { type ClientRequest, createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -21,6 +21,7 @@ import { RestoreWindow } from "../engine/sliding.ts";
 import { findPlaceholders } from "../engine/placeholder.ts";
 import type { MappingStore } from "../engine/store.ts";
 import { desensitizeJson, desensitizeString, parseJson, restoreJson, restoreString } from "../engine/walk.ts";
+import { matchGatewayRoute } from "./gateway-routes.ts";
 import { proxyAgent, type ProxySettings } from "./transport.ts";
 import { matchVeilRoute, type VeilUpstreamOverride } from "./veil-routes.ts";
 
@@ -38,12 +39,14 @@ export interface RelayOptions {
 	bodyLimitBytes: () => number;
 	/** gateway id -> real upstream base URL, so a bare-path request finds its destination. */
 	routes: () => Record<string, string>;
+	/** Real base URL of an enabled gateway, for requests to `/__gateway/<id>/...`. */
+	gatewayUpstream?: (id: string) => string | undefined;
 	/** Fallback upstream when no route matches. */
 	defaultUpstream: () => string;
 	/**
 	 * Whether the legacy egress relay mode (出口代理) is on. Only then does the relay honour
 	 * `x-veil-upstream`, absolute request URLs and the gateway route table; with redaction alone it
-	 * serves the fixed `/__veil/<key>` routes and nothing else, so it cannot be used as an open proxy.
+	 * serves the fixed `/__veil/<key>` and `/__gateway/<id>` routes and nothing else, so it cannot be used as an open proxy.
 	 */
 	egress: () => boolean;
 	/** Replaces the upstream of a `/__veil/<key>` route (tests point it at a local server). */
@@ -161,9 +164,12 @@ export class VeilRelay {
 		// DNS rebinding: a web page that resolves its own name to 127.0.0.1 still sends its own Host.
 		if (!this.isLoopbackHost(req.headers.host)) return jsonError(res, 403, "拒绝：只接受本机地址的请求");
 		const veil = matchVeilRoute(splitPath(req.url ?? "/").path, this.options.upstreamOverride);
+		const gateway = matchGatewayRoute(splitPath(req.url ?? "/").path);
 		if (veil && !veil.upstream) return jsonError(res, 404, `未知的面罩路由：${veil.key}`);
-		// Free-form forwarding is the egress relay's job; with redaction alone only `/__veil/<key>` routes exist.
-		if (!veil && !this.options.egress() && !this.options.upstreamOverride) return jsonError(res, 403, "出口代理未开启：只接受面罩路由");
+		if (gateway && !this.options.gatewayUpstream?.(gateway.id)) return jsonError(res, 404, `网关已删除或停用：${gateway.id}`);
+		// Free-form forwarding is the egress relay's job; with redaction alone only the fixed routes exist. A gateway's own
+		// route stays open: a reply being written when the exit proxy is switched off still uses it.
+		if (!veil && !gateway && !this.options.egress() && !this.options.upstreamOverride) return jsonError(res, 403, "出口代理未开启：只接受面罩路由");
 		const { host, port, secure, path, query } = this.resolveTarget(req);
 		const method = req.method ?? "GET";
 		const upstream = `${secure ? "https" : "http"}://${host}${port ? `:${port}` : ""}`;
@@ -199,29 +205,43 @@ export class VeilRelay {
 		}
 
 		const requestFn = secure ? httpsRequest : httpRequest;
-		const request = requestFn(
-			{
-				host,
-				port,
-				path: query ? `${path}?${query}` : path,
-				method,
-				headers,
-				agent: this.agentFor(proxy, secure),
-				servername: host,
-			},
-			(upstreamRes) => this.pipeResponse(upstreamRes, res, { method, path, upstream, types, started }),
-		);
-
-		request.on("error", (err) => {
-			if (!res.headersSent) jsonError(res, 502, `连接上游失败：${err.message}`);
-			else res.end();
-		});
+		const send = (): ClientRequest => {
+			let answered = false;
+			const request = requestFn(
+				{
+					host,
+					port,
+					path: query ? `${path}?${query}` : path,
+					method,
+					headers,
+					agent: this.agentFor(proxy, secure),
+					servername: host,
+				},
+				(upstreamRes) => {
+					answered = true;
+					this.pipeResponse(upstreamRes, res, { method, path, upstream, types, started });
+				},
+			);
+			request.on("error", (err: NodeJS.ErrnoException) => {
+				// A kept connection the upstream had already dropped: nothing was answered, so ask again. Each try uses up one
+				// dead connection and a new one is never retried, so this ends.
+				const stale = request.reusedSocket && !answered && (err.code === "ECONNRESET" || err.code === "EPIPE");
+				if (stale && !res.destroyed) {
+					current = send();
+					return;
+				}
+				if (!res.headersSent) jsonError(res, 502, `连接上游失败：${err.message}`);
+				else res.end();
+			});
+			if (body.length > 0) request.write(body);
+			request.end();
+			return request;
+		};
+		let current = send();
 		// Client hung up first; stop the upstream request too.
 		res.on("close", () => {
-			if (!res.writableFinished) request.destroy();
+			if (!res.writableFinished) current.destroy();
 		});
-		if (body.length > 0) request.write(body);
-		request.end();
 	}
 
 	/** True when the Host header names this listener on a loopback name: 127.0.0.1, localhost or [::1]. */
@@ -323,7 +343,8 @@ export class VeilRelay {
 	/**
 	 * Upstream target for a forwarded request.
 	 *
-	 * The SDKs request bare paths (`/v1/messages`), so the destination comes from, in order:
+	 * A gateway's own route (`/__gateway/<id>/...`, what PI is pointed at) names its destination. For a bare path
+	 * (`/v1/messages`, a client set up by hand) it comes from, in order:
 	 * an `x-veil-upstream` header (tests and manual calls), an absolute request URL, or the
 	 * gateway route table configured when the relay was switched on. A native `/__veil/<key>/...` route
 	 * (an external runtime launched with 隐私面罩 on) comes before all of them.
@@ -332,9 +353,9 @@ export class VeilRelay {
 		const raw = req.url ?? "/";
 		const veil = this.veilTarget(raw);
 		if (veil) return veil;
-		const routeFor = (url: URL) => {
+		const routeFor = (url: URL, path = splitPath(raw).path) => {
 			const secure = url.protocol === "https:";
-			const { path, query } = splitPath(raw);
+			const { query } = splitPath(raw);
 			return {
 				host: url.hostname,
 				port: Number(url.port) || (secure ? 443 : 80),
@@ -343,6 +364,10 @@ export class VeilRelay {
 				query,
 			};
 		};
+
+		const gateway = matchGatewayRoute(splitPath(raw).path);
+		const address = gateway && safeUrl(this.options.gatewayUpstream?.(gateway.id) ?? "");
+		if (gateway && address) return routeFor(address, gateway.rest);
 
 		const explicit = req.headers["x-veil-upstream"];
 		if (explicit) {
