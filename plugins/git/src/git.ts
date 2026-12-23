@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { GitBranch, GitChangedFile, GitCommit, GitDiff, GitFileChange, GitRange, GitStatus } from "@bambao/protocol";
 
@@ -259,41 +260,51 @@ async function untrackedFiles(dir: string): Promise<string[]> {
 	return r.code === 0 ? r.stdout.split("\0").filter(Boolean) : [];
 }
 
+/** How many untracked files are read at once: enough to be quick, few enough to leave the file thread pool to others. */
+const READ_BATCH = 16;
+
+/** One untracked file as a change, or null when it is gone or unreadable. */
+async function untrackedChange(dir: string, rel: string): Promise<GitChangedFile | null> {
+	let added = 0;
+	let binary = false;
+	try {
+		const abs = join(dir, rel);
+		if ((await stat(abs)).size > MAX_UNTRACKED) binary = true;
+		else {
+			const buf = await readFile(abs);
+			binary = buf.includes(0);
+			if (!binary) added = buf.length === 0 ? 0 : buf.toString("utf8").split("\n").length - (buf[buf.length - 1] === 0x0a ? 1 : 0);
+		}
+	} catch {
+		return null;
+	}
+	return { path: norm(rel), status: "A", added, deleted: 0, binary };
+}
+
 /**
  * Uncommitted changes against HEAD (plus untracked files), optionally limited to `only` paths.
  * `only` may be absolute or relative to `cwd`; paths outside the workspace are ignored.
+ * A workspace can hold many thousands of untracked files: only the wanted ones are read, and never synchronously.
  */
 export async function changes(dir: string, only?: string[], cwd?: string): Promise<GitChangedFile[]> {
-	const base = (await hasCommit(dir, "HEAD")) ? "HEAD" : EMPTY_TREE;
-	const [tracked, fresh] = await Promise.all([changedFiles(dir, [base]), untrackedFiles(dir)]);
-	const all = [...tracked];
-	const seen = new Set(tracked.map((f) => f.path));
-	for (const rel of fresh) {
-		if (seen.has(rel)) continue;
-		let added = 0;
-		let binary = false;
-		try {
-			const abs = join(dir, rel);
-			if (statSync(abs).size > MAX_UNTRACKED) binary = true;
-			else {
-				const buf = readFileSync(abs);
-				binary = buf.includes(0);
-				if (!binary) added = buf.length === 0 ? 0 : buf.toString("utf8").split("\n").length - (buf[buf.length - 1] === 0x0a ? 1 : 0);
-			}
-		} catch {
-			continue;
-		}
-		all.push({ path: norm(rel), status: "A", added, deleted: 0, binary });
-	}
-	if (!only) return all.sort((a, b) => a.path.localeCompare(b.path));
 	const fold = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
-	const want = new Set<string>();
-	for (const p of only) {
+	const want = only ? new Set<string>() : undefined;
+	for (const p of only ?? []) {
 		if (typeof p !== "string" || !p) continue;
 		const rel = norm(relative(dir, isAbsolute(p) ? p : resolve(cwd && isAbsolute(cwd) ? cwd : dir, p)));
-		if (rel && !rel.startsWith("..") && !isAbsolute(rel)) want.add(fold(rel));
+		if (rel && !rel.startsWith("..") && !isAbsolute(rel)) want?.add(fold(rel));
 	}
-	return all.filter((f) => want.has(fold(f.path))).sort((a, b) => a.path.localeCompare(b.path));
+	const wanted = (path: string) => !want || want.has(fold(path));
+	const base = (await hasCommit(dir, "HEAD")) ? "HEAD" : EMPTY_TREE;
+	const [tracked, fresh] = await Promise.all([changedFiles(dir, [base]), untrackedFiles(dir)]);
+	const seen = new Set(tracked.map((f) => f.path));
+	const all = tracked.filter((f) => wanted(f.path));
+	const pending = fresh.filter((rel) => !seen.has(rel) && wanted(rel));
+	for (let i = 0; i < pending.length; i += READ_BATCH) {
+		const batch = await Promise.all(pending.slice(i, i + READ_BATCH).map((rel) => untrackedChange(dir, rel)));
+		for (const file of batch) if (file) all.push(file);
+	}
+	return all.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Diff of one file against HEAD, including files git does not track yet. */
