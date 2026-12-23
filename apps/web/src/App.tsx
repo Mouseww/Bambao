@@ -15,7 +15,7 @@ import { ConnectScreen } from "./components/ConnectScreen.tsx";
 import { AgentSetup } from "./components/AgentSetup.tsx";
 import { SetupScreen } from "./components/SetupScreen.tsx";
 import { AppDialogHost } from "./components/AppDialog.tsx";
-import { ConnectionBanner, type Recovery } from "./components/ConnectionBanner.tsx";
+import { ConnectionBanner } from "./components/ConnectionBanner.tsx";
 import { ContextMenuHost } from "./components/ContextMenuHost.tsx";
 import { DialogHost } from "./components/DialogHost.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
@@ -31,7 +31,8 @@ import { UpdateDialog } from "./components/UpdateDialog.tsx";
 import type { BackendTarget } from "./lib/client.ts";
 import { BambaoClient } from "./lib/client.ts";
 import { BACK_LAYER, useBackLayer } from "./lib/back.ts";
-import { BACKEND_RESTARTED_EVENT, clearSession, discoverBackend, establishCookie, isDesktopShell, parseSetupNeeded, restartLocalBackend, type SetupComponent, saveMode, saveSession, startLocal } from "./lib/backend.ts";
+import { BACKEND_RESTARTED_EVENT, clearSession, discoverBackend, establishCookie, isDesktopShell, parseSetupNeeded, restartLocal, restartLocalBackend, type SetupComponent, saveMode, saveSession } from "./lib/backend.ts";
+import { type Recovery, watchLocalBackend } from "./lib/localRecovery.ts";
 import { bindClient, openSession, pluginActive, setSpace, setView, toggleWorkbenchKind, useStore } from "./lib/store.ts";
 import { CONNECT_EVENT } from "./lib/platforms.ts";
 import { usePrefs } from "./lib/prefs.ts";
@@ -428,37 +429,29 @@ export function App() {
 		};
 	}, [target]);
 
-	// A local backend that died (crash, killed, out of memory) never comes back by reconnecting: the port is gone and the token was
-	// one-time. After a few seconds without an answer, ask the shell whether its process still runs and start a fresh one only if
-	// not. (Not an HTTP check from the page: that is a cross-origin read the server never allows, so it always said "dead" and a
-	// short drop killed a healthy server.)
+	// While this app's own server cannot be reached, ask the shell whether its process still runs and start a fresh one only if not.
+	// (Not an HTTP check from the page: that is a cross-origin read the server never allows, so it always said "dead" and a short
+	// drop killed a healthy server.) `down` covers the whole outage on purpose: each reconnect attempt flips `conn` between
+	// "closed" and "connecting", and that must not cancel a restart under way.
 	// The installer deliberately stops the backend to release locked files.
 	const installingUpdate = useUpdater((s) => s.phase === "installing" && s.downloaded);
 	const [recovery, setRecovery] = useState<Recovery>({ state: "idle" });
+	const down = conn === "closed" || conn === "connecting";
 	useEffect(() => {
-		if (focusHost || installingUpdate || !target || target.label !== "local" || conn !== "closed") {
-			if (conn === "open") setRecovery({ state: "idle" });
-			return;
-		}
-		let dead = false;
-		const timer = window.setTimeout(async () => {
-			const { invoke } = await import("@tauri-apps/api/core");
-			const alive = await invoke<boolean>("local_backend_alive").catch(() => false);
-			if (dead || alive) return;
-			setRecovery({ state: "restarting" });
-			try {
-				await invoke("stop_local_backend");
-				const next = await startLocal();
-				if (!dead) setTarget(next);
-			} catch (err) {
-				if (!dead) setRecovery({ state: "failed", error: err instanceof Error ? err.message : String(err) });
-			}
-		}, 5000);
-		return () => {
-			dead = true;
-			window.clearTimeout(timer);
-		};
-	}, [target, conn, installingUpdate, recovery.state === "failed"]);
+		if (conn === "open") setRecovery({ state: "idle" });
+	}, [conn]);
+	useEffect(() => {
+		if (focusHost || installingUpdate || !target || target.label !== "local" || !down) return;
+		return watchLocalBackend({
+			alive: async () => {
+				const { invoke } = await import("@tauri-apps/api/core");
+				return invoke<boolean>("local_backend_alive").catch(() => false);
+			},
+			restart: restartLocal,
+			onState: setRecovery,
+			onTarget: setTarget,
+		});
+	}, [target, down, installingUpdate]);
 
 	// No agent runtime works yet (the installer carries none): offer to install one, PI preselected. Any usable one ends it.
 	const [agentSkipped, setAgentSkipped] = useState(false);

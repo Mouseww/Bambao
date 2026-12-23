@@ -1,5 +1,6 @@
 import { LoaderCircle, WifiOff } from "lucide-react";
 import { defineMessages, useT } from "../lib/i18n.ts";
+import type { Recovery } from "../lib/localRecovery.ts";
 import { useStore } from "../lib/store.ts";
 
 const M = defineMessages({
@@ -18,9 +19,6 @@ const M = defineMessages({
 		retry: "Retry now",
 	},
 });
-
-/** What the app is doing about a dead local backend: nothing, restarting it, or having failed to. */
-export type Recovery = { state: "idle" | "restarting" } | { state: "failed"; error: string };
 
 /** Always-visible notice while the socket is down, so a click that cannot work is never met with silence. */
 export function ConnectionBanner({ recovery }: { recovery: Recovery }) {

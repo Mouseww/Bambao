@@ -1,4 +1,5 @@
 import "./legacy-env.ts";
+import "./node-exe.ts";
 import "./proxy-env.ts";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -28,17 +29,21 @@ import {
 	verifySession,
 } from "./network.ts";
 import { actors, type CredentialResult, mayReceive } from "./auth.ts";
+import { listenReachable } from "./listen.ts";
 import { isLoopbackAddress, originAllowed, parseCookies, tokensEqual } from "./security.ts";
 import { defaultWebRoot, serveStatic } from "./static.ts";
 import { FixedTunnel } from "./fixed-tunnel.ts";
 import { QuickTunnel } from "./tunnel.ts";
 import { asWholeList, createSocketServers, sendOrDrop } from "./socket-servers.ts";
+import { watchStalls } from "./stall-watch.ts";
 import { pickPeerBase } from "./peer-address.ts";
 import { PeerAccessHub, isPeerMcpPath, PEER_MCP_PATH } from "./peer-access.ts";
 import { isWebMcpPath, WebAccess } from "./web-access.ts";
 
 const HOST = process.env.BAMBAO_HOST ?? "127.0.0.1";
 const PORT = Number(process.env.BAMBAO_PORT ?? 7420);
+/** Where the desktop app's previous server was: taking the same port again lets the open page simply reconnect. Only a wish, for a system-chosen port. */
+const PREFERRED_PORT = PORT === 0 ? Number(process.env.BAMBAO_PREFERRED_PORT) || 0 : 0;
 const TOKEN = process.env.BAMBAO_TOKEN ?? "";
 const WEB_ROOT = process.env.BAMBAO_WEB_ROOT ?? defaultWebRoot(dirname(fileURLToPath(import.meta.url)));
 const EXTRA_ORIGINS = new Set((process.env.BAMBAO_ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
@@ -709,18 +714,13 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 	}
 });
 
-// A stalled main thread (heavy synchronous work) shows up on clients as a dropped or unresponsive link; say so in the log, with how long.
-{
-	const TICK_MS = 1_000;
-	const STALL_LOG_MS = 2_000;
-	let last = Date.now();
-	setInterval(() => {
-		const now = Date.now();
-		const stall = now - last - TICK_MS;
-		last = now;
-		if (stall >= STALL_LOG_MS) console.error(`[prometheus] 主线程卡顿 ${stall}ms（此期间所有连接无响应）`);
-	}, TICK_MS).unref();
-}
+watchStalls();
+
+// The desktop shell saw the previous server die on its own (out of memory, killed by another program) and says how: that server could
+// not write it down itself.
+const lastExit = process.env.BAMBAO_LAST_EXIT;
+delete process.env.BAMBAO_LAST_EXIT;
+if (lastExit) console.error(`[prometheus] 本地服务端意外退出，已重新启动。退出状态：${lastExit}`);
 
 // A stray error from a plugin or an agent must not take the whole server (and every connection) down.
 process.on("uncaughtException", (err) => console.error("[prometheus] uncaughtException", err));
@@ -731,7 +731,23 @@ process.on("unhandledRejection", (err) => console.error("[prometheus] unhandledR
 const LISTEN_RETRY_MS = 1000;
 const LISTEN_RETRY_MAX = 30;
 let listenAttempts = 0;
+const PREFERRED_RETRY_MS = 300;
+const PREFERRED_RETRY_MAX = 10;
+let listenPort = PREFERRED_PORT || PORT;
 main.on("error", (err: NodeJS.ErrnoException) => {
+	if (listenPort !== PORT) {
+		// The app stops its old server before starting this one, so whoever still holds the port is another program: leave it alone.
+		if (err.code === "EADDRINUSE" && listenAttempts < PREFERRED_RETRY_MAX) {
+			listenAttempts++;
+			setTimeout(() => main.listen(listenPort, HOST), PREFERRED_RETRY_MS);
+			return;
+		}
+		console.warn(`[prometheus] 原端口 ${listenPort} 不可用（${err.code}），改用新端口`);
+		listenPort = PORT;
+		listenAttempts = 0;
+		main.listen(PORT, HOST);
+		return;
+	}
 	if (err.code === "EADDRINUSE" && listenAttempts < LISTEN_RETRY_MAX) {
 		listenAttempts++;
 		console.error(`[prometheus] 端口 ${PORT} 被占用，${LISTEN_RETRY_MS}ms 后重试 (${listenAttempts}/${LISTEN_RETRY_MAX})`);
@@ -742,9 +758,8 @@ main.on("error", (err: NodeJS.ErrnoException) => {
 	process.exit(1);
 });
 
-main.listen(PORT, HOST, () => {
-	const addr = main.address();
-	mainPort = addr && typeof addr === "object" ? addr.port : PORT;
+listenReachable(main, listenPort, HOST, (port) => {
+	mainPort = port;
 	const url = `http://${HOST.includes(":") ? `[${HOST}]` : HOST}:${mainPort}`;
 	console.log(`[prometheus] 已启动 ${url}  (鉴权: ${TOKEN ? "令牌" : "仅本机"})`);
 	// Machine-readable line for the desktop shell to detect readiness.

@@ -56,6 +56,20 @@ export function isDesktopShell(): boolean {
 	return isTauri() && !isAndroid();
 }
 
+let restarting: Promise<BackendTarget> | undefined;
+
+/** Replaces the desktop app's own server with a fresh one. Callers that overlap share one restart instead of killing each other's server. */
+export function restartLocal(): Promise<BackendTarget> {
+	restarting ??= (async () => {
+		const { invoke } = await import("@tauri-apps/api/core");
+		await invoke("stop_local_backend");
+		return startLocal();
+	})().finally(() => {
+		restarting = undefined;
+	});
+	return restarting;
+}
+
 /** Fired with the new local `BackendTarget` after `restartLocalBackend`; the app reconnects to it. */
 export const BACKEND_RESTARTED_EVENT = "bambao:backend-restarted";
 
@@ -64,9 +78,7 @@ export const BACKEND_RESTARTED_EVENT = "bambao:backend-restarted";
  * packages when it starts. Desktop only.
  */
 export async function restartLocalBackend(): Promise<void> {
-	const { invoke } = await import("@tauri-apps/api/core");
-	await invoke("stop_local_backend");
-	const target = await startLocal();
+	const target = await restartLocal();
 	window.dispatchEvent(new CustomEvent<BackendTarget>(BACKEND_RESTARTED_EVENT, { detail: target }));
 }
 

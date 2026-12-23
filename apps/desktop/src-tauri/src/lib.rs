@@ -12,6 +12,8 @@ mod runtimes;
 #[cfg(desktop)]
 mod legacy_id;
 #[cfg(windows)]
+mod server_exe;
+#[cfg(windows)]
 mod win_frame;
 
 /// What the updater plugin's own `check` returns, so the JS `Update` class can drive the download and install.
@@ -71,7 +73,18 @@ struct Backend {
     child: Arc<Mutex<Option<Child>>>,
     /// Set once the page asks for the local server; a prestarted server nobody asked for is stopped again.
     requested: Arc<AtomicBool>,
+    /// Address and token of the last server that came up. A restarted one takes them over, so the open page just reconnects.
+    last: Arc<Mutex<Option<BackendInfo>>>,
+    /// The last lines the server printed to stderr.
+    stderr: Arc<Mutex<Vec<String>>>,
+    /// How the previous server ended when nobody stopped it. The next one writes it to the error log: a server that runs out of
+    /// memory or is killed from outside cannot log that itself.
+    crash: Arc<Mutex<Option<String>>>,
 }
+
+const STDERR_LINES: usize = 40;
+/// Characters kept per line: the lines travel in an environment variable, whose size is limited.
+const STDERR_LINE_CHARS: usize = 200;
 
 impl Backend {
     fn new() -> Self {
@@ -79,6 +92,9 @@ impl Backend {
             status: Arc::new((Mutex::new(Status::Idle), Condvar::new())),
             child: Arc::new(Mutex::new(None)),
             requested: Arc::new(AtomicBool::new(false)),
+            last: Arc::new(Mutex::new(None)),
+            stderr: Arc::new(Mutex::new(Vec::new())),
+            crash: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -121,6 +137,11 @@ impl Backend {
 
     fn kill(&self) {
         if let Some(mut child) = self.child.lock().unwrap().take() {
+            // Already gone before anyone stopped it: remember how.
+            if let Ok(Some(status)) = child.try_wait() {
+                let lines = self.stderr.lock().unwrap().join("\n");
+                *self.crash.lock().unwrap() = Some(format!("{status}\n{lines}").trim().to_string());
+            }
             // The server's own children (MCP servers, plugin scripts, tools run with the bundled node) would outlive a plain
             // kill and keep node.exe and native modules locked, so an update could not overwrite them.
             #[cfg(windows)]
@@ -398,34 +419,56 @@ fn launch_target(app: &tauri::AppHandle) -> Result<Launch, String> {
 fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String> {
     let launch = launch_target(app)?;
     let node = launch.node.to_string_lossy().into_owned();
-    let token = random_token();
+    // Whatever is left of the previous server must be gone before the new one asks for its port.
+    backend.kill();
+    let last = backend.last.lock().unwrap().clone();
+    let token = last.as_ref().map_or_else(random_token, |l| l.token.clone());
 
-    let mut cmd = Command::new(&launch.node);
-    cmd.arg(&launch.entry)
-        .env("BAMBAO_HOST", "127.0.0.1")
-        .env("BAMBAO_PORT", "0")
-        .env("BAMBAO_TOKEN", &token)
-        .env("BAMBAO_PARENT_WATCH", "1")
-        .envs(launch.env.iter().map(|(k, v)| (k, v)))
-        .envs(launch.extra_env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // `tauri dev` serves the UI from the Vite dev server, whose origin the server would otherwise reject.
-    if cfg!(debug_assertions) && env_var_os("ALLOWED_ORIGINS").is_none() {
-        cmd.env("BAMBAO_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173");
-    }
-    if let Some(dir) = &launch.cwd {
-        cmd.current_dir(dir);
-    }
+    let crash = backend.crash.lock().unwrap().take();
+    let command = |program: &std::path::Path| {
+        let mut cmd = Command::new(program);
+        cmd.arg(&launch.entry)
+            .env("BAMBAO_HOST", "127.0.0.1")
+            .env("BAMBAO_PORT", "0")
+            .env("BAMBAO_TOKEN", &token)
+            .env("BAMBAO_PARENT_WATCH", "1")
+            .envs(launch.env.iter().map(|(k, v)| (k, v)))
+            .envs(launch.extra_env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if program != launch.node {
+            cmd.env("BAMBAO_NODE_EXE", &launch.node);
+        }
+        if let Some(last) = &last {
+            cmd.env("BAMBAO_PREFERRED_PORT", last.port.to_string());
+        }
+        if let Some(crash) = &crash {
+            cmd.env("BAMBAO_LAST_EXIT", crash);
+        }
+        // `tauri dev` serves the UI from the Vite dev server, whose origin the server would otherwise reject.
+        if cfg!(debug_assertions) && env_var_os("ALLOWED_ORIGINS").is_none() {
+            cmd.env("BAMBAO_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173");
+        }
+        if let Some(dir) = &launch.cwd {
+            cmd.current_dir(dir);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        cmd
+    };
+    // Its own process name keeps it out of reach of `taskkill /IM node.exe`; where that cannot be had, plain node does.
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    let named = app.path().app_local_data_dir().ok().and_then(|d| server_exe::named_node(&launch.node, &d.join("server-bin")));
+    #[cfg(not(windows))]
+    let named: Option<PathBuf> = None;
+    let spawned = named.and_then(|exe| command(&exe).spawn().ok()).map_or_else(|| command(&launch.node).spawn(), Ok);
 
-    let mut child = cmd.spawn().map_err(|e| match e.kind() {
+    let mut child = spawned.map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => format!("找不到 Node（node）：{e}。请安装 Node ≥ 22.19，或设置 BAMBAO_NODE 指向 node 的完整路径"),
         _ => format!("无法启动 Node（{node}）：{e}。请确认它是可执行的 Node ≥ 22.19，或设置 BAMBAO_NODE"),
     })?;
@@ -433,7 +476,8 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
     let stderr = child.stderr.take().ok_or("无法读取后端输出")?;
     *backend.child.lock().unwrap() = Some(child);
 
-    let stderr_tail = Arc::new(Mutex::new(Vec::<String>::new()));
+    let stderr_tail = backend.stderr.clone();
+    stderr_tail.lock().unwrap().clear();
     let stderr_thread = {
         let tail = stderr_tail.clone();
         std::thread::spawn(move || {
@@ -441,8 +485,8 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
                 let Ok(line) = line else { break };
                 eprintln!("[server] {line}");
                 let mut t = tail.lock().unwrap();
-                t.push(line);
-                if t.len() > 12 {
+                t.push(line.chars().filter(|c| !c.is_control()).take(STDERR_LINE_CHARS).collect());
+                if t.len() > STDERR_LINES {
                     t.remove(0);
                 }
             }
@@ -464,7 +508,9 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
                 }
                 if let Some(port) = line.strip_prefix("BAMBAO_READY ").and_then(|p| p.trim().parse().ok()) {
                     ready = true;
-                    backend.set(Status::Ready(BackendInfo { port, token: token.clone() }));
+                    let info = BackendInfo { port, token: token.clone() };
+                    *backend.last.lock().unwrap() = Some(info.clone());
+                    backend.set(Status::Ready(info));
                     continue;
                 }
             }
@@ -472,7 +518,8 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
         }
         if !ready {
             let _ = stderr_thread.join();
-            let tail = stderr_tail.lock().unwrap().join("\n");
+            let lines = stderr_tail.lock().unwrap().clone();
+            let tail = lines[lines.len().saturating_sub(12)..].join("\n");
             let msg = if tail.trim().is_empty() {
                 "本地后端在就绪前退出".to_string()
             } else {
