@@ -353,6 +353,24 @@ describe("BambaoHost RPC (characterization)", () => {
 		await expect(host.call("ask.proposal", { sessionId: seeded.id, proposalId: "nope", action: "reject" })).rejects.toMatchObject({ code: "askProposalGone" });
 	});
 
+	it("acting on a chat the server has let go of opens it again", async () => {
+		const seeded = seedSession("left open on screen");
+		await host.call("session.open", { sessionId: seeded.id });
+		// Each of these can meet a chat that was released meanwhile: a restart, a finished run, an evicted warm one.
+		const actions = [
+			() => host.call("chat.prompt", { sessionId: seeded.id, text: "/goal pause" }),
+			() => host.call("permission.set", { sessionId: seeded.id, mode: "default" }),
+			() => host.call("commands.list", { sessionId: seeded.id }),
+			() => host.call("session.stats", { sessionId: seeded.id }),
+			() => host.call("chat.abort", { sessionId: seeded.id }),
+		];
+		for (const act of actions) {
+			await host.call("session.close", { sessionId: seeded.id });
+			await expect(act()).resolves.not.toThrow();
+		}
+		await expect(host.call("chat.prompt", { sessionId: "never-existed", text: "hi" })).rejects.toMatchObject({ code: "sessionNotFound" });
+	});
+
 	it("session.delete removes a saved session and its file", async () => {
 		const seeded = seedSession("delete me");
 		await host.call("session.open", { sessionId: seeded.id });

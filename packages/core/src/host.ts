@@ -175,6 +175,32 @@ const SIGNAL_TEXT_MAX = 2000;
 const PLUGIN_COMPLETE_TIMEOUT_MS = 120_000;
 const SEED_MESSAGES = 200;
 const MAX_WARMED = 3;
+/**
+ * What is done in a chat that is on screen. The server may have let go of it meanwhile (restarted, a run released it, a
+ * warm one evicted), so these open it again instead of failing with "not open".
+ */
+const REOPENS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
+	"chat.prompt",
+	"chat.abort",
+	"chat.compact",
+	"message.delete",
+	"message.retry",
+	"message.edit",
+	"message.fork",
+	"model.set",
+	"thinking.set",
+	"permission.set",
+	"commands.list",
+	"session.stats",
+	"subagent.detail",
+	"goal.set",
+	"goal.control",
+	"goal.setTurns",
+	"goal.setObjective",
+	"ask.send",
+	"ask.relay",
+	"ask.proposal",
+]);
 /** The window assumed for a chat whose runtime has not reported one yet. */
 const DEFAULT_CONTEXT_WINDOW = 200_000;
 
@@ -500,10 +526,19 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (isShareIdentity(caller?.identity)) {
 			const { grantId } = caller.identity.share;
 			this.shares.assertMayCall(grantId, method, params);
+			await this.reopen(method, params);
 			const result = await handler(params ?? ({} as RpcParams<M>), caller);
 			return this.shares.filterResult(grantId, method, result) as RpcResult<M>;
 		}
+		await this.reopen(method, params);
 		return handler(params ?? ({} as RpcParams<M>), caller);
+	}
+
+	private async reopen(method: RpcMethod, params: unknown): Promise<void> {
+		if (!REOPENS.has(method)) return;
+		const { sessionId } = (params ?? {}) as { sessionId?: unknown };
+		// Only when it is gone: an open chat takes the call at once, in the order it was made.
+		if (typeof sessionId === "string" && !this.live.has(sessionId)) await this.open(sessionId);
 	}
 
 	/** My devices belong to the machine's own user: a share guest may never see or steer them. */
