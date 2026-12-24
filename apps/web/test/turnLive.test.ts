@@ -115,8 +115,7 @@ describe("turnPresentation", () => {
 			false,
 		);
 		expect(view.fold).toBe(true);
-		expect(view.finalMessage).toBe(0);
-		expect(view.finalAt).toBe(0);
+		expect(view.answers).toEqual([{ message: 0, block: 0 }]);
 		expect(view.steps).toBe(1);
 	});
 
@@ -129,8 +128,7 @@ describe("turnPresentation", () => {
 			false,
 		);
 		expect(view.fold).toBe(true);
-		expect(view.finalMessage).toBe(0);
-		expect(view.finalAt).toBe(0);
+		expect(view.answers).toEqual([{ message: 0, block: 0 }]);
 		expect(view.steps).toBe(2);
 	});
 
@@ -143,8 +141,41 @@ describe("turnPresentation", () => {
 			false,
 		);
 		expect(view.fold).toBe(true);
-		expect(view.finalMessage).toBe(1);
-		expect(view.finalAt).toBe(0);
+		expect(view.answers).toEqual([{ message: 1, block: 0 }]);
+	});
+
+	const text = (t: string) => ({ type: "text", text: t });
+	const call = (name: string) => ({ type: "toolCall", name });
+
+	it("keeps a reply and its short follow-up, with no work in between, both visible", () => {
+		const group = [
+			{ stopReason: "toolUse", content: [call("bash")] },
+			{ stopReason: "stop", content: [text("The full report.")] },
+			{ stopReason: "stop", content: [{ type: "thinking", thinking: "noted" }, text("That run finished too.")] },
+		];
+		expect(turnPresentation(group, false).answers).toEqual([{ message: 1, block: 0 }, { message: 2, block: 1 }]);
+	});
+
+	it("does not let a saved note split the reply", () => {
+		const group = [
+			{ stopReason: "toolUse", content: [call("bash")] },
+			{ stopReason: "toolUse", content: [text("The full report."), call("memory_save")] },
+			{ stopReason: "stop", content: [text("Saved.")] },
+		];
+		const view = turnPresentation(group, false);
+		expect(view.answers).toEqual([{ message: 1, block: 0 }, { message: 2, block: 0 }]);
+		expect(view.steps).toBe(2);
+	});
+
+	it("keeps a finished reply visible when the agent was woken and worked on, where a message is a whole reply", () => {
+		const group = [
+			{ stopReason: "stop", content: [text("The full report.")] },
+			{ stopReason: "toolUse", content: [text("Checking."), call("bash")] },
+			{ stopReason: "stop", content: [text("All good.")] },
+		];
+		expect(turnPresentation(group, false, true, true).answers).toEqual([{ message: 0, block: 0 }, { message: 2, block: 0 }]);
+		// Codex and ACP agents mark every text item as stopped, so this cannot be told from commentary there.
+		expect(turnPresentation(group, false).answers).toEqual([{ message: 2, block: 0 }]);
 	});
 
 	it("does not fold a live turn", () => {

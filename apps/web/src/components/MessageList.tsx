@@ -788,14 +788,15 @@ function AssistantBlock({
 	tools,
 	results,
 	mode = "all",
-	finalAt = -1,
+	answerAt,
 }: {
 	message: AssistantMessage;
 	live: boolean;
 	tools: Record<string, ToolRun>;
 	results: Map<string, ToolResultMessage>;
 	mode?: BlockMode;
-	finalAt?: number;
+	/** In "final" mode, the block indices that are part of the answer. */
+	answerAt?: ReadonlySet<number>;
 }) {
 	const t = useT(M);
 	const detailed = usePrefs((p) => p.showThinking);
@@ -819,8 +820,7 @@ function AssistantBlock({
 		};
 		message.content.forEach((block, i) => {
 			if (!block) return;
-			if (mode === "steps" && i === finalAt) return;
-			if (mode === "final" && i !== finalAt) return;
+			if (mode === "final" && !answerAt?.has(i)) return;
 			if (block.type === "toolCall") {
 				const card = <ToolCard key={block.id || i} call={block} run={tools[block.id]} result={results.get(block.id)} />;
 				if (block.name === "subagent") {
@@ -1048,7 +1048,7 @@ function Actions({ index, indices, text, canRetry, align, onEdit }: { index: num
 	);
 }
 
-/** A finished turn: intermediate steps fold away, only the closing answer stays visible. */
+/** A finished turn: intermediate steps fold away, only the answer stays visible. */
 function TurnBody({
 	group,
 	live,
@@ -1071,30 +1071,16 @@ function TurnBody({
 	const detailed = usePrefs((p) => p.showThinking);
 	const [open, setOpen] = useState(detailed);
 	useEffect(() => setOpen(detailed), [detailed]);
-	const view = turnPresentation(group.map((g) => g.message), live, detailed);
-	const { fold, finalMessage, finalAt, steps } = view;
+	// Codex and the ACP agents store every text item as its own "stopped" message, so only these two say where a reply ended.
+	const runtime = useStore((s) => s.session?.runtime ?? "pi");
+	const view = turnPresentation(group.map((g) => g.message), live, detailed, runtime === "pi" || runtime === "claude-code");
+	const { fold, answers, steps } = view;
 	// The turn's rounds are merged into one flow below, so its blocks find their FreeHand marks through their own messages.
 	const listView = useContext(FreehandViewContext);
 	const freehandView = useMemo<FreehandView | null>(() => (listView ? { ...listView, owners: blockOwners(group.map((g) => g.message)) } : null), [listView, group]);
 	// Tidy rows belong to the calm view (mockup A1). They open the turn, right under the prompt: a tidy is housekeeping
 	// before the reply goes on, and a fixed spot keeps it from jumping when the steps fold at the end.
 	const tidyRows = detailed ? null : tidies.map((tidy) => <FreehandTidyRow key={tidy.id} tidy={tidy} />);
-	const render = (mode: BlockMode) =>
-		// In "final" mode only the message that holds the answer is shown; the others would be empty boxes that each add a flex gap.
-		(mode === "final" ? group.slice(finalMessage, finalMessage + 1) : group).map((g, gi) => {
-			const groupIndex = mode === "final" ? finalMessage : gi;
-			return (
-				<AssistantBlock
-					key={`${mode}${g.index}`}
-					message={g.message}
-					live={live && g.index === lastIndex}
-					tools={tools}
-					results={results}
-					mode={mode}
-					finalAt={groupIndex === finalMessage ? finalAt : -1}
-				/>
-			);
-		});
 	if (!fold) {
 		// One message per model round would split the tool calls into separate lists; show the turn as one flow.
 		const flow = { ...group[group.length - 1]!.message, content: group.flatMap((g) => g.message.content) };
@@ -1126,7 +1112,7 @@ function TurnBody({
 					<div className="pt-3">
 						{/* One message per model round would give every tool call its own box; show them as one list. */}
 						<AssistantBlock
-							message={{ ...group[0]!.message, content: group.flatMap((g, gi) => g.message.content.filter((_, i) => !(gi === finalMessage && i === finalAt))) }}
+							message={{ ...group[0]!.message, content: group.flatMap((g, gi) => g.message.content.filter((_, i) => !answers.some((a) => a.message === gi && a.block === i))) }}
 							live={false}
 							tools={tools}
 							results={results}
@@ -1135,7 +1121,11 @@ function TurnBody({
 					</div>
 				</Collapse>
 			</div>
-			{finalAt >= 0 && render("final")}
+			{/* Only the messages that hold part of the answer: the others would be empty boxes that each add a flex gap. */}
+			{group.map((g, gi) => {
+				const answerAt = new Set(answers.filter((a) => a.message === gi).map((a) => a.block));
+				return answerAt.size > 0 && <AssistantBlock key={`final${g.index}`} message={g.message} live={false} tools={tools} results={results} mode="final" answerAt={answerAt} />;
+			})}
 		</div>
 		</FreehandViewContext.Provider>
 	);
