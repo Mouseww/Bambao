@@ -209,29 +209,41 @@ async function cpuLoad(ms = 600): Promise<number> {
 	return total > 0 ? Math.round((1 - (b[1] - a[1]) / total) * 100) : 0;
 }
 
-/** Walks a folder with a depth and time limit; returns true when it ran out of time. */
-function walk(root: string, { maxDepth = 6, deadline = now() + 8000, onFile }: { maxDepth?: number; deadline?: number; onFile: (file: string, st: fs.Stats) => void }): boolean {
+/** How many files are stat'ed at once while walking: enough to be quick, small enough to leave the fs thread pool usable. */
+const STAT_BATCH = 32;
+
+/**
+ * Walks a folder with a depth and time limit; returns true when it ran out of time.
+ * Asynchronous on purpose: this runs inside the server, and a synchronous walk of a big temp folder freezes every connection.
+ */
+async function walk(root: string, { maxDepth = 6, deadline = now() + 8000, onFile }: { maxDepth?: number; deadline?: number; onFile: (file: string, st: fs.Stats) => void | Promise<void> }): Promise<boolean> {
 	const stack: [string, number][] = [[root, 0]];
 	while (stack.length && now() < deadline) {
 		const [dir, depth] = stack.pop() as [string, number];
 		let entries: fs.Dirent[];
 		try {
-			entries = fs.readdirSync(dir, { withFileTypes: true });
+			entries = await fs.promises.readdir(dir, { withFileTypes: true });
 		} catch {
 			continue;
 		}
+		const files: string[] = [];
 		for (const e of entries) {
 			const full = path.join(dir, e.name);
 			if (e.isSymbolicLink()) continue;
 			if (e.isDirectory()) {
 				if (depth < maxDepth) stack.push([full, depth + 1]);
-			} else if (e.isFile()) {
-				try {
-					onFile(full, fs.statSync(full));
-				} catch {
-					/* vanished while scanning */
-				}
-			}
+			} else if (e.isFile()) files.push(full);
+		}
+		for (let i = 0; i < files.length && now() < deadline; i += STAT_BATCH) {
+			await Promise.all(
+				files.slice(i, i + STAT_BATCH).map(async (full) => {
+					try {
+						await onFile(full, await fs.promises.stat(full));
+					} catch {
+						/* vanished while scanning */
+					}
+				}),
+			);
 		}
 	}
 	return now() >= deadline;
@@ -783,14 +795,14 @@ export function createJarvis(host: JarvisHost): Jarvis {
 		return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
 	};
 
-	function scanCleanup(p: { minMB?: number; root?: string }): string {
+	async function scanCleanup(p: { minMB?: number; root?: string }): Promise<string> {
 		const r = roots();
 		const out: string[] = [];
 		const deadline = now() + 12_000;
 		const ageDays = (st: fs.Stats) => (now() - st.mtimeMs) / 86_400_000;
 		let tempBytes = 0;
 		let tempFiles = 0;
-		walk(r.temp, {
+		await walk(r.temp, {
 			maxDepth: 5,
 			deadline,
 			onFile: (_f, st) => {
@@ -804,7 +816,7 @@ export function createJarvis(host: JarvisHost): Jarvis {
 		const minMB = Math.max(10, Number(p.minMB) || 200);
 		const big: { f: string; size: number; age: number }[] = [];
 		for (const folder of [r.downloads, r.desktop]) {
-			walk(folder, {
+			await walk(folder, {
 				maxDepth: 4,
 				deadline,
 				onFile: (f, st) => {
@@ -818,7 +830,7 @@ export function createJarvis(host: JarvisHost): Jarvis {
 		if (p.root) {
 			const rootDir = path.resolve(String(p.root));
 			const found: { f: string; size: number }[] = [];
-			const cut = walk(rootDir, { maxDepth: 8, deadline: now() + 15_000, onFile: (f, st) => void (st.size >= minMB * 1048576 && found.push({ f, size: st.size })) });
+			const cut = await walk(rootDir, { maxDepth: 8, deadline: now() + 15_000, onFile: (f, st) => void (st.size >= minMB * 1048576 && found.push({ f, size: st.size })) });
 			found.sort((a, b) => b.size - a.size);
 			out.push(`${rootDir} 里 ≥${minMB}MB 的文件${cut ? "（超时，只扫了一部分）" : ""}：`);
 			for (const b of found.slice(0, 25)) out.push(`  ${mb(b.size)}  ${b.f}`);
@@ -828,20 +840,20 @@ export function createJarvis(host: JarvisHost): Jarvis {
 	}
 
 	async function cleanup(p: { action?: string; target?: string; paths?: string[]; root?: string; minMB?: number }, toolCtx: PluginToolContext, signal?: AbortSignal): Promise<PluginToolResult> {
-		if (p.action !== "clean") return text(scanCleanup(p));
+		if (p.action !== "clean") return text(await scanCleanup(p));
 		const r = roots();
 		if (p.target === "temp") {
 			const g = await gate({ tool: "device_cleanup", level: "danger", summary: "清理临时文件夹里超过 2 天的文件", detail: r.temp, toolCtx, signal });
 			if (!g.ok) return text(g.text);
 			let n = 0;
 			let bytes = 0;
-			walk(r.temp, {
+			await walk(r.temp, {
 				maxDepth: 5,
 				deadline: now() + 20_000,
-				onFile: (f, st) => {
+				onFile: async (f, st) => {
 					if ((now() - st.mtimeMs) / 86_400_000 <= 2) return;
 					try {
-						fs.unlinkSync(f);
+						await fs.promises.unlink(f);
 						n++;
 						bytes += st.size;
 					} catch {

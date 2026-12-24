@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -76,5 +76,54 @@ describe("pet plugin", () => {
 		const peek = await tools.get("device_observe").execute("6", {}, undefined, undefined, tctx);
 		expect(peek.content[0].text).toMatch(/只能在|只支持 Windows/);
 		expect(published.length).toBeGreaterThan(0);
+	});
+});
+
+describe("device_cleanup", () => {
+	it("scans and cleans without holding the event loop", async () => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), "pet-clean-"));
+		const temp = path.join(root, "temp");
+		const dataDir = path.join(root, "pet");
+		fs.mkdirSync(path.join(temp, "sub"), { recursive: true });
+		fs.mkdirSync(dataDir, { recursive: true });
+		fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ jarvisDialog: false, patrol: false }));
+		const old = new Date(Date.now() - 10 * 86_400_000);
+		const stale = path.join(temp, "sub", "stale.tmp");
+		const fresh = path.join(temp, "fresh.tmp");
+		fs.writeFileSync(stale, "x");
+		fs.utimesSync(stale, old, old);
+		fs.writeFileSync(fresh, "x");
+		// os.tmpdir() and os.homedir() read these, so the scan stays inside the fixture
+		for (const k of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(k, temp);
+		for (const k of ["HOME", "USERPROFILE"]) vi.stubEnv(k, root);
+		try {
+			const tools = new Map<string, any>();
+			const rpcs = new Map<string, (p: any) => any>();
+			const ctx: any = {
+				dataDir, host: "server", cwd: root, settings: {}, log: { info() {}, warn() {}, error() {} },
+				tools: { register: (t: any) => tools.set(t.name, t) },
+				context: { provide() {} }, extension() {}, sessions: { onActivity() {}, onSignal() {}, onSettled() {}, messages: async () => [] }, rpc: (m: string, f: any) => rpcs.set(m, f),
+				stream: { publish() {}, watchers: () => 0, onWatch() {} },
+				onDispose() {},
+			};
+			await pet.setup(ctx);
+			const run = (p: object) => tools.get("device_cleanup").execute("1", p, undefined, undefined, { hasUI: false, ui: {} });
+
+			let ticked = false;
+			setImmediate(() => (ticked = true));
+			const scan = await run({ action: "scan" });
+			expect(ticked).toBe(true);
+			expect(scan.content[0].text).toMatch(/超过 2 天）：1 个/);
+
+			const cleaning = run({ action: "clean", target: "temp" });
+			await new Promise((r) => setTimeout(r, 100));
+			rpcs.get("jarvis.approve")!({ id: rpcs.get("state")!({}).live.approvals[0].id, ok: true });
+			expect((await cleaning).content[0].text).toMatch(/已删除 1 个临时文件/);
+			expect(fs.existsSync(stale)).toBe(false);
+			expect(fs.existsSync(fresh)).toBe(true);
+		} finally {
+			vi.unstubAllEnvs();
+			fs.rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
