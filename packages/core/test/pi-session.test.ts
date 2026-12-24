@@ -17,7 +17,7 @@ function make(stub: Record<string, unknown>, hooks?: SessionHooks, extra?: Parti
 	const notifyError = vi.fn();
 	const adapter = new PiRuntimeSession({
 		session: session as unknown as AgentSession,
-		modelRuntime: {} as ModelRuntime,
+		modelRuntime: { getModel: () => undefined } as unknown as ModelRuntime,
 		gate: new PermissionGate(),
 		hooks,
 		notifyError,

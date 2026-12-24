@@ -268,6 +268,17 @@ export class PiRuntimeSession implements RuntimeSession {
 
 	// ---------- turns ----------
 
+	/**
+	 * PI keeps the model object it was handed, address included, while gateways are re-registered underneath it (the
+	 * managed one sits behind a loopback proxy on a new port every start). Call before anything that sends a request.
+	 */
+	private refreshModel(): void {
+		const current = this.session.model;
+		if (!current) return;
+		const latest = this.opts.modelRuntime.getModel(current.provider, current.id);
+		if (latest && latest !== current) this.session.agent.state.model = latest;
+	}
+
 	/** Abort the turn held by a hung shell command, then tell the model so it carries on (bounded, to avoid loops). */
 	private async recoverStuckShell(call: StuckCall): Promise<void> {
 		if (this.disposed) return;
@@ -286,6 +297,7 @@ export class PiRuntimeSession implements RuntimeSession {
 			`[系统提示] 上一条 ${call.toolName} 命令（${call.command}）连续 ${secs} 秒没有任何输出，已被自动中止。` +
 			"请继续完成刚才的任务：不要原样重跑会卡住的命令，改用带 timeout 的方式、非交互参数、或放到后台运行并把输出写入日志文件后轮询；若确认只是耗时较长，可显式设置更大的 timeout 重试。";
 		try {
+			this.refreshModel();
 			await this.session.prompt(note);
 		} catch (err) {
 			this.opts.notifyError(`Auto-resume failed: ${String(err)}`);
@@ -294,6 +306,7 @@ export class PiRuntimeSession implements RuntimeSession {
 
 	prompt(input: UserInput, delivery: PromptDelivery): Promise<PromptDisposition> {
 		this.autoResumes = 0;
+		this.refreshModel();
 		const session = this.session;
 		// Resolve as soon as PI accepts the prompt; the run itself streams through events.
 		return new Promise<PromptDisposition>((resolve, reject) => {
@@ -315,6 +328,7 @@ export class PiRuntimeSession implements RuntimeSession {
 	}
 
 	async run(input: UserInput): Promise<void> {
+		this.refreshModel();
 		await this.session.prompt(input.text);
 		await this.session.waitForIdle();
 	}
@@ -552,6 +566,7 @@ export class PiRuntimeSession implements RuntimeSession {
 
 	/** Starts a compaction and returns at once with the promise of its end (it never rejects: failures reach the UI through the `compaction_end` event, and a failed restore of the keep-recent setting is only logged). */
 	compact(instructions?: string): Promise<void> {
+		this.refreshModel();
 		const session = this.session;
 		const settings = session.settingsManager;
 		const model = session.model;

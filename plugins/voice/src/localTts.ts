@@ -17,7 +17,7 @@ interface LocalTts {
 	generateAsync(args: { text: string; enableExternalBuffer?: boolean; generationConfig: unknown }): Promise<TtsAudio>;
 }
 interface SherpaTtsModule {
-	OfflineTts: new (config: unknown) => LocalTts;
+	OfflineTts: { createAsync(config: unknown): Promise<LocalTts> };
 	GenerationConfig: new (config: { sid: number; speed: number; silenceScale: number }) => unknown;
 }
 
@@ -96,7 +96,8 @@ function engine(paths: LocalTtsPaths): Promise<{ tts: LocalTts; mod: SherpaTtsMo
 	if (cached?.key === paths.model) return cached.engine;
 	const created = (async () => {
 		const mod = createRequire(paths.pkg)("sherpa-onnx-node") as SherpaTtsModule;
-		const tts = new mod.OfflineTts({
+		// createAsync, never `new`: the constructor reads the model on the main thread and freezes the server for seconds
+		const tts = await mod.OfflineTts.createAsync({
 			model: { vits: { model: paths.model, tokens: paths.tokens, lexicon: paths.lexicon }, numThreads: 2, provider: "cpu", debug: false },
 			maxNumSentences: 1,
 			ruleFsts: paths.rules.join(","),

@@ -57,6 +57,24 @@ describe("localTtsPaths", () => {
 });
 
 describe("synthesizeLocal", () => {
+	it("loads the model without holding the event loop", async () => {
+		// The sync constructor of the real addon reads the whole model on the main thread and froze the server for seconds.
+		const addon = mkdtempSync(join(tmpdir(), "tts-addon-"));
+		const pkg = join(addon, "node_modules", "sherpa-onnx-node");
+		mkdirSync(pkg, { recursive: true });
+		writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "sherpa-onnx-node", main: "index.js" }));
+		writeFileSync(
+			join(pkg, "index.js"),
+			`class OfflineTts {
+				constructor() { if (!OfflineTts.building) throw new Error("loaded synchronously"); }
+				static async createAsync() { OfflineTts.building = true; const t = new OfflineTts(); OfflineTts.building = false; return t; }
+				async generateAsync() { return { samples: new Float32Array([0.5, 0.5]), sampleRate: 44100 }; }
+			}
+			module.exports = { OfflineTts, GenerationConfig: class {} };`,
+		);
+		const paths = { pkg: join(pkg, "package.json"), dir: addon, model: join(addon, "model.onnx"), tokens: "t", lexicon: "l", rules: [] };
+		await expect(synthesizeLocal("你好", 1, paths)).resolves.toMatchObject({ mimeType: "audio/wav" });
+	});
 	it("explains how to install when the runtimes are missing", async () => {
 		await expect(synthesizeLocal("你好", 1, undefined)).rejects.toThrow("还没有安装");
 	});
