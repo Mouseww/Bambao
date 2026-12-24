@@ -24,8 +24,10 @@ beforeEach(async () => {
 	mock.state.sessions = [];
 	mock.prefs.idleUpdate = true;
 	useUpdater.setState(useUpdater.getInitialState());
+	// The check finds no mirror command here, so it falls back to the plugin's own `check`.
 	await checkForUpdate(true);
 	expect(useUpdater.getState().phase).toBe("available");
+	mock.invoke.mockClear();
 });
 afterEach(() => { vi.useRealTimers(); });
 

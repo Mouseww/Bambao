@@ -9,6 +9,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent};
 
 mod keepalive;
+mod mirrors;
 mod runtimes;
 #[cfg(desktop)]
 mod legacy_id;
@@ -33,14 +34,16 @@ struct UpdateMeta {
 }
 
 /// Checks the given manifest URLs instead of the configured endpoints (the preview channel lives in a pre-release, which
-/// `releases/latest` never serves). The manifest must still be signed with the app's updater key.
+/// `releases/latest` never serves). `mirror` is the prefix the package is downloaded through (see `mirrors`). The package
+/// must still be signed with the app's updater key.
 #[cfg(desktop)]
 #[tauri::command]
-async fn updater_check_at<R: tauri::Runtime>(webview: tauri::Webview<R>, endpoints: Vec<String>) -> Result<Option<UpdateMeta>, String> {
+async fn updater_check_at<R: tauri::Runtime>(webview: tauri::Webview<R>, endpoints: Vec<String>, mirror: String) -> Result<Option<UpdateMeta>, String> {
     use tauri_plugin_updater::UpdaterExt;
     let urls = endpoints.iter().map(|u| u.parse::<tauri::Url>()).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
     let updater = webview.updater_builder().endpoints(urls).map_err(|e| e.to_string())?.build().map_err(|e| e.to_string())?;
-    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else { return Ok(None) };
+    let Some(mut update) = updater.check().await.map_err(|e| e.to_string())? else { return Ok(None) };
+    update.download_url = mirrors::through(&mirror, update.download_url.as_str()).parse::<tauri::Url>().map_err(|e| e.to_string())?;
     Ok(Some(UpdateMeta {
         current_version: update.current_version.clone(),
         version: update.version.clone(),
@@ -814,6 +817,7 @@ pub fn run() {
             frame_theme,
             relaunch_app,
             updater_check_at,
+            mirrors::github_sources,
             open_external,
             local_supported,
             runtimes::runtime_list,
@@ -848,6 +852,7 @@ pub fn run() {
             frame_theme,
             relaunch_app,
             local_supported,
+            mirrors::github_sources,
             runtimes::runtime_list,
             runtimes::runtime_install,
             runtimes::runtime_env,

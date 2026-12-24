@@ -23,8 +23,14 @@ export interface KnowledgeServiceOptions {
 	embedFn?: typeof embed;
 }
 
-const EMBED_BATCH = 64;
+/** Inputs per embeddings request to start with. Gateways cap this differently; a refused batch is halved. */
+const EMBED_BATCH = 10;
+/** Chunk sizes in characters, tried in turn: some models take no more than 512 tokens per input. */
+const CHUNK_SIZES = [800, 400, 200];
 const MAX_DOCUMENT_CHARS = 2_000_000;
+
+/** The gateway refused what was sent (too many or too long inputs, among others), as opposed to failing to serve it. */
+const isRefusedInput = (err: unknown): boolean => err instanceof AppError && err.code === "embeddingFailed" && [400, 413, 422].includes(Number(err.params.status));
 
 /** Owns knowledge base metadata and coordinates chunking, embedding and storage. */
 export class KnowledgeService {
@@ -120,10 +126,9 @@ export class KnowledgeService {
 	async ingest(id: string, title: string, text: string): Promise<KnowledgeDocumentInfo> {
 		const record = this.require(id);
 		if (text.length > MAX_DOCUMENT_CHARS) throw new AppError("kbDocumentTooLarge", { max: MAX_DOCUMENT_CHARS });
-		const chunks = chunkText(text);
-		if (!chunks.length) throw new AppError("kbDocumentEmpty");
+		if (!text.trim()) throw new AppError("kbDocumentEmpty");
 
-		const vectors = await this.embedAll(record, chunks);
+		const { chunks, vectors } = await this.embedDocument(record, text);
 		if (!record.dimensions) record.dimensions = vectors[0]?.length;
 		const documentId = randomUUID();
 		const store = await this.store(record);
@@ -151,11 +156,31 @@ export class KnowledgeService {
 		return hits.map((h) => ({ documentId: h.documentId, title: h.title, text: h.text, score: h.score }));
 	}
 
+	/** Cuts and embeds a document, cutting finer when the model refuses a chunk even on its own. */
+	private async embedDocument(record: BaseRecord, text: string, sizes: number[] = CHUNK_SIZES): Promise<{ chunks: string[]; vectors: number[][] }> {
+		const [size = 800, ...finer] = sizes;
+		const chunks = chunkText(text, { size, overlap: Math.round(size * 0.15) });
+		try {
+			return { chunks, vectors: await this.embedAll(record, chunks) };
+		} catch (err) {
+			if (!finer.length || !isRefusedInput(err)) throw err;
+			return this.embedDocument(record, text, finer);
+		}
+	}
+
 	private async embedAll(record: BaseRecord, texts: string[]): Promise<number[][]> {
 		const gateway = this.gateway(record.embedding.gatewayId);
 		const out: number[][] = [];
-		for (let i = 0; i < texts.length; i += EMBED_BATCH) {
-			out.push(...(await this.embedFn(gateway, record.embedding.model, texts.slice(i, i + EMBED_BATCH))));
+		let limit = EMBED_BATCH;
+		for (let i = 0; i < texts.length; ) {
+			const batch = texts.slice(i, i + limit);
+			try {
+				out.push(...(await this.embedFn(gateway, record.embedding.model, batch)));
+				i += batch.length;
+			} catch (err) {
+				if (batch.length === 1 || !isRefusedInput(err)) throw err;
+				limit = Math.ceil(batch.length / 2);
+			}
 		}
 		return out;
 	}

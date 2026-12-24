@@ -479,7 +479,7 @@ fn extract_zip(file: &Path, out: &Path, strip: usize, em: &Emitter2, cancel: &At
 
 // ------------------------------------------------------------------ download
 
-fn client() -> Result<reqwest::Client, String> {
+pub(crate) fn client() -> Result<reqwest::Client, String> {
     // reqwest is built without a bundled TLS backend; install the ring provider once (a second install is a harmless Err).
     let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = reqwest::Client::builder().user_agent(concat!("Bambao/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(15));

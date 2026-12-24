@@ -45,9 +45,16 @@ export function cancelUpdate(): void {
 }
 
 let pending: Update | null = null;
-/** Android: where the new APK is downloaded from (the system installer takes over from there). */
-let apkUrl: string | null = null;
+/** Desktop: the manifest of the pending update and the sources it can be fetched through; `index` is the one in use. */
+let route: { manifest: string; prefixes: string[]; index: number } | null = null;
+/** Android: where the new APK can be downloaded from, the next one to try first. */
+let apkUrls: string[] = [];
 
+/** Longest a download may go without receiving anything before the next source is tried. */
+const STALL_MS = 30_000;
+
+const RELEASES_PAGE = "https://github.com/Mouseww/Bambao/releases/";
+const LATEST_MANIFEST = `${RELEASES_PAGE}latest/download/latest.json`;
 const RELEASES_API = "https://api.github.com/repos/Mouseww/Bambao/releases/latest";
 /** Includes pre-releases, which `/releases/latest` never returns. */
 const RELEASES_LIST_API = "https://api.github.com/repos/Mouseww/Bambao/releases?per_page=20";
@@ -59,11 +66,25 @@ interface GhRelease {
 	assets?: { name: string; browser_download_url: string }[];
 }
 
-/** The newest published release by version, previews included. Null when GitHub cannot be reached. */
+/** Where a release file or listing can be fetched from (GitHub mirrors first, see the app's `mirrors.rs`). */
+async function githubSources(url: string): Promise<{ prefixes: string[]; body: string }> {
+	const { invoke } = await import("@tauri-apps/api/core");
+	return invoke<{ prefixes: string[]; body: string }>("github_sources", { url });
+}
+
+async function githubJson<T>(url: string): Promise<T> {
+	return JSON.parse((await githubSources(url)).body) as T;
+}
+
+/** A release file's address, ignoring anything a mirror may have put there that is not on this app's release page. */
+function releaseAsset(release: GhRelease | null, match: (name: string) => boolean): string | undefined {
+	const url = release?.assets?.find((a) => match(a.name))?.browser_download_url;
+	return url?.startsWith(RELEASES_PAGE) ? url : undefined;
+}
+
+/** The newest published release by version, previews included. */
 async function newestRelease(): Promise<GhRelease | null> {
-	const res = await fetch(RELEASES_LIST_API, { headers: { Accept: "application/vnd.github+json" } });
-	if (!res.ok) throw new Error(`GitHub ${res.status}`);
-	const list = ((await res.json()) as GhRelease[]).filter((x) => x.tag_name && !x.draft);
+	const list = (await githubJson<GhRelease[]>(RELEASES_LIST_API)).filter((x) => x.tag_name && !x.draft);
 	return list.reduce<GhRelease | null>((best, x) => (!best || isNewer(x.tag_name!, best.tag_name!) ? x : best), null);
 }
 
@@ -77,40 +98,43 @@ export async function updaterSupported(): Promise<boolean> {
 async function checkAndroid(silent: boolean): Promise<void> {
 	useUpdater.setState({ phase: "checking", error: null });
 	try {
-		let release: GhRelease | null;
-		if (usePrefs.getState().previewChannel) release = await newestRelease();
-		else {
-			const res = await fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
-			if (!res.ok) throw new Error(`GitHub ${res.status}`);
-			release = (await res.json()) as GhRelease;
-		}
+		const release = usePrefs.getState().previewChannel ? await newestRelease() : await githubJson<GhRelease>(RELEASES_API);
 		if (!release) throw new Error("no release");
 		const tag = release.tag_name ?? "";
-		const apk = release.assets?.find((a) => /android.*\.apk$/i.test(a.name));
+		const apk = releaseAsset(release, (name) => /android.*\.apk$/i.test(name));
 		if (!tag || !isNewer(tag, __APP_VERSION__) || !apk) {
-			apkUrl = null;
+			apkUrls = [];
 			useUpdater.setState({ phase: silent ? "idle" : "uptodate" });
 			return;
 		}
-		apkUrl = apk.browser_download_url;
+		// The APK is too large to probe; the manifest beside it shows which mirrors serve this release's files.
+		const manifest = releaseAsset(release, (name) => name === "latest.json") ?? LATEST_MANIFEST;
+		const prefixes = await githubSources(manifest).then((s) => s.prefixes, () => [""]);
+		apkUrls = prefixes.map((prefix) => prefix + apk);
 		useUpdater.setState({ phase: "available", version: tag.replace(/^v/, ""), notes: release.body ?? null, dismissed: false, preview: isPrerelease(tag) });
 	} catch (e) {
 		useUpdater.setState(silent ? { phase: "idle" } : { phase: "error", error: errText(e) });
 	}
 }
 
-/**
- * Desktop, preview channel on: finds the newest release (previews included), then asks the app to check that release's own
- * signed manifest. The plugin's JS `check()` cannot change its endpoints, hence the app command `updater_check_at`.
- */
-async function checkPreview(): Promise<Update | null> {
-	const release = await newestRelease();
-	const manifest = release?.assets?.find((a) => a.name === "latest.json")?.browser_download_url;
-	if (!manifest) return null;
+/** Checks `manifest` and prepares the download through `prefix`. The plugin's JS `check()` cannot change either, hence
+ *  the app command `updater_check_at`. */
+async function checkThrough(manifest: string, prefix: string): Promise<Update | null> {
 	const { invoke } = await import("@tauri-apps/api/core");
 	const { Update } = await import("@tauri-apps/plugin-updater");
-	const meta = await invoke<ConstructorParameters<typeof Update>[0] | null>("updater_check_at", { endpoints: [manifest, `https://ghfast.top/${manifest}`] });
+	const endpoints = [...new Set([prefix + manifest, manifest])];
+	const meta = await invoke<ConstructorParameters<typeof Update>[0] | null>("updater_check_at", { endpoints, mirror: prefix });
 	return meta ? new Update(meta) : null;
+}
+
+/** Desktop: the newest stable release, or with the preview channel the newest of all, fetched through a mirror. */
+async function checkMirrored(preview: boolean): Promise<Update | null> {
+	const manifest = preview ? releaseAsset(await newestRelease(), (name) => name === "latest.json") : LATEST_MANIFEST;
+	if (!manifest) return null;
+	const { prefixes } = await githubSources(manifest);
+	const update = await checkThrough(manifest, prefixes[0] ?? "");
+	route = { manifest, prefixes, index: 0 };
+	return update;
 }
 
 /** `silent` checks (startup) never surface "up to date" or errors. */
@@ -121,8 +145,9 @@ export async function checkForUpdate(silent = false): Promise<void> {
 	useUpdater.setState({ phase: "checking", error: null });
 	try {
 		const { check } = await import("@tauri-apps/plugin-updater");
-		// A failed preview lookup (offline GitHub API) falls back to the stable endpoints rather than reporting an error.
-		const update = usePrefs.getState().previewChannel ? await checkPreview().catch(() => check()) : await check();
+		// When no source works (or the preview lookup fails), the built-in stable endpoints are still tried.
+		route = null;
+		const update = await checkMirrored(usePrefs.getState().previewChannel).catch(() => check());
 		if (!update) {
 			pending = null;
 			useUpdater.setState({ phase: silent ? "idle" : "uptodate" });
@@ -145,10 +170,13 @@ export function showUpdate(): void {
 
 /** Hands the APK link to the system, which downloads it and offers the install; the dialog stays so the user can retry. */
 async function installAndroid(): Promise<void> {
-	if (!apkUrl) return;
+	const [url, ...rest] = apkUrls;
+	if (!url) return;
+	// The system downloads it, so a failure is not seen here: tapping again uses the next source.
+	apkUrls = [...rest, url];
 	try {
 		const { openUrl } = await import("@tauri-apps/plugin-opener");
-		await openUrl(apkUrl);
+		await openUrl(url);
 	} catch (e) {
 		useUpdater.setState({ phase: "error", error: errText(e), dismissed: false });
 	}
@@ -218,23 +246,84 @@ export function startIdleUpdater(): () => void {
 	};
 }
 
+type DownloadHandler = NonNullable<Parameters<Update["download"]>[0]>;
+
+/** One download attempt, given up when nothing arrives for `STALL_MS`. The plugin cannot abort a transfer, so a stalled
+ *  one is only left behind and ignored. */
+function downloadWatched(update: Update, onEvent: DownloadHandler): Promise<void> {
+	return new Promise((resolve, reject) => {
+		let stalled = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const arm = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				stalled = true;
+				reject(new Error("download stalled"));
+			}, STALL_MS);
+		};
+		arm();
+		update
+			.download((ev) => {
+				if (stalled) return;
+				arm();
+				onEvent(ev);
+			})
+			.finally(() => clearTimeout(timer))
+			.then(resolve, reject);
+	});
+}
+
+/** Moves to the next source of the pending update. */
+async function nextSource(): Promise<Update> {
+	if (!route) throw new Error("no other source");
+	route = { ...route, index: (route.index + 1) % route.prefixes.length };
+	const update = await checkThrough(route.manifest, route.prefixes[route.index]!);
+	if (!update) throw new Error("this source does not offer the update");
+	pending = update;
+	return update;
+}
+
+/** Downloads the pending update, switching sources until one delivers it. Returns the one that did. */
+async function downloadFromAnySource(first: Update, onEvent: DownloadHandler, cancelled: () => boolean): Promise<Update> {
+	let failure: unknown;
+	const attempts = route?.prefixes.length || 1;
+	for (let attempt = 0; attempt < attempts && !cancelled(); attempt++) {
+		try {
+			const update = attempt === 0 ? first : await nextSource();
+			if (cancelled()) break;
+			await downloadWatched(update, onEvent);
+			return update;
+		} catch (e) {
+			failure = e;
+		}
+	}
+	throw failure ?? new Error("download cancelled");
+}
+
 /** A background download can finish during a run. Keep the verified package until the next quiet period. */
 export async function installUpdate(background?: { idleLongEnough: () => boolean; active: () => boolean }): Promise<void> {
 	if (isAndroid()) return installAndroid();
-	const update = pending;
-	if (!update || useUpdater.getState().phase === "installing") return;
+	const first = pending;
+	if (!first || useUpdater.getState().phase === "installing") return;
 	let stopped = false;
 	useUpdater.setState({ phase: "installing", error: null, received: 0, total: null, downloaded: false });
+	let abandoned = false;
 	const cancelled = new Promise<"cancelled">((resolve) => {
-		cancelDownload = () => resolve("cancelled");
+		cancelDownload = () => {
+			abandoned = true;
+			resolve("cancelled");
+		};
 	});
 	try {
 		const { invoke } = await import("@tauri-apps/api/core");
 		let received = 0;
 		let lastPaint = 0;
-		const done = update.download((ev) => {
-			if (ev.event === "Started") useUpdater.setState({ total: ev.data.contentLength ?? null });
-			else if (ev.event === "Progress") {
+		const onEvent: DownloadHandler = (ev) => {
+			if (abandoned) return;
+			if (ev.event === "Started") {
+				received = 0;
+				useUpdater.setState({ received, total: ev.data.contentLength ?? null });
+			} else if (ev.event === "Progress") {
 				received += ev.data.chunkLength;
 				const now = Date.now();
 				if (now - lastPaint >= 150 && cancelDownload) {
@@ -242,9 +331,10 @@ export async function installUpdate(background?: { idleLongEnough: () => boolean
 					useUpdater.setState({ received });
 				}
 			}
-		});
-		const outcome = await Promise.race([done.then(() => "done" as const), cancelled]);
-		if (outcome === "cancelled") {
+		};
+		const done = downloadFromAnySource(first, onEvent, () => abandoned);
+		const update = await Promise.race([done, cancelled]);
+		if (update === "cancelled") {
 			done.catch(() => {});
 			useUpdater.setState({ phase: "available", dismissed: false });
 			return;
