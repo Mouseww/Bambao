@@ -25,6 +25,8 @@ export interface Bot {
 	parts?: PersonaParts;
 	/** A market bot being tried out: not in the member library, read-only. */
 	trial?: boolean;
+	/** What this member may do, capped by the group's access; unset follows the group. */
+	access?: GroupAccess;
 	createdAt: number;
 }
 
@@ -194,7 +196,8 @@ export const groupsApi = {
 	exportGroup: (id: string, format: "json" | "markdown") => pluginCall<{ filename: string; content: string }>(PLUGIN, "export", { id, format }),
 	importGroup: (data: string) => pluginCall<{ group: Group }>(PLUGIN, "import", { data }),
 	forward: (from: string, seq: number, to: string, respond: boolean) => pluginCall<{ message: GroupMessage }>(PLUGIN, "forward", { from, seq, to, respond }),
-	saveBot: (bot: Partial<Bot>) => pluginCall<{ bot: Bot }>(PLUGIN, "bot.save", { bot }),
+	/** `access: null` clears the member's own level; leaving it out keeps it. */
+	saveBot: (bot: Partial<Omit<Bot, "access">> & { access?: GroupAccess | null }) => pluginCall<{ bot: Bot }>(PLUGIN, "bot.save", { bot }),
 	removeBot: (id: string) => pluginCall<{ ok: boolean }>(PLUGIN, "bot.remove", { id }),
 };
 

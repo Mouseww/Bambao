@@ -8,7 +8,7 @@ import { copyToClipboard } from "../../lib/clipboard.ts";
 import { confirmDialog } from "../../lib/dialogs.ts";
 import { defineMessages, relativeTime, useT } from "../../lib/i18n.ts";
 import { usePrefs } from "../../lib/prefs.ts";
-import { grantState, shareAddresses, shareBlocker, sortGrants } from "../../lib/share.ts";
+import { connectedAddress, grantState, shareAddresses, shareBlocker, sortGrants } from "../../lib/share.ts";
 import { call, openSettings, toast, useStore } from "../../lib/store.ts";
 import { Badge, Button, Empty, PageHeader, Select } from "../ui.tsx";
 import { LEVELS, ShareTexts } from "./texts.ts";
@@ -17,7 +17,6 @@ const M = defineMessages({
 	zh: {
 		title: "共享",
 		subtitle: "不经过团队 Hub，把工作区或会话直接分享给别人。在侧边栏工作区或会话的「…」菜单里点「分享」创建。",
-		remote: "共享只能在运行 Bambao 的这台电脑上管理。",
 		empty: "还没有分享过任何东西",
 		emptyHint: "在侧边栏工作区或会话的「…」菜单里点「分享」。",
 		workspace: "工作区",
@@ -43,7 +42,6 @@ const M = defineMessages({
 	en: {
 		title: "Sharing",
 		subtitle: "Share a workspace or a chat directly, without a team Hub. Create one from the “…” menu of a workspace or chat in the sidebar.",
-		remote: "Sharing can only be managed on the computer running Bambao.",
 		empty: "Nothing shared yet",
 		emptyHint: "Use “Share” in the “…” menu of a workspace or chat in the sidebar.",
 		workspace: "Workspace",
@@ -72,7 +70,7 @@ const STATE_TONE = { active: "moss", paused: "ember", revoked: "muted", expired:
 
 export function SharesSettings() {
 	const t = useT(M);
-	const local = useStore((s) => s.client?.local ?? false);
+	const connected = useStore((s) => connectedAddress(s.client));
 	const [grants, setGrants] = useState<ShareGrantView[] | null>(null);
 	const [status, setStatus] = useState<NetworkStatus | null>(null);
 
@@ -83,8 +81,8 @@ export function SharesSettings() {
 	}, []);
 
 	useEffect(() => {
-		if (local) void load();
-	}, [local, load]);
+		void load();
+	}, [load]);
 
 	const replace = (next: ShareGrantView) => setGrants((list) => (list ?? []).map((g) => (g.id === next.id ? next : g)));
 
@@ -105,21 +103,12 @@ export function SharesSettings() {
 		}
 	};
 
-	if (!local) {
-		return (
-			<div className="flex min-h-0 flex-1 flex-col">
-				<PageHeader title={t("title")} subtitle={t("subtitle")} />
-				<p className="p-4 text-sm text-ink-400 @3xl:p-8">{t("remote")}</p>
-			</div>
-		);
-	}
-
-	const address = shareAddresses(status)[0]?.url;
+	const address = shareAddresses(status, connected)[0]?.url;
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<PageHeader title={t("title")} subtitle={t("subtitle")} />
 			<div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 @3xl:p-8">
-				<AddressBar address={address} blocked={!!shareBlocker(status)} />
+				<AddressBar address={address} blocked={!!shareBlocker(status, connected)} />
 				{grants === null ? (
 					<LoaderCircle className="size-5 animate-spin text-ink-500" />
 				) : grants.length === 0 ? (

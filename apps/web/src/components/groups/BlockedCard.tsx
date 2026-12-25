@@ -30,6 +30,8 @@ export function BlockedCard({ notice, bots, access, onRetry, onOpenAccess }: Blo
 	const bot = botById(bots, notice.botId);
 	const level = notice.need === "full" ? t("accessFull") : t("accessEdits");
 	const enough = RANK[access] >= RANK[notice.need];
+	// Raising the group does not help a member that is limited by its own setting.
+	const ownLimit = bot?.access !== undefined && RANK[bot.access] < RANK[notice.need];
 	const retry = async () => {
 		setBusy(true);
 		await onRetry(enough ? access : notice.need);
@@ -41,11 +43,14 @@ export function BlockedCard({ notice, bots, access, onRetry, onOpenAccess }: Blo
 			<div className="min-w-0 flex-1">
 				<div className="text-sm text-ink-100">{p("blockedTitle", { name: bot?.name ?? t("removedBot") })}</div>
 				<div className="mt-0.5 truncate text-xs text-ink-500">{p("blockedTools", { tools: notice.tools.join("、") })}</div>
-				{enough && <div className="mt-0.5 text-xs text-ink-500">{p("blockedDone", { level: access === "full" ? t("accessFull") : t("accessEdits") })}</div>}
+				{ownLimit && <div className="mt-0.5 text-xs text-ink-500">{t("botAccessLow", { level })}</div>}
+				{enough && !ownLimit && <div className="mt-0.5 text-xs text-ink-500">{p("blockedDone", { level: access === "full" ? t("accessFull") : t("accessEdits") })}</div>}
 				<div className="mt-2.5 flex flex-wrap gap-2">
-					<Button variant="primary" disabled={busy} onClick={() => void retry()}>
-						{enough ? c("retryAction") : p("blockedRaise", { level })}
-					</Button>
+					{!ownLimit && (
+						<Button variant="primary" disabled={busy} onClick={() => void retry()}>
+							{enough ? c("retryAction") : p("blockedRaise", { level })}
+						</Button>
+					)}
 					<Button variant="outline" onClick={onOpenAccess}>
 						{p("blockedSettings")}
 					</Button>

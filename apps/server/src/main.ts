@@ -232,6 +232,8 @@ function requestAllowed(req: IncomingMessage, kind: Kind, access: Access): boole
  * page could only get in with a share token it already holds. Such a socket is therefore let in for share tokens only.
  */
 function shareOnlyAllowed(req: IncomingMessage, access: Access): boolean {
+	// A server deployment is reached by whatever name its operator gave it, so there is no list to check the Host against.
+	if (access.mode === "token") return MANAGED;
 	return access.mode === "password" && hostAllowed(req.headers.host, allowedHosts());
 }
 
@@ -689,7 +691,8 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 				try {
 					let data: unknown;
 					if (isShareIdentity(client.identity) && (frame.method === "network.get" || frame.method === "network.set" || frame.method === "runtime.env" || frame.method.startsWith("webAccess."))) throw new AppError("shareForbidden", { method: frame.method });
-					if (frame.method.startsWith("share.") && frame.method !== "share.whoami" && (!access.local || client.identity)) throw new AppError("shareLocalOnly");
+					// The owner manages sharing from wherever they signed in; a guest cannot pass on what was shared with them.
+					if (frame.method.startsWith("share.") && frame.method !== "share.whoami" && client.identity) throw new AppError("shareForbidden", { method: frame.method });
 					if (frame.method === "network.get") data = networkStatus(access.local && !client.identity);
 					else if (frame.method === "network.set") {
 						// Only the machine itself, with nothing in between, may open or reshape network access.

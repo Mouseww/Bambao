@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_UNDO_MS, type AskProposal, type AskThread, type AskTurn } from "@bambao/protocol";
+import { ASK_UNDO_MS, type AskProposal, type AskThread, type AskTurn, type AskWatch } from "@bambao/protocol";
 
 const FILE_VERSION = 1;
 
@@ -33,6 +33,11 @@ function isProposal(v: unknown): v is AskProposal {
 	return !!p && typeof p.id === "string" && typeof p.turnId === "string" && typeof p.text === "string" && typeof p.status === "string" && !!p.to && typeof p.to.kind === "string";
 }
 
+function isWatch(v: unknown): v is AskWatch {
+	const w = v as AskWatch;
+	return !!w && typeof w.goal === "string" && typeof w.status === "string" && typeof w.rounds === "number" && typeof w.maxRounds === "number" && Array.isArray(w.log);
+}
+
 function parse(text: string): AskThread | undefined {
 	const data = JSON.parse(text) as Partial<AskFile>;
 	if (data?.version !== FILE_VERSION || !Array.isArray(data.turns)) return undefined;
@@ -41,7 +46,8 @@ function parse(text: string): AskThread | undefined {
 	// A proposal whose question never finished goes with it; the rest still wait for the user (or show how they went).
 	const ids = new Set(turns.map((t) => t.id));
 	const proposals = (Array.isArray(data.proposals) ? data.proposals : []).filter((p) => isProposal(p) && ids.has(p.turnId));
-	return { turns, ...(proposals.length ? { proposals } : {}), ...(data.model ? { model: data.model } : {}), ...(data.thinking ? { thinking: data.thinking } : {}) };
+	const watch = isWatch(data.watch) ? { ...data.watch, thinking: false } : undefined;
+	return { turns, ...(watch ? { watch } : {}), ...(proposals.length ? { proposals } : {}), ...(data.model ? { model: data.model } : {}), ...(data.thinking ? { thinking: data.thinking } : {}) };
 }
 
 export class AskStore {

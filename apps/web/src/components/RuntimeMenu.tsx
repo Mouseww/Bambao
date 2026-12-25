@@ -56,7 +56,7 @@ function glyphOf(kind: RuntimeKind, name?: string): string {
 	return letters ? `${letters[0]!.toUpperCase()}${(letters[1] ?? "").toLowerCase()}` : GLYPH.acp;
 }
 
-function Mark({ id, kind, name, dim, small }: { id?: string; kind: RuntimeKind; name?: string; dim?: boolean; small?: boolean }) {
+export function Mark({ id, kind, name, dim, small }: { id?: string; kind: RuntimeKind; name?: string; dim?: boolean; small?: boolean }) {
 	const icon = agentIcon(id, kind);
 	if (icon)
 		return (

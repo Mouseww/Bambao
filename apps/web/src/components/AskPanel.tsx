@@ -10,11 +10,13 @@ import { copyToClipboard } from "../lib/clipboard.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { call, openSettings, useStore } from "../lib/store.ts";
+import { AskWatchPanel } from "./AskWatch.tsx";
 import { Markdown } from "./Markdown.tsx";
 
 const M = defineMessages({
 	zh: {
 		scope: "基于当前对话回答 · 不会改文件 · 发给其他 Agent 的消息要你确认",
+		scopeWatch: "正在托管：指令直接发给主代理，不再逐条确认 · 权限请求仍由你决定",
 		clear: "清空",
 		cleared: "已清空 {n} 轮问答",
 		undo: "撤销",
@@ -64,6 +66,7 @@ const M = defineMessages({
 	},
 	en: {
 		scope: "Answers from this conversation · never changes files · messages to other agents need your approval",
+		scopeWatch: "In charge: instructions go to the main agent without asking you · permission prompts stay yours",
 		clear: "Clear",
 		cleared: "Cleared {n} questions",
 		undo: "Undo",
@@ -161,9 +164,11 @@ export function AskPanel() {
 				</div>
 				<p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-500">
 					<Lock className="size-3 shrink-0" />
-					{t("scope")}
+					{state?.watch?.status === "active" ? t("scopeWatch") : t("scope")}
 				</p>
 			</header>
+
+			<AskWatchPanel key={sessionId} watch={state?.watch} disabled={state === null || noModel} />
 
 			<div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
 				{noModel ? (

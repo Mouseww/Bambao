@@ -60,8 +60,39 @@ export interface AskTurn {
 	pending?: boolean;
 }
 
+/** Instructions and answers the side agent may give the main agent under one goal, unless the user sets another number. */
+export const ASK_WATCH_DEFAULT_ROUNDS = 20;
+export const ASK_WATCH_MAX_ROUNDS = 200;
+export const ASK_WATCH_GOAL_MAX_CHARS = 4_000;
+/** Lines of the supervision record that are kept. */
+export const ASK_WATCH_LOG_MAX = 50;
+
+export type AskWatchStatus = "active" | "paused" | "complete" | "blocked" | "limit";
+
+export interface AskWatchEntry {
+	at: number;
+	kind: "instruct" | "answer" | "complete" | "blocked" | "note";
+	text: string;
+}
+
+/** A goal handed to the side agent: it drives the main agent towards it without asking the user each time. */
+export interface AskWatch {
+	goal: string;
+	status: AskWatchStatus;
+	/** Instructions and answers given so far. */
+	rounds: number;
+	maxRounds: number;
+	startedAt: number;
+	/** Why it stopped, when it did. */
+	note?: string;
+	log: AskWatchEntry[];
+	/** True while the side agent is working out what to do next. */
+	thinking?: boolean;
+}
+
 export interface AskThread {
 	turns: AskTurn[];
+	watch?: AskWatch;
 	/** Messages proposed to other agents, oldest first. */
 	proposals?: AskProposal[];
 	/** The model chosen for this thread; absent means the conversation's own (or the first gateway's). */

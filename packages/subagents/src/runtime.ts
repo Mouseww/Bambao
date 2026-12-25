@@ -607,7 +607,7 @@ export class SubagentRuntime {
 		let id = `${callId}#${index}`;
 		for (let n = 1; this.runs.has(id); n++) id = `${callId}#${index}.${n}`;
 		const entry: Entry = {
-			run: { id, callId, agent: def.name, task: clip(slot.task, 6000), state: "queued", background, createdAt: Date.now(), startedAt: Date.now(), stoppable: true, ...(slot.model || def.model ? { model: slot.model || def.model } : {}) },
+			run: { id, callId, agent: def.name, runtime: def.runner, task: clip(slot.task, 6000), state: "queued", background, createdAt: Date.now(), startedAt: Date.now(), stoppable: true, ...(slot.model || def.model ? { model: slot.model || def.model } : {}) },
 			steps: [],
 			ctrl: new AbortController(),
 		};

@@ -4,10 +4,11 @@ import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createJsonStore } from "@bambao/plugin-sdk";
 import { THINKING_LEVELS, type ModelRef, type ThinkingLevel } from "@bambao/protocol";
-import { PRESETS, presetBot, TEMPLATES } from "./presets.ts";
+import { DEV_PRESETS, PRESETS, presetBot, TEMPLATES } from "./presets.ts";
 import {
 	BOT_SHAPES,
 	type Bot,
+	type BotAccess,
 	type BotShape,
 	DEFAULT_MAX_HOPS,
 	type Group,
@@ -88,6 +89,13 @@ export function cleanImage(value: unknown): string | undefined {
 	return value;
 }
 export const access = (value: unknown): GroupAccess => (value === "edits" || value === "full" ? value : "readonly");
+/** A member's own limit, when it names a valid level. */
+const botAccess = (value: unknown): BotAccess | undefined => (value === "readonly" || value === "edits" || value === "full" ? value : undefined);
+const LEVELS: readonly GroupAccess[] = ["readonly", "edits", "full"];
+/** What a member may do in a group: the lower of the two levels; a member without its own level follows the group. */
+export function effectiveAccess(group: GroupAccess, bot: BotAccess | undefined): GroupAccess {
+	return bot && LEVELS.indexOf(bot) < LEVELS.indexOf(group) ? bot : group;
+}
 export const hops = (value: unknown): number => {
 	const n = Math.round(Number(value));
 	return Number.isFinite(n) ? Math.min(MAX_HOPS_LIMIT, Math.max(1, n)) : DEFAULT_MAX_HOPS;
@@ -124,9 +132,17 @@ export function cleanBot(input: unknown, existing: Bot | undefined, now: number)
 		...(THINKING_LEVELS.includes(b.thinking as ThinkingLevel) ? { thinking: b.thinking as ThinkingLevel } : {}),
 		...(b.runtime === "claude-code" || b.runtime === "codex" ? { runtime: b.runtime } : {}),
 		...(existing?.preset ? { preset: existing.preset } : {}),
+		...botAccessField(b.access, existing, Boolean(link)),
 		...(link ? { market: link } : {}),
 		createdAt: existing?.createdAt ?? now,
 	};
+}
+
+/** A bot's access as sent: absent keeps the old one, anything that is not a level clears it. A member just added from the market starts without one, whatever came with it. */
+function botAccessField(raw: unknown, existing: Bot | undefined, market: boolean): { access?: BotAccess } {
+	if (market && !existing) return {};
+	const next = raw === undefined ? existing?.access : botAccess(raw);
+	return next ? { access: next } : {};
 }
 
 /** Persona parts: absent keeps the old ones, null removes them, otherwise each part is trimmed and empty ones dropped. */
@@ -200,8 +216,8 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 	mkdirSync(roomsDir, { recursive: true });
 	const roomDir = (id: string) => join(roomsDir, validId(id));
 
-	// Presets are seeded once; a user who deletes them all keeps an empty list.
-	const botStore = createJsonStore<{ seeded?: boolean; list: Bot[] }>(join(dataDir, "bots.json"), () => ({ list: [] }));
+	// Presets are seeded once; a user who deletes them all keeps an empty list. The development roles come in later, once, for members seeded before they existed.
+	const botStore = createJsonStore<{ seeded?: boolean; seededDev?: boolean; list: Bot[] }>(join(dataDir, "bots.json"), () => ({ list: [] }));
 	const groupStore = createJsonStore<{ list: Group[] }>(join(dataDir, "groups.json"), () => ({ list: [] }));
 	const msgDir = join(dataDir, "messages");
 	const logs = new Map<string, Promise<MessageLog>>();
@@ -254,9 +270,17 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 	};
 
 	const bots = async (): Promise<Bot[]> => {
+		// Read on every step of a round: one read when there is nothing to seed.
 		const cur = await botStore.read();
-		if (cur.seeded) return cur.list.map(dropLegacy);
-		const seeded = await botStore.update((c) => (c.seeded ? c : { seeded: true, list: [...c.list, ...PRESETS.map((p) => presetBot(p, newId(), now()))] }));
+		if (cur.seeded && cur.seededDev) return cur.list.map(dropLegacy);
+		const seeded = await botStore.update((c) => {
+			const list = c.seeded ? c.list : [...c.list, ...PRESETS.map((p) => presetBot(p, newId(), now()))];
+			if (c.seededDev) return { ...c, seeded: true, list };
+			// Runs once per store, so a development role the user deletes later stays deleted; a name already in use is left alone.
+			const taken = new Set(list.map((b) => b.name.toLowerCase()));
+			const added = DEV_PRESETS.filter((p) => !taken.has(p.name.toLowerCase())).map((p) => presetBot(p, newId(), now()));
+			return { ...c, seeded: true, seededDev: true, list: [...list, ...added] };
+		});
 		return seeded.list.map(dropLegacy);
 	};
 
@@ -296,7 +320,8 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 				topic: bot.intro,
 				members: [botId],
 				mode: "host",
-				access: "readonly",
+				// A private chat goes as far as the member itself is allowed; a member on trial stays read-only.
+				access: bot.trial ? "readonly" : (bot.access ?? "readonly"),
 				// A bot on trial never reaches the web or MCP tools.
 				...(bot.trial ? { network: false, mcp: false } : {}),
 				maxHops: DEFAULT_MAX_HOPS,
@@ -331,7 +356,7 @@ export function createGroupsStore(dataDir: string, now: () => number = Date.now)
 				topic: text(input.topic, 200) || template?.topic || "",
 				members: members.length ? members : fromTemplate,
 				mode: input.mode === undefined && template ? template.mode : mode(input.mode),
-				access: "readonly",
+				access: access(template?.access),
 				maxHops: DEFAULT_MAX_HOPS,
 				sessions: {},
 				cursor: {},

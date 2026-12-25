@@ -11,6 +11,11 @@ afterEach(() => {
 });
 
 describe("blockedNotice", () => {
+	it("names the member's own limit when that is what refused the action", () => {
+		const n = blockedNotice({ id: "a", name: "架构师", access: "edits" }, [{ tool: "bash", reason: 'needs "full"' }]);
+		expect(n.text).toContain("这个成员自己的权限不够");
+		expect(blockedNotice({ id: "a", name: "架构师", access: "full" }, [{ tool: "bash", reason: 'needs "full"' }]).text).toContain("群权限不够");
+	});
 	const bot = { id: "b1", name: "主持人" };
 
 	it("asks for full access when a refusal says only full lifts it", () => {

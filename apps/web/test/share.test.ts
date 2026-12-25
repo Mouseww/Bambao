@@ -1,6 +1,6 @@
 import type { NetworkStatus, ShareGrantView } from "@bambao/protocol";
 import { describe, expect, it } from "vitest";
-import { encodeCredential, expiryFrom, grantState, shareAddresses, shareBlocker, sortGrants } from "../src/lib/share.ts";
+import { connectedAddress, encodeCredential, expiryFrom, grantState, shareAddresses, shareBlocker, sortGrants } from "../src/lib/share.ts";
 
 /** Same string the core test decodes: the two sides must agree on the format. */
 const REFERENCE_CREDENTIAL =
@@ -45,6 +45,29 @@ describe("share addresses", () => {
 			{ url: "https://agent.corp.com", kind: "domain" },
 			{ url: "http://192.168.1.5:7421", kind: "lan" },
 		]);
+	});
+
+	it("offers the address a remote owner is connected through, after the tunnel and without repeating it", () => {
+		const s = status({ tunnel: { state: "on", url: "https://x.trycloudflare.com" }, allowedHosts: ["agent.corp.com"], addresses: ["10.0.0.5"] } as Partial<NetworkStatus>);
+		expect(shareAddresses(s, "https://my.example.com").map((a) => a.kind)).toEqual(["tunnel", "current", "domain", "lan"]);
+		expect(shareAddresses(s, "https://x.trycloudflare.com").map((a) => a.kind)).toEqual(["tunnel", "domain", "lan"]);
+		expect(shareAddresses(s, "https://agent.corp.com").map((a) => a.kind)).toEqual(["tunnel", "current", "lan"]);
+		expect(shareAddresses(s, "http://10.0.0.5:7421").map((a) => a.kind)).toEqual(["tunnel", "domain", "lan"]);
+	});
+
+	it("shares a server deployment at the address its owner uses", () => {
+		const s = status({ managed: true, passwordSet: false, listening: false });
+		expect(shareAddresses(s, "https://my.example.com")).toEqual([{ url: "https://my.example.com", kind: "current" }]);
+		expect(shareBlocker(s, "https://my.example.com")).toBeUndefined();
+	});
+
+	it("knows the connected address only for a remote connection others can use", () => {
+		const at = (httpBase: string, local = false) => connectedAddress({ local, target: { httpBase } });
+		expect(at("https://my.example.com")).toBe("https://my.example.com");
+		expect(at("http://192.168.1.8:7421")).toBe("http://192.168.1.8:7421");
+		expect(at("https://my.example.com", true)).toBeUndefined();
+		for (const url of ["http://localhost:7420", "http://127.0.0.1:7420", "http://[::1]:7420"]) expect(at(url)).toBeUndefined();
+		expect(connectedAddress(null)).toBeUndefined();
 	});
 
 	it("offers nothing without a password, under managed listening, or with everything off", () => {

@@ -10,6 +10,7 @@ import { defineMessages, useT } from "../lib/i18n.ts";
 import { Mentions, SlashCommands } from "./suggestions.tsx";
 import { ChatChips, ChatSuggestions } from "./ChatRefs.tsx";
 import { addChats, chatCandidates, chatTitle, chatTrigger, takeReferences } from "../lib/chat-refs.ts";
+import { applySlash, slashTrigger } from "../lib/slash.ts";
 import { type Attachment, AttachmentError, fileToAttachment, formatSize, isPicture, MAX_FILE_MB, MAX_FILES } from "../lib/attachments.ts";
 import { fileToImage, ImageError, imageSrc, MAX_IMAGES } from "../lib/images.ts";
 import { inputAt, rememberInput } from "../lib/inputHistory.ts";
@@ -778,7 +779,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 		return () => observer.disconnect();
 	}, [text]);
 
-	const slashQuery = /^\/(\S*)$/.exec(text)?.[1];
+	const [caret, setCaret] = useState(0);
+	const slashQuery = slashTrigger(text, caret);
 	const matches = useMemo(() => {
 		if (slashQuery === undefined) return [];
 		const q = slashQuery.toLowerCase();
@@ -788,7 +790,6 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	useEffect(() => setCursor(0), [slashQuery]);
 
 	// @file mentions: `@query` right before the caret opens a workspace file list.
-	const [caret, setCaret] = useState(0);
 	const [mentionItems, setMentionItems] = useState<{ path: string; dir: boolean }[]>([]);
 	const [mentionCursor, setMentionCursor] = useState(0);
 	const [dismissed, setDismissed] = useState<string | null>(null);
@@ -869,10 +870,15 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 	};
 
 	const pickSlash = (c: CommandInfo) => {
-		const next = `/${c.name} `;
-		setText(next);
-		setCaret(next.length);
-		activeInput()?.focus();
+		const next = applySlash(text, caret, c.name);
+		setText(next.text);
+		setCaret(next.caret);
+		requestAnimationFrame(() => {
+			const el = activeInput();
+			if (!el) return;
+			el.focus();
+			el.setSelectionRange(next.caret, next.caret);
+		});
 	};
 
 	/** Ends the dictation in progress (set by the mic button while it records or transcribes). */
@@ -1057,7 +1063,8 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 			}
 			if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
 				const pick = matches[cursor];
-				if (pick && `/${pick.name}` !== text) {
+				// A command typed out in full sends; anything less is completed first.
+				if (pick && pick.name !== slashQuery) {
 					e.preventDefault();
 					pickSlash(pick);
 					return;

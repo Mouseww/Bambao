@@ -353,3 +353,74 @@ describe("network access in the desktop setup (loopback + access token)", () => 
 		p.ws.close();
 	});
 });
+
+describe("sharing from another device", () => {
+	const FOREIGN = "https://guest.example";
+	const setups = [
+		{ name: "a server deployment", port: 17534, host: "0.0.0.0" },
+		{ name: "the desktop app behind its password", port: 17535, host: "127.0.0.1" },
+	] as const;
+
+	describe.each(setups)("$name", ({ name, port, host }) => {
+		const TOKEN = "sharing-token-0123456789";
+		const REMOTE = { "x-forwarded-for": "203.0.113.7" };
+		let proc: ChildProcess | undefined;
+
+		beforeAll(async () => {
+			const dir = mkdtempSync(join(tmpdir(), "prom-net-share-"));
+			proc = spawn(process.execPath, [entry], { env: { ...process.env, ...NO_PROXY_ENV, BAMBAO_PORT: String(port), BAMBAO_HOME: dir, BAMBAO_HOST: host, BAMBAO_TOKEN: TOKEN }, stdio: "ignore" });
+			for (let i = 0; i < 120; i++) {
+				try {
+					if ((await http(port, "/api/health")).status === 200) return;
+				} catch {
+					// not up yet
+				}
+				await new Promise((r) => setTimeout(r, 500));
+			}
+			throw new Error(`${name} did not start`);
+		}, 90_000);
+
+		afterAll(() => {
+			proc?.kill();
+		});
+
+		it("lets the signed-in owner share, and the guest in, but not on", async () => {
+			const byPassword = host === "127.0.0.1";
+			if (byPassword) {
+				const here = (await connect(port)) as Conn;
+				here.send({ type: "auth", token: TOKEN });
+				await here.next(type("auth_ok"));
+				expect((await rpc(here, "network.set", { password: PASSWORD })).ok).toBe(true);
+				here.ws.close();
+			}
+			const owner = (await connect(port, REMOTE)) as Conn;
+			expect(await owner.next(type("hello"))).toMatchObject({ local: false, login: byPassword ? "password" : "token" });
+			owner.send(byPassword ? { type: "login", password: PASSWORD } : { type: "auth", token: TOKEN });
+			await owner.next(type("auth_ok"));
+			const dir = mkdtempSync(join(tmpdir(), "prom-shared-"));
+			await rpc(owner, "workspace.add", { path: dir });
+			const workspaces = (await rpc(owner, "workspace.list")).data as { id: string }[];
+			const share = { label: "guest", scope: { kind: "workspace", workspaceId: workspaces[0]?.id }, level: "view", maxMode: "default" };
+			const made = await rpc(owner, "share.create", share);
+			expect(made).toMatchObject({ ok: true });
+			expect((await rpc(owner, "share.list")).data).toHaveLength(1);
+
+			// The guest's own Bambao is a page at another origin.
+			const guest = (await connect(port, { ...REMOTE, origin: FOREIGN })) as Conn;
+			expect(isConn(guest)).toBe(true);
+			guest.send({ type: "auth", token: made.data.token });
+			await guest.next(type("auth_ok"));
+			expect((await rpc(guest, "share.whoami")).data).toMatchObject({ label: "guest" });
+			for (const [method, params] of [["share.list", {}], ["share.create", share]] as const) expect((await rpc(guest, method, params)).ok).toBe(false);
+
+			// A foreign page gets nowhere with the owner's own credential.
+			const page = (await connect(port, { ...REMOTE, origin: FOREIGN })) as Conn;
+			page.send({ type: "auth", token: TOKEN });
+			expect(await page.closed).toBe(4003);
+
+			expect((await rpc(owner, "share.revoke", { id: made.data.grant.id })).ok).toBe(true);
+			expect(await guest.closed).toBe(4003);
+			owner.ws.close();
+		}, 60_000);
+	});
+});

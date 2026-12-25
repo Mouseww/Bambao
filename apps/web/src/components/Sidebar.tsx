@@ -248,8 +248,6 @@ function SessionMenu({ s, onRename }: { s: SessionSummary; onRename: () => void 
 	const t = useT(M);
 	const { open, setOpen, ref } = usePopover();
 	const [sharing, setSharing] = useState(false);
-	// Sharing is managed on the machine itself only (the server refuses share.* from anywhere else).
-	const canShare = useStore((st) => st.client?.local ?? false);
 	const title = s.name || localizeError(s.firstMessage ?? "") || t("newSession");
 	// "Move to" / "Copy to" turn the menu into a list of the other workspaces.
 	const [picking, setPicking] = useState<"move" | "copy" | null>(null);
@@ -318,18 +316,16 @@ function SessionMenu({ s, onRename }: { s: SessionSummary; onRename: () => void 
 									<MessageSquarePlus className="size-3.5" /> {t("continueInNew")}
 								</button>
 							)}
-							{canShare && (
-								<button
-									type="button"
-									className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
-									onClick={() => {
-										setOpen(false);
-										setSharing(true);
-									}}
-								>
-									<Share2 className="size-3.5" /> {t("share")}
-								</button>
-							)}
+							<button
+								type="button"
+								className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
+								onClick={() => {
+									setOpen(false);
+									setSharing(true);
+								}}
+							>
+								<Share2 className="size-3.5" /> {t("share")}
+							</button>
 							{targets.length > 0 && !s.worktree && (
 								<button type="button" className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")} onClick={() => setPicking("move")}>
 									<FolderInput className="size-3.5" /> {t("moveTo")}
@@ -563,7 +559,6 @@ function WorkspaceGroup({ w, sessions, activeId, current }: { w: WorkspaceInfo; 
 	const isMobile = useIsMobile();
 	const [foldersOf, setFoldersOf] = useState<WorkspaceInfo | null>(null);
 	const [sharing, setSharing] = useState(false);
-	const canShare = useStore((st) => st.client?.local ?? false);
 	// One collapsed workspace at a time per app run (plus whichever is open), remembered per folder.
 	const open = useExpanded(w.id);
 	// Opening a chat in here is a request to see this workspace, not to leave it folded.
@@ -638,18 +633,16 @@ function WorkspaceGroup({ w, sessions, activeId, current }: { w: WorkspaceInfo; 
 							>
 								<FolderPlus className="size-3.5" /> {t("manageFolders")}
 							</button>
-							{canShare && (
-								<button
-									type="button"
-									className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
-									onClick={() => {
-										menu.setOpen(false);
-										setSharing(true);
-									}}
-								>
-									<Share2 className="size-3.5" /> {t("share")}
-								</button>
-							)}
+							<button
+								type="button"
+								className={clsx(menuItem, "text-ink-200 hover:bg-ink-800")}
+								onClick={() => {
+									menu.setOpen(false);
+									setSharing(true);
+								}}
+							>
+								<Share2 className="size-3.5" /> {t("share")}
+							</button>
 							<button
 								type="button"
 								className={clsx(menuItem, "text-rose-400 hover:bg-rose-400/10")}

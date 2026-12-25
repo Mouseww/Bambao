@@ -6,7 +6,7 @@ import { useT } from "../../lib/i18n.ts";
 import { pluginCall, toast, useStore } from "../../lib/store.ts";
 import { DefaultModelLink, useDefaultModel } from "../DefaultModelNote.tsx";
 import { Button, Dialog, Field, Input, Select, Textarea } from "../ui.tsx";
-import { type Bot, type BotRuntime, groupsApi } from "./api.ts";
+import { type Bot, type BotRuntime, type GroupAccess, groupsApi } from "./api.ts";
 import { BOT_SHAPES, type BotShape, joinParts, type PersonaParts } from "./shapes.ts";
 import { fileToAvatar } from "./avatar-image.ts";
 import { BotTile, HUES, ShapeFace, shapeOf } from "./BotTile.tsx";
@@ -75,7 +75,7 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 
 	/** Writes the draft; a new member gets its id here, so a later save (or a share) edits the same one. */
 	const persist = async (): Promise<Bot | undefined> => {
-		const r = await groupsApi.saveBot({ ...draft, image: draft.image ?? "", id: saved?.id });
+		const r = await groupsApi.saveBot({ ...draft, image: draft.image ?? "", access: draft.access ?? null, id: saved?.id });
 		if (!r) {
 			toast(t("failedAction"), "error");
 			return undefined;
@@ -188,6 +188,16 @@ export function BotEditor({ bot, onClose, onSaved }: BotEditorProps) {
 					<option value="codex">Codex</option>
 				</Select>
 			</Field>
+			{!draft.trial && (
+				<Field label={t("botAccess")} hint={t("botAccessHint")}>
+					<Select value={draft.access ?? ""} onChange={(e) => patch({ access: e.target.value ? (e.target.value as GroupAccess) : undefined })}>
+						<option value="">{t("botAccessGroup")}</option>
+						<option value="readonly">{t("accessReadonly")}</option>
+						<option value="edits">{t("accessEdits")}</option>
+						<option value="full">{t("accessFull")}</option>
+					</Select>
+				</Field>
+			)}
 			<Field label={t("model")}>
 				<Select
 					value={modelKey}

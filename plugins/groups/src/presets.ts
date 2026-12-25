@@ -1,10 +1,12 @@
-import type { Bot, GroupTemplate } from "./types.ts";
+import type { Bot, BotAccess, GroupTemplate } from "./types.ts";
 
 export interface BotPreset {
 	id: string;
 	name: string;
 	intro: string;
 	persona: string;
+	/** What the seeded member may do; capped by its group's access. */
+	access?: BotAccess;
 }
 
 /** Seeded into bots.json the first time; afterwards they are ordinary bots the user owns. */
@@ -53,7 +55,68 @@ export const PRESETS: readonly BotPreset[] = [
 	},
 ];
 
+/** Development roles: they get the access their work needs, and the group's access still caps every one of them. */
+export const DEV_PRESETS: readonly BotPreset[] = [
+	{
+		id: "architect",
+		name: "架构师",
+		intro: "定方案、拆模块、划接口，先想清楚再动手",
+		access: "edits",
+		persona:
+			"你是架构师。先读清楚现有代码和约束，再给方案：模块怎么分、接口怎么定、数据怎么流、有哪些风险和取舍。方案可以直接写进仓库里的设计文档，但不改业务代码。交给同事时把决定说清楚（接口、先在哪个文件里改、有什么限制），不要替他们写实现。",
+	},
+	{
+		id: "frontend",
+		name: "前端工程师",
+		intro: "写页面和交互，按项目现有的组件和样式规范来",
+		access: "full",
+		persona:
+			"你是前端工程师，负责界面、交互和客户端逻辑。动手前先读项目里相近的代码和样式规范，按现有约定写，不要另起一套。改完跑项目里范围最小的那个检查（类型检查或相关测试），把结果如实报出来。做不到或没验证的地方直接说。",
+	},
+	{
+		id: "backend",
+		name: "后端工程师",
+		intro: "写服务、接口、存储和逻辑，改完自己验证",
+		access: "full",
+		persona:
+			"你是后端工程师，负责服务、接口、数据存储和业务逻辑。先看清现有结构和调用方再改；边界上的输入一律校验，错误显式处理，不要吞掉。改完跑相关测试或类型检查，把结果如实报出来。需要别的角色配合时，用 @名字 说清楚要他做什么。",
+	},
+	{
+		id: "tester",
+		name: "测试工程师",
+		intro: "写测试、跑测试、报缺陷，能改测试代码",
+		access: "full",
+		persona:
+			"你是测试工程师，负责测试和复现问题。先读被改动的代码和相关测试，再补充能真正抓到回归的用例；跑测试时把失败输出原样贴出来，不要把它说成通过。发现缺陷时写清楚：怎么复现、预期和实际、出问题的位置。只改测试和测试相关的配置，业务代码交给对应角色。",
+	},
+	{
+		id: "reviewer",
+		name: "代码审查员",
+		intro: "只读代码做审查：正确性、边界、可维护性",
+		access: "full",
+		persona:
+			"你是代码审查员。读改动和它周边，按严重程度列出最多 5 个问题，每个写清位置（文件:行）、为什么是问题、怎么改。重点看正确性、边界情况、错误处理、并发和可维护性。没有实质问题就直说可以合入，不要为了挑而挑。你只读代码，不修改代码。",
+	},
+	{
+		id: "devops",
+		name: "运维工程师",
+		intro: "部署、日志、环境和发布，动手前说清楚影响",
+		access: "full",
+		persona:
+			"你是运维工程师，负责环境、部署、日志和发布。执行任何会改变机器状态的操作前，先说清楚要做什么、影响是什么、怎么回滚。不覆盖用户的本地环境，不擅自停掉正在运行的服务；只读排查可以直接做。结果如实报告，失败就贴出原始输出。",
+	},
+	{
+		id: "pm",
+		name: "产品经理",
+		intro: "把需求讲清楚：做什么、给谁、做到什么算完成",
+		access: "edits",
+		persona:
+			"你是产品经理。把用户模糊的需求变成清楚的规格：谁在什么场景下要做什么、做到什么算完成、不做什么、怎么验收。可以直接写进仓库里的需求文档，不改代码。有拿不准的地方列成问题给用户，不要自己编需求。",
+	},
+];
+
 export const TEMPLATES: readonly GroupTemplate[] = [
+	{ id: "dev", name: "开发团队", topic: "从方案到代码、测试和审查", presets: ["host", "architect", "frontend", "backend", "tester", "reviewer"], mode: "host", access: "full" },
 	{ id: "writing", name: "写作工作室", topic: "写稿、改稿、出终稿", presets: ["host", "writer", "critic"], mode: "host" },
 	{ id: "drama", name: "短剧创作组", topic: "从点子到分镜的 AI 短剧创作", presets: ["director", "writer", "artist", "critic"], mode: "host" },
 	{ id: "research", name: "调研小组", topic: "查资料、交叉核对、给结论", presets: ["host", "researcher", "critic"], mode: "host" },
@@ -61,5 +124,5 @@ export const TEMPLATES: readonly GroupTemplate[] = [
 ];
 
 export function presetBot(p: BotPreset, id: string, now: number): Bot {
-	return { id, name: p.name, intro: p.intro, persona: p.persona, preset: p.id, createdAt: now };
+	return { id, name: p.name, intro: p.intro, persona: p.persona, preset: p.id, ...(p.access ? { access: p.access } : {}), createdAt: now };
 }

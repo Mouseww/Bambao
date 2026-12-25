@@ -7,6 +7,7 @@ import { fmtTokens } from "../lib/format.ts";
 import { usePanelWidth } from "../lib/panelWidth.ts";
 import { useIsMobile } from "../lib/viewport.ts";
 import { ResizeHandle } from "./ResizeHandle.tsx";
+import { RuntimeTag } from "./RuntimeTag.tsx";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { closeSubagentRegion, NO_SUBAGENTS, openSubagentList, selectSubagent, stopSubagent, useStore } from "../lib/store.ts";
@@ -20,6 +21,8 @@ const M = defineMessages({
 		stopping: "正在停止…",
 		close: "关闭",
 		showList: "显示子代理列表",
+		liveGroup: "运行中",
+		doneGroup: "已结束",
 		empty: "当前对话还没有子代理",
 		pick: "点击上方列表中的子代理，查看它的执行过程",
 		process: "执行过程",
@@ -47,6 +50,8 @@ const M = defineMessages({
 		stopping: "Stopping…",
 		close: "Close",
 		showList: "Show subagent list",
+		liveGroup: "Running",
+		doneGroup: "Finished",
 		empty: "No subagents in this chat yet",
 		pick: "Pick a subagent above to see what it is doing",
 		process: "Process",
@@ -163,6 +168,7 @@ function Row({ run, selected, now }: { run: SubagentRun; selected: boolean; now:
 					</span>
 					<span className="mt-0.5 line-clamp-2 text-xs break-words text-ink-400">{run.task || "—"}</span>
 					<span className="mt-1 flex items-center gap-1.5 truncate text-xs text-ink-500">
+						<RuntimeTag kind={run.runtime} />
 						<span className={clsx(run.state === "failed" && "text-rose-400", run.state === "running" && "text-ember-300")}>{label(run.state)}</span>
 						{run.state === "running" && run.currentTool && <span className="truncate font-mono text-ink-400">· {run.currentTool}</span>}
 						{stats && <span className="truncate">· {stats}</span>}
@@ -189,6 +195,22 @@ function Row({ run, selected, now }: { run: SubagentRun; selected: boolean; now:
 	);
 }
 
+function RunGroup({ title, runs, selected, now, className }: { title: string; runs: SubagentRun[]; selected: string | null; now: number; className: string }) {
+	return (
+		<section className={clsx("flex min-h-0 flex-col", className)} aria-label={title}>
+			<div className="flex shrink-0 items-center gap-1.5 border-b hairline px-3 py-1 text-xs font-medium text-ink-400">
+				{title}
+				<span className="font-mono text-ink-500">{runs.length}</span>
+			</div>
+			<ul className="min-h-0 overflow-y-auto">
+				{runs.map((r) => (
+					<Row key={r.id} run={r} selected={r.id === selected} now={now} />
+				))}
+			</ul>
+		</section>
+	);
+}
+
 function ListRegion({ runs, selected }: { runs: SubagentRun[]; selected: string | null }) {
 	const t = useT(M);
 	// Agents at work on top in the order they were delegated; finished ones below a divider, most recently finished first.
@@ -205,23 +227,11 @@ function ListRegion({ runs, selected }: { runs: SubagentRun[]; selected: string 
 			{runs.length === 0 ? (
 				<div className="grid flex-1 place-items-center px-6 text-center text-xs text-ink-500">{t("empty")}</div>
 			) : (
-				<div className="min-h-0 flex-1 overflow-y-auto">
-					{live > 0 && (
-						<ul>
-							{groups.live.map((r) => (
-								<Row key={r.id} run={r} selected={r.id === selected} now={now} />
-							))}
-						</ul>
-					)}
-					{/* Rows are already split by hairlines, so the groups get a band that reads as a break. */}
-					{live > 0 && groups.done.length > 0 && <div role="separator" className="h-1.5 border-y hairline bg-ink-900" />}
-					{groups.done.length > 0 && (
-						<ul>
-							{groups.done.map((r) => (
-								<Row key={r.id} run={r} selected={r.id === selected} now={now} />
-							))}
-						</ul>
-					)}
+				// Two lists of their own, each with its heading and scrolling: what is at work never mixes with what is over.
+				<div className="flex min-h-0 flex-1 flex-col">
+					{live > 0 && <RunGroup title={t("liveGroup")} runs={groups.live} selected={selected} now={now} className={groups.done.length > 0 ? "max-h-[55%] shrink-0" : "flex-1"} />}
+					{live > 0 && groups.done.length > 0 && <div role="separator" className="h-2 shrink-0 border-y hairline bg-ink-900" />}
+					{groups.done.length > 0 && <RunGroup title={t("doneGroup")} runs={groups.done} selected={selected} now={now} className="flex-1" />}
 				</div>
 			)}
 		</>
@@ -380,7 +390,8 @@ function DetailRegion({ run, listOpen }: { run: SubagentRun | undefined; listOpe
 					<>
 						<StateIcon state={run.state} />
 						<span className="truncate font-mono text-xs font-medium text-ink-100">{run.agent}</span>
-						<span className={clsx("shrink-0 text-xs", run.state === "failed" ? "text-rose-400" : run.state === "running" ? "text-ember-300" : "text-ink-500")}>{label(run.state)}</span>
+						<RuntimeTag kind={run.runtime} />
+						<span className={clsx("shrink-0 text-xs",run.state === "failed" ? "text-rose-400" : run.state === "running" ? "text-ember-300" : "text-ink-500")}>{label(run.state)}</span>
 						<span className="shrink-0 font-mono text-xs text-ink-500 tabular-nums">{formatElapsed((run.endedAt ?? now) - run.startedAt)}</span>
 					</>
 				) : (

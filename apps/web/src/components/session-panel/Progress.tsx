@@ -7,6 +7,7 @@ import { NO_SUBAGENTS, pluginActive, selectSubagent, useStore } from "../../lib/
 import { currentTodos, type Todo } from "../../lib/todos.ts";
 import { formatElapsed, isLive, StateIcon, useNow } from "../SubagentPanel.tsx";
 import { GoalTurns } from "../GoalTurns.tsx";
+import { RuntimeTag } from "../RuntimeTag.tsx";
 import { PanelSection } from "./PanelSection.tsx";
 
 const M = defineMessages({
@@ -27,6 +28,8 @@ const M = defineMessages({
 		less: "收起",
 		subagents: "子代理",
 		subagentCount: "{n} 个子代理",
+		liveGroup: "运行中",
+		doneGroup: "已结束",
 	},
 	en: {
 		title: "Progress",
@@ -45,6 +48,8 @@ const M = defineMessages({
 		less: "Less",
 		subagents: "Subagents",
 		subagentCount: "{n} subagents",
+		liveGroup: "Running",
+		doneGroup: "Finished",
 	},
 });
 
@@ -137,6 +142,7 @@ function SubagentRow({ run, now }: { run: SubagentRun; now: number }) {
 				className={clsx("-mx-1.5 flex min-h-7.5 w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-md px-1.5 text-left text-sm hover:bg-[rgb(var(--hair)/0.06)]", isLive(run) ? "text-ink-100" : "text-ink-400")}
 			>
 				<StateIcon state={run.state} className="size-4 rounded" />
+				<RuntimeTag kind={run.runtime} iconOnly />
 				<span className="min-w-0 flex-1 truncate">{run.task || run.agent}</span>
 				<span className="shrink-0 font-mono text-xs text-ink-500 tabular-nums">{formatElapsed((run.endedAt ?? now) - run.startedAt)}</span>
 			</button>
@@ -153,13 +159,23 @@ function Subagents({ runs }: { runs: readonly SubagentRun[] }) {
 		<>
 			<Label>{t("subagents")}</Label>
 			{live.length > 0 && (
-				<ul>
-					{live.map((run) => (
-						<SubagentRow key={run.id} run={run} now={now} />
-					))}
-				</ul>
+				<>
+					<div className="text-xs text-ink-500">
+						{t("liveGroup")} <span className="font-mono">{live.length}</span>
+					</div>
+					<ul>
+						{live.map((run) => (
+							<SubagentRow key={run.id} run={run} now={now} />
+						))}
+					</ul>
+				</>
 			)}
 			{live.length > 0 && done.length > 0 && <div role="separator" className="my-1.5 border-t hairline" />}
+			{done.length > 0 && (
+				<div className="text-xs text-ink-500">
+					{t("doneGroup")} <span className="font-mono">{done.length}</span>
+				</div>
+			)}
 			{done.length > 0 && (
 				<ul>
 					{done.map((run) => (

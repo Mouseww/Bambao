@@ -6,7 +6,7 @@ export const CREDENTIAL_PREFIX = "bambao-share:";
 /** Credentials handed out before the rename start with the old name and stay valid. */
 const LEGACY_CREDENTIAL_PREFIX = "prometheus-share:";
 
-export type AddressKind = "tunnel" | "domain" | "lan";
+export type AddressKind = "tunnel" | "current" | "domain" | "lan";
 export interface ShareAddress {
 	url: string;
 	kind: AddressKind;
@@ -62,25 +62,43 @@ export function normalizeAddress(text: string): string | undefined {
 	}
 }
 
+const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+
+/** The address the owner is connected through from another device: it reaches the server, so a guest can use it too. */
+export function connectedAddress(client: { local: boolean; target: { httpBase: string } } | null | undefined): string | undefined {
+	if (!client || client.local) return undefined;
+	const url = normalizeAddress(client.target.httpBase);
+	// Through a port forward the address only means something on the owner's own device.
+	return url && !LOOPBACK.test(new URL(url).hostname) ? url : undefined;
+}
+
 /**
- * Where a guest can reach this machine, best first: the public tunnel, then domains the owner set up (behind HTTPS), then
- * LAN addresses. Only addresses that would accept a share token are listed, which needs the login password to be set.
+ * Where a guest can reach this machine, best first: the public tunnel, the address the owner is connected through, domains the
+ * owner set up (behind HTTPS), then LAN addresses. Only addresses that would accept a share token are listed, which needs the
+ * login password to be set; a server deployment has its access token instead, and only the owner's connection tells its address.
  */
-export function shareAddresses(status: NetworkStatus | null | undefined): ShareAddress[] {
-	if (!status || status.managed || !status.passwordSet) return [];
-	const out: ShareAddress[] = [];
-	if (status.tunnel.state === "on" && status.tunnel.url) out.push({ url: status.tunnel.url, kind: "tunnel" });
-	for (const host of status.allowedHosts) if (!host.startsWith("*.")) out.push({ url: `https://${host}`, kind: "domain" });
-	if (status.listening) for (const a of status.addresses) out.push({ url: `http://${a}:${status.port}`, kind: "lan" });
-	return out;
+export function shareAddresses(status: NetworkStatus | null | undefined, connected?: string): ShareAddress[] {
+	if (!status) return [];
+	const current: ShareAddress[] = connected ? [{ url: connected, kind: "current" }] : [];
+	if (status.managed) return current;
+	if (!status.passwordSet) return [];
+	const lan: ShareAddress[] = status.listening ? status.addresses.map((a) => ({ url: `http://${a}:${status.port}`, kind: "lan" })) : [];
+	const out: ShareAddress[] = [
+		...(status.tunnel.state === "on" && status.tunnel.url ? [{ url: status.tunnel.url, kind: "tunnel" as const }] : []),
+		// A LAN address stays last even when the owner uses it: a guest elsewhere cannot.
+		...current.filter((c) => !lan.some((l) => l.url === c.url)),
+		...status.allowedHosts.filter((h) => !h.startsWith("*.")).map((h) => ({ url: `https://${h}`, kind: "domain" as const })),
+		...lan,
+	];
+	return out.filter((a, i) => out.findIndex((b) => b.url === a.url) === i);
 }
 
 /** Why nothing can be shared yet, or undefined when an address exists. */
-export function shareBlocker(status: NetworkStatus | null | undefined): "managed" | "noPassword" | "noAddress" | undefined {
+export function shareBlocker(status: NetworkStatus | null | undefined, connected?: string): "managed" | "noPassword" | "noAddress" | undefined {
 	if (!status) return "noAddress";
+	if (shareAddresses(status, connected).length) return undefined;
 	if (status.managed) return "managed";
-	if (!status.passwordSet) return "noPassword";
-	return shareAddresses(status).length ? undefined : "noAddress";
+	return status.passwordSet ? "noAddress" : "noPassword";
 }
 
 export const EXPIRY_CHOICES = ["never", "1d", "7d", "30d"] as const;

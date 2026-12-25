@@ -226,8 +226,14 @@ export class AskService {
 		};
 	}
 
-	private announce(sessionId: string): void {
+	/** Tells the clients the thread changed. */
+	announce(sessionId: string): void {
 		this.deps.emit(sessionId, { type: "ask_update", ask: this.state(sessionId) });
+	}
+
+	/** The model this conversation's side thread uses, with its thinking level applied. */
+	modelFor(sessionId: string): AskModel | undefined {
+		return this.resolveModel(sessionId, this.deps.store.get(sessionId));
 	}
 
 	/** Starts answering; resolves once the question is in the thread, not when the answer is done. */

@@ -1,13 +1,14 @@
 // "Share..." on a workspace or a chat: pick who, how far they may go and for how long, then hand over the credential.
 // The token comes back once; after that only its hash is kept, so the dialog says so plainly.
 import clsx from "clsx";
-import { Check, Copy, FolderOpen, Globe, LoaderCircle, Share2, ShieldAlert, X } from "lucide-react";
+import { Check, Copy, Download, FolderOpen, Globe, LoaderCircle, Share2, ShieldAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { NetworkStatus, ShareLevel, ShareMaxMode, ShareScope, SnapshotExported } from "@bambao/protocol";
 import { copyToClipboard } from "../../lib/clipboard.ts";
 import { defineMessages, useT } from "../../lib/i18n.ts";
-import { EXPIRY_CHOICES, type ExpiryChoice, encodeCredential, expiryFrom, shareAddresses, shareBlocker } from "../../lib/share.ts";
-import { call, openSettings, toast } from "../../lib/store.ts";
+import { downloadFile } from "../../lib/download.ts";
+import { EXPIRY_CHOICES, type ExpiryChoice, connectedAddress, encodeCredential, expiryFrom, shareAddresses, shareBlocker } from "../../lib/share.ts";
+import { call, openSettings, toast, useStore } from "../../lib/store.ts";
 import { QrCode } from "../QrCode.tsx";
 import { Button, Field, Input, Select } from "../ui.tsx";
 import { Callout, SharePanel } from "./SharePanel.tsx";
@@ -37,9 +38,10 @@ const M = defineMessages({
 		loading: "正在读取网络状态…",
 		blockedNoPassword: "还不能分享：要先在「网络访问」里设置登录密码，并开启局域网访问或公网地址，对方才能连上这台电脑。",
 		blockedNoAddress: "还不能分享：请先在「网络访问」里开启局域网访问或一键公网地址。",
-		blockedManaged: "监听地址由环境变量管理，无法从这里分享。",
+		blockedManaged: "还不能分享：现在是用本机地址打开的，对方连不上。请用对方也能访问的地址打开 Bambao，再来分享。",
 		openNetwork: "打开网络访问设置",
 		kindTunnel: "公网",
+		kindCurrent: "当前地址",
 		kindDomain: "域名",
 		kindLan: "局域网",
 		how: "分享方式",
@@ -57,6 +59,7 @@ const M = defineMessages({
 		snapSkipped: "，另有 {n} 个文件因为是凭据或太大没有带上",
 		snapHowTo: "把这个文件发给对方，对方在侧边栏「共享给我的」里选择「导入快照」即可。",
 		reveal: "在文件夹中显示",
+		download: "下载到这台设备",
 	},
 	en: {
 		title: "Share “{name}”",
@@ -81,9 +84,10 @@ const M = defineMessages({
 		loading: "Reading network status…",
 		blockedNoPassword: "Not shareable yet: set a login password in Network access and turn on LAN access or the public address, so they can reach this computer.",
 		blockedNoAddress: "Not shareable yet: turn on LAN access or the public address in Network access first.",
-		blockedManaged: "Listening is managed by an environment variable, so sharing is not available here.",
+		blockedManaged: "Not shareable yet: Bambao is open at an address that only works on this machine. Open it at an address they can reach, then share.",
 		openNetwork: "Open network settings",
 		kindTunnel: "Public",
+		kindCurrent: "Current address",
 		kindDomain: "Domain",
 		kindLan: "LAN",
 		how: "How to share",
@@ -101,14 +105,17 @@ const M = defineMessages({
 		snapSkipped: ", and {n} files were left out as credentials or too large",
 		snapHowTo: "Send them this file. They pick Import snapshot under Shared with me in the sidebar.",
 		reveal: "Show in folder",
+		download: "Download to this device",
 	},
 });
 
-const KIND_KEY = { tunnel: "kindTunnel", domain: "kindDomain", lan: "kindLan" } as const;
+const KIND_KEY = { tunnel: "kindTunnel", current: "kindCurrent", domain: "kindDomain", lan: "kindLan" } as const;
 
 export function ShareDialog({ scope, name, onClose }: { scope: ShareScope; name: string; onClose: () => void }) {
 	const t = useT(M);
 	const tx = useT(ShareTexts);
+	const local = useStore((s) => s.client?.local ?? false);
+	const connected = useStore((s) => connectedAddress(s.client));
 	const [status, setStatus] = useState<NetworkStatus | null | undefined>(undefined);
 	const [label, setLabel] = useState("");
 	const [level, setLevel] = useState<ShareLevel>("chat");
@@ -127,16 +134,16 @@ export function ShareDialog({ scope, name, onClose }: { scope: ShareScope; name:
 		void call((c) => c.rpc("network.get", {})).then((s) => {
 			if (!live) return;
 			setStatus(s ?? null);
-			setAddress(shareAddresses(s)[0]?.url ?? "");
+			setAddress(shareAddresses(s, connected)[0]?.url ?? "");
 		});
 		return () => {
 			live = false;
 		};
-	}, []);
+	}, [connected]);
 
-	const addresses = shareAddresses(status);
+	const addresses = shareAddresses(status, connected);
 	const snapshot = how === "snapshot" && scope.kind === "session";
-	const blocker = snapshot || status === undefined ? undefined : shareBlocker(status);
+	const blocker = snapshot || status === undefined ? undefined : shareBlocker(status, connected);
 	const ready = !!label.trim() && (level !== "operate" || understood) && !busy;
 
 	const exportSnapshot = async () => {
@@ -219,9 +226,15 @@ export function ShareDialog({ scope, name, onClose }: { scope: ShareScope; name:
 							<p className="text-sm break-all text-ink-100">{t("snapDone", { path: snap.path })}</p>
 							<p className="text-xs text-ink-400">{t("snapSummary", { messages: snap.messages, files: snap.files, skipped: snap.skipped > 0 ? t("snapSkipped", { n: snap.skipped }) : "" })}</p>
 							<p className="text-xs text-ink-500">{t("snapHowTo")}</p>
-							<Button variant="outline" onClick={reveal}>
-								<FolderOpen className="size-4" /> {t("reveal")}
-							</Button>
+							{local ? (
+								<Button variant="outline" onClick={reveal}>
+									<FolderOpen className="size-4" /> {t("reveal")}
+								</Button>
+							) : (
+								<Button variant="outline" onClick={() => scope.kind === "session" && void downloadFile(snap.path, undefined, scope.sessionId)}>
+									<Download className="size-4" /> {t("download")}
+								</Button>
+							)}
 						</div>
 					)}
 

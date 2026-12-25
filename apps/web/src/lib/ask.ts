@@ -95,6 +95,22 @@ export async function decideProposal(proposalId: string, action: "approve" | "re
 	return !!state;
 }
 
+/** Hands a goal to the side agent, which then drives the main agent towards it. */
+export async function startWatch(goal: string, maxRounds: number): Promise<boolean> {
+	const sessionId = useAsk.getState().sessionId;
+	if (!sessionId || !goal.trim()) return false;
+	const state = await call((c) => c.rpc("ask.watch", { sessionId, goal, maxRounds }));
+	if (state && useAsk.getState().sessionId === sessionId) setAsk({ state });
+	return !!state;
+}
+
+export async function controlWatch(action: "pause" | "resume" | "stop"): Promise<void> {
+	const sessionId = useAsk.getState().sessionId;
+	if (!sessionId) return;
+	const state = await call((c) => c.rpc("ask.watchControl", { sessionId, action }));
+	if (state && useAsk.getState().sessionId === sessionId) setAsk({ state });
+}
+
 /** Puts text in the conversation's composer as a draft (after what is already typed); it is not sent. */
 export function insertIntoComposer(text: string): void {
 	useStore.setState({ editorText: { text, nonce: Date.now(), append: true } });

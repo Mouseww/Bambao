@@ -193,8 +193,6 @@ export interface SubagentUi {
 	detailOpen: boolean;
 	selected: string | null;
 	sort: SubagentSort;
-	/** Launches already seen, so only a new one reopens a panel the user closed. */
-	known: string[];
 }
 
 const SPACE_KEY = "bambao.space";
@@ -332,7 +330,7 @@ export const useStore = create<State>(() => ({
 	gateways: [],
 	packageJobs: [],
 	packageRevision: 0,
-	subagentUi: { open: false, listOpen: true, detailOpen: false, selected: null, sort: savedSort(), known: [] },
+	subagentUi: { open: false, listOpen: true, detailOpen: false, selected: null, sort: savedSort() },
 	workbench: { tabs: [], active: null },
 }));
 
@@ -562,7 +560,6 @@ function flush(): void {
 	let next = session;
 	for (const e of events) next = reduce(next, e);
 	set({ session: next });
-	if (next.subagents !== session.subagents) noteSubagents(next.subagents);
 	for (const e of events) if (e.type === "tool_execution_start") noteWorkbenchTool(e.toolName, e.args, session.cwd);
 	if (events.some((e) => e.type === "agent_settled" || e.type === "message_end" || e.type === "compaction_end")) void refreshStats();
 }
@@ -735,7 +732,8 @@ function activate(snapshot: SessionSnapshot): void {
 	buffer = [];
 	const runs = snapshot.subagents ?? [];
 	set((s) => ({
-		subagentUi: { ...s.subagentUi, open: runs.some(isLive), listOpen: true, detailOpen: false, selected: null, known: [...new Set(runs.map((r) => r.callId))] },
+		// Never opened on the user's behalf: it only stays open (the user's doing) where there is something to list.
+		subagentUi: { ...s.subagentUi, open: s.subagentUi.open && runs.length > 0, listOpen: true, detailOpen: false, selected: null },
 	}));
 	set({
 		session: fromSnapshot(snapshot),
@@ -1915,16 +1913,6 @@ export async function setGoalTurns(maxTurns: number): Promise<void> {
 export async function abortRun(): Promise<void> {
 	const session = get().session;
 	if (session) await call((c) => c.rpc("chat.abort", { sessionId: session.id }));
-}
-
-const isLive = (r: SubagentRun) => r.state === "running" || r.state === "queued";
-
-/** A launch the panel has not seen yet opens it, even if the user closed it before. */
-function noteSubagents(runs: SubagentRun[]): void {
-	const ui = get().subagentUi;
-	const fresh = runs.map((r) => r.callId).filter((id) => !ui.known.includes(id));
-	if (!fresh.length) return;
-	set({ subagentUi: { ...ui, open: true, listOpen: true, known: [...ui.known, ...new Set(fresh)] } });
 }
 
 // ---------- workbench (file viewer) ----------

@@ -717,6 +717,8 @@ export interface SubagentRun {
 	/** Tool call that launched it; links the chat card to the panel. */
 	callId: string;
 	agent: string;
+	/** The agent runtime doing the work. Absent on runs saved before it was recorded. */
+	runtime?: RuntimeKind;
 	task: string;
 	state: SubagentState;
 	background: boolean;
@@ -2193,6 +2195,9 @@ export interface RpcMethods {
 	/** Have the side agent write, from one of its answers, only what the main agent needs to be told; it comes back as a pending proposal. */
 	"ask.relay": { params: { sessionId: string; turnId: string }; result: AskState };
 	"ask.proposal": { params: { sessionId: string; proposalId: string; action: "approve" | "reject"; text?: string }; result: AskState };
+	/** Put the side agent in charge of a goal: it instructs the main agent until the goal is met or it needs the user. */
+	"ask.watch": { params: { sessionId: string; goal: string; maxRounds?: number }; result: AskState };
+	"ask.watchControl": { params: { sessionId: string; action: "pause" | "resume" | "stop" }; result: AskState };
 
 	"model.list": { params: Record<string, never>; result: ModelInfo[] };
 	"model.set": { params: { sessionId: string; model: ModelRef }; result: null };

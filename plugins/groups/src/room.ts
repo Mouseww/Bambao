@@ -1,6 +1,7 @@
 import type { AgentRunOptions, AgentRunResult } from "@bambao/plugin-sdk";
 import { CHIME_RELEVANCE, DEFAULT_CONCURRENCY, MAX_CONCURRENCY, type ActiveTurn, type BlockedNotice, type Bot, type Group, type GroupMessage, type RunningState } from "./types.ts";
 import { changedFiles, MAX_LISTED } from "./files.ts";
+import { effectiveAccess } from "./store.ts";
 import { cursorOf, followUpTarget, scopeOf, sessionOf, withBookkeeping } from "./threads.ts";
 import { cleanReply, extendQueue, extractSummary, eagerMembers, groupSection, handoffs, isPass, memberMentions, parseRelevance, planRound, relevancePrompt, turnPrompt } from "./turns.ts";
 
@@ -23,13 +24,16 @@ export function allowedTools(group: Pick<Group, "network" | "mcp" | "projects" |
 const NEED_LABEL: Record<BlockedNotice["need"], string> = { edits: "可改文件", full: "完全访问" };
 
 /** The system notice for refused actions: plain words for the record, and the structured part the UI turns into a card. */
-export function blockedNotice(bot: Pick<Bot, "id" | "name">, calls: readonly { tool: string; reason: string }[]): Omit<GroupMessage, "id" | "seq" | "at"> {
+export function blockedNotice(bot: Pick<Bot, "id" | "name" | "access">, calls: readonly { tool: string; reason: string }[]): Omit<GroupMessage, "id" | "seq" | "at"> {
 	const tools = [...new Set(calls.map((b) => b.tool))];
 	// The permission gate words every refusal that only full access lifts as `needs "full"`; the rest only need edits.
 	const need: BlockedNotice["need"] = calls.some((b) => b.reason.includes('"full"')) ? "full" : "edits";
+	const own = bot.access !== undefined && effectiveAccess(need, bot.access) !== need;
 	return {
 		from: { kind: "system" },
-		text: `${bot.name} 有 ${calls.length} 个操作因为群权限不够被拒绝（${tools.join("、")}）。需要的话把群权限改成「${NEED_LABEL[need]}」。`,
+		text: own
+			? `${bot.name} 有 ${calls.length} 个操作因为这个成员自己的权限不够被拒绝（${tools.join("、")}）。需要的话在成员编辑里改成「${NEED_LABEL[need]}」。`
+			: `${bot.name} 有 ${calls.length} 个操作因为群权限不够被拒绝（${tools.join("、")}）。需要的话把群权限改成「${NEED_LABEL[need]}」。`,
 		blocked: { botId: bot.id, tools, need },
 	};
 }
@@ -194,7 +198,7 @@ ${base0}` : base0;
 				cwd: deps.roomDir(groupId),
 				prompt,
 				name: `${group.name} · ${bot.name}${root !== undefined ? ` · #${root}` : ""}`,
-				access: group.access,
+				access: effectiveAccess(group.access, bot.access),
 				allowTools: allowedTools(group),
 				...(alive && saved ? { sessionId: saved } : {}),
 				...(bot.model && runtime === "pi" ? { model: bot.model } : {}),

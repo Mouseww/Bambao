@@ -5,6 +5,7 @@ import type { SubagentRun } from "@bambao/protocol";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { NO_SUBAGENTS, selectSubagent, useStore } from "../lib/store.ts";
+import { RuntimeTag } from "./RuntimeTag.tsx";
 import { formatElapsed, isLive, useNow } from "./SubagentPanel.tsx";
 
 const M = defineMessages({
@@ -64,7 +65,8 @@ function RunCard({ run, thinking, selected }: { run: SubagentRun; thinking?: str
 			<button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-ink-850">
 				<span className={clsx("size-2 shrink-0 rounded-full", live ? "animate-pulse bg-ember-400" : failed ? "bg-rose-400" : "bg-emerald-500")} />
 				<span className="shrink-0 rounded-full bg-ink-800 px-2 font-mono text-xs text-ink-300">{run.agent}</span>
-				{model && <span className="hidden shrink-0 rounded-md border hairline px-1.5 font-mono text-[11px] text-ink-500 sm:inline">{model}</span>}
+				<RuntimeTag kind={run.runtime} />
+				{model &&<span className="hidden shrink-0 rounded-md border hairline px-1.5 font-mono text-[11px] text-ink-500 sm:inline">{model}</span>}
 				<span className="min-w-0 flex-1 truncate text-sm font-medium text-ink-100">{shortTitle(run.task) || "—"}</span>
 				<span className={clsx("shrink-0 font-mono text-xs tabular-nums", live ? "text-ember-300" : failed ? "text-rose-400" : "text-emerald-500")}>
 					{live ? "● " : failed ? "✕ " : "✓ "}

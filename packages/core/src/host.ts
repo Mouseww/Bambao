@@ -22,6 +22,9 @@ import {
 	parseGoalCommand,
 	parseAskCommand,
 	ASK_COMMAND,
+	CHOICE_PLUGIN,
+	CHOICE_TOPIC,
+	type ChoicePending,
 	type AskTarget,
 	type ImageContent,
 	type MessageRef,
@@ -108,6 +111,7 @@ import { GoalTracker, type GoalView } from "./goal.ts";
 import { replyAsMain } from "./ask/parallel-reply.ts";
 import { AskService, completeText, type AskModel } from "./ask/service.ts";
 import { AskStore } from "./ask/store.ts";
+import { Supervisor } from "./ask/supervisor.ts";
 import { listExternalApps, openInExternalApp, openUrlNative, pickFolderNative } from "./native-dialog.ts";
 import { checkImages, imageOnlyTitle, titleWithoutNote } from "./images.ts";
 import { cleanTitle, TITLE_TIMEOUT_MS, titleRequest } from "./session-title.ts";
@@ -201,6 +205,8 @@ const REOPENS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
 	"ask.send",
 	"ask.relay",
 	"ask.proposal",
+	"ask.watch",
+	"ask.watchControl",
 ]);
 /** The window assumed for a chat whose runtime has not reported one yet. */
 const DEFAULT_CONTEXT_WINDOW = 200_000;
@@ -259,6 +265,7 @@ export function turnStart(messages: readonly { role: string }[], end: number, tu
 /** Offered in every chat's slash menu, whatever the agent. */
 /** Opens a message the user approved in 问一下 and sent to the main agent, so the chat shows where it came from. */
 const ASK_RELAY_PREFIX = "[Sent from 问一下 with the user's approval]";
+const ASK_WATCH_PREFIX = "[Sent from 问一下, which the user put in charge of this goal]";
 /** Most questions to the agents of one conversation being answered at the same time. */
 const MAX_PARALLEL_REPLIES = 3;
 const ASK_SLASH_COMMAND: CommandInfo = { name: ASK_COMMAND.slice(1), description: "问一下: ask about this conversation in the side panel; nothing is added to the chat", source: "builtin" };
@@ -335,8 +342,9 @@ export class BambaoHost {
 		file: () => join(this.runtime.dataDir, "goals.json"),
 	});
 	/** 问一下 (/btw): read-only questions about a conversation, answered beside it and saved apart from it. */
-	private readonly ask = new AskService({
-		store: new AskStore(() => join(this.runtime.dataDir, "sessions", "ask")),
+	private readonly askStore = new AskStore(() => join(this.runtime.dataDir, "sessions", "ask"));
+	private readonly ask: AskService = new AskService({
+		store: this.askStore,
 		messages: (id) => this.require(id).session.messages(),
 		model: (id, preferred) => this.askModel(id, preferred ?? this.defaultModelFor("ask")),
 		defaultThinking: () => this.defaultThinking(),
@@ -352,6 +360,22 @@ export class BambaoHost {
 			askMain: (id, question, signal) => this.replyForMain(id, question, "the side assistant", signal),
 			askSubagent: (id, run, question, signal) => this.parallelReply(id, () => this.require(id).subagents.ask(run, question, signal)),
 		},
+	});
+
+	/** 问一下 in charge of a goal: it drives the main agent, which needs no approval per message. */
+	private readonly watch: Supervisor = new Supervisor({
+		store: this.askStore,
+		model: (id) => this.ask.modelFor(id),
+		messages: (id) => this.require(id).session.messages(),
+		view: (id) => this.goalView(id),
+		instruct: (id, text) => this.prompt(id, `${ASK_WATCH_PREFIX}\n${text}`, undefined, undefined),
+		askMain: (id, question, signal) => this.replyForMain(id, question, "the side assistant in charge of the goal", signal),
+		progress: (id) => this.require(id).subagents.progress(),
+		answerChoice: async (pendingId, answers) => {
+			const result = await this.runtime.plugins.rpcs.get(`${CHOICE_PLUGIN}/answer`)?.({ id: pendingId, answers });
+			return (result as { ok?: boolean } | undefined)?.ok === true;
+		},
+		changed: (id) => this.ask.announce(id),
 	});
 
 	/** One running-slot pool for every chat: ten chats must not mean ten parallel batches. */
@@ -475,7 +499,11 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		runtime.plugins.sessionHistory = (id) => this.sessionHistory(id);
 		runtime.plugins.onChanged = () => this.listener.pluginsChanged();
 		runtime.plugins.notifyPlugin = (name) => this.listener.pluginNotify(name);
-		runtime.plugins.publishPlugin = (name, topic, data, opts) => this.listener.pluginEvent?.(name, topic, data, opts);
+		runtime.plugins.publishPlugin = (name, topic, data, opts) => {
+				// The main agent's open questions: 问一下 answers them for a goal it is in charge of.
+				if (name === CHOICE_PLUGIN && topic === CHOICE_TOPIC && Array.isArray(data)) this.watch.choices(data as ChoicePending[]);
+				this.listener.pluginEvent?.(name, topic, data, opts);
+			};
 	}
 
 	/** PI's model registry (shares auth.json/models.json with the TUI). */
@@ -570,6 +598,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		this.center.dispose();
 		for (const t of this.pluginMarketTimers) clearInterval(t);
 		this.goals.dispose();
+		this.watch.dispose();
 		this.pi?.disposeSubscriptions();
 		this.devices.dispose();
 		for (const [id] of this.live) await this.closeSession(id);
@@ -958,6 +987,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (move) {
 			// A goal in progress carries on with the new agent.
 			this.goals.move(sessionId, live.session.id);
+			this.watch.move(sessionId, live.session.id);
 			await this.deleteSession(sessionId);
 		}
 		return live;
@@ -1117,6 +1147,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 					recordTurn();
 					this.runtime.plugins.emitSettled({ sessionId: id, runtime: session?.ref().runtime ?? "pi", aborted: e.aborted });
 					this.goals.settled(id, e.aborted);
+					this.watch.settled(id, e.aborted);
 					if (this.worktrees.get(id)) void this.worktrees.checkpoint(id).catch(() => {});
 				}
 			},
@@ -1305,6 +1336,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 
 	private async closeSession(sessionId: string): Promise<void> {
 		this.goals.drop(sessionId);
+		this.watch.drop(sessionId);
 		const live = this.live.get(sessionId);
 		if (!live) return;
 		live.bridge.cancelAll();
@@ -1386,6 +1418,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		await this.worktrees.release(sessionId).catch(() => {});
 		void removeSessionUploads(sessionId).catch(() => {});
 		this.goals.erase(sessionId);
+		this.watch.drop(sessionId);
 		this.ask.erase(sessionId);
 		this.permissions.delete(sessionId);
 		this.unread.set(sessionId, null);
@@ -2272,7 +2305,25 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			if (!objective?.trim()) throw new AppError("messageEmpty");
 			return this.goals.setObjective(sessionId, objective);
 		},
-		"ask.get": async ({ sessionId }) => this.ask.state(sessionId),
+		"ask.get": async ({ sessionId }) => {
+			this.watch.revive(sessionId);
+			return this.ask.state(sessionId);
+		},
+		"ask.watch": async ({ sessionId, goal, maxRounds }) => {
+			this.require(sessionId);
+			// One driver at a time: a running /goal would prompt the same agent after every run.
+			this.goals.pause(sessionId, "已交给问一下托管");
+			this.watch.start(sessionId, goal, maxRounds);
+			return this.ask.state(sessionId);
+		},
+		"ask.watchControl": async ({ sessionId, action }) => {
+			if (action === "resume") {
+				this.require(sessionId);
+				this.goals.pause(sessionId, "已交给问一下托管");
+			}
+			this.watch.control(sessionId, action);
+			return this.ask.state(sessionId);
+		},
 		"ask.send": async ({ sessionId, question }) => this.ask.send(sessionId, question),
 		"ask.abort": async ({ sessionId }) => {
 			this.ask.abort(sessionId);

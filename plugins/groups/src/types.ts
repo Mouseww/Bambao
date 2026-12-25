@@ -29,8 +29,13 @@ export interface Bot {
 	parts?: PersonaParts;
 	/** A market bot being tried out: kept out of the member library, read-only, removed when the trial ends. */
 	trial?: boolean;
+	/** What this member may do, capped by the group's own access; unset follows the group. */
+	access?: BotAccess;
 	createdAt: number;
 }
+
+/** What one member may do; the group's access is always the ceiling. */
+export type BotAccess = "readonly" | "edits" | "full";
 
 export const BOT_SHAPES = ["drop", "blob", "star", "flower", "loaf", "squircle"] as const;
 export type BotShape = (typeof BOT_SHAPES)[number];
@@ -161,6 +166,8 @@ export interface GroupTemplate {
 	/** Preset ids, host first. */
 	presets: string[];
 	mode: GroupMode;
+	/** The new group's access; unset keeps read-only. */
+	access?: GroupAccess;
 }
 
 export const DEFAULT_MAX_HOPS = 12;

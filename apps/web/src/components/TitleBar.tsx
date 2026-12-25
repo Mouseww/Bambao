@@ -423,14 +423,13 @@ function ViewSwitch() {
 
 const SHARE_FIELDS = ["id", "name"] as const;
 
-/** The open chat shared from the title bar; only where sharing is managed (on the machine itself). */
+/** The open chat shared from the title bar. */
 function ShareButton() {
 	const t = useT(M);
 	const session = useSessionPick(SHARE_FIELDS);
 	const hasMessages = useStore((s) => (s.session?.messages.length ?? 0) > 0);
-	const canShare = useStore((s) => s.client?.local ?? false);
 	const [open, setOpen] = useState(false);
-	if (!session || !canShare || !hasMessages) return null;
+	if (!session || !hasMessages) return null;
 	return (
 		<>
 			<button type="button" onClick={() => setOpen(true)} className="flex h-8 items-center gap-1.5 rounded-[10px] border border-ink-700 px-3 text-sm font-medium text-ink-100 transition-colors hover:bg-ink-800 max-md:hidden @max-[40rem]:hidden">

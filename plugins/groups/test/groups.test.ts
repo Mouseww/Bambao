@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentRunOptions, AgentRunResult } from "@bambao/plugin-sdk";
 import { createRooms, type RoomDeps } from "../src/room.ts";
-import { cleanBot, createGroupsStore, hops, InputError, validId } from "../src/store.ts";
+import { DEV_PRESETS } from "../src/presets.ts";
+import { cleanBot, createGroupsStore, effectiveAccess, hops, InputError, validId } from "../src/store.ts";
 import { cleanReply, extendQueue, groupSection, handoffs, isPass, parseMentions, parseRelevance, planRound, transcript, turnPrompt } from "../src/turns.ts";
 import { MAX_MESSAGES, type Bot, type GroupMessage } from "../src/types.ts";
 
@@ -184,6 +185,41 @@ describe("store", () => {
 		expect(() => validId("../x")).toThrow(InputError);
 		expect(hops(99)).toBe(20);
 		expect(hops("x")).toBe(12);
+	});
+	it("adds the development roles once to members seeded before they existed, never restoring deleted ones", async () => {
+		const dir = tmp();
+		writeFileSync(join(dir, "bots.json"), JSON.stringify({ seeded: true, list: [bot("h", "主持人")] }));
+		const s = createGroupsStore(dir);
+		const added = await s.bots();
+		const dev = added.filter((b) => b.access);
+		expect(dev.map((b) => b.preset)).toEqual(["architect", "frontend", "backend", "tester", "reviewer", "devops", "pm"]);
+		await s.removeBot(added.find((b) => b.preset === "tester")?.id as string);
+		expect((await createGroupsStore(dir).bots()).some((b) => b.preset === "tester")).toBe(false);
+		const fresh = await createGroupsStore(tmp()).bots();
+		expect(fresh.filter((b) => DEV_PRESETS.some((p) => p.id === b.preset)).length).toBe(DEV_PRESETS.length);
+	});
+	it("lets a member use no more than its own access or its group's, and starts a private chat at the member's level", async () => {
+		expect(effectiveAccess("full", "edits")).toBe("edits");
+		expect(effectiveAccess("readonly", "full")).toBe("readonly");
+		expect(effectiveAccess("full", undefined)).toBe("full");
+		expect(effectiveAccess("readonly", undefined)).toBe("readonly");
+		const s = createGroupsStore(tmp());
+		const host = (await s.bots()).find((b) => b.preset === "host") as Bot;
+		const editor = await s.saveBot({ name: "编辑", access: "edits" });
+		expect((await s.directGroup(editor.id)).access).toBe("edits");
+		expect((await s.directGroup(host.id)).access).toBe("readonly");
+		expect((await s.saveBot({ id: editor.id, name: "编辑", access: null })).access).toBeUndefined();
+	});
+	it("creates a development group with full access, and a market member never brings permissions with it", async () => {
+		const s = createGroupsStore(tmp());
+		const g = await s.createGroup({ template: "dev" });
+		const all = await s.bots();
+		expect(g.access).toBe("full");
+		expect(g.members.map((id) => all.find((b) => b.id === id)?.preset)).toEqual(["host", "architect", "frontend", "backend", "tester", "reviewer"]);
+		const saved = await s.saveBot({ name: "外来", access: "full", market: { id: "01234567-89ab-cdef-0123-456789abcdef", version: 1 } });
+		expect(saved.access).toBeUndefined();
+		// Once it is in the library, the user decides.
+		expect((await s.saveBot({ ...saved, access: "edits" })).access).toBe("edits");
 	});
 });
 

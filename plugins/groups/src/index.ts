@@ -1,7 +1,7 @@
 import { definePlugin } from "@bambao/plugin-sdk";
 import { TEMPLATES } from "./presets.ts";
 import { createRooms } from "./room.ts";
-import { access, createGroupsStore, hops, InputError, memberIdsFrom, mode, validId } from "./store.ts";
+import { access, createGroupsStore, effectiveAccess, hops, InputError, memberIdsFrom, mode, validId } from "./store.ts";
 import { groupSection } from "./turns.ts";
 import { readHistory } from "./history.ts";
 import { filesWithAuthors, listFiles, snapshotDir } from "./files.ts";
@@ -254,7 +254,7 @@ export default definePlugin({
 				for (const b of data.bots) {
 					// A bot with the same name is reused (merged), so importing twice does not pile up copies.
 					const same = existing.find((e) => e.name.toLowerCase() === String(b.name ?? "").toLowerCase());
-					const bot = same ?? (await store.saveBot({ ...b, id: undefined }));
+					const bot = same ?? (await store.saveBot({ ...b, id: undefined, access: undefined }));
 					if (!same) existing.push(bot);
 					ids.push(bot.id);
 				}
@@ -481,7 +481,7 @@ export default definePlugin({
 				if (!ws) return noProject(c.projects, p?.project);
 				const task = typeof p?.task === "string" ? p.task.trim().slice(0, 6000) : "";
 				if (!task) return asText("请写清楚要项目做什么。", true);
-				const access = taskAccess(p?.access, c.group.access);
+				const access = taskAccess(p?.access, effectiveAccess(c.group.access, c.bot.access));
 				const downgraded = p?.access === "edits" && access !== "edits";
 				const title = (typeof p?.title === "string" && p.title.trim() ? p.title.trim() : task.replace(/\s+/g, " ")).slice(0, 30);
 				const saved = c.group.projectSessions?.[ws.id];
