@@ -48,9 +48,10 @@ export function deviceTag(current: ModelRef | null | undefined, models: readonly
 }
 
 /**
- * Whether a `devices.changed` frame should refresh the model list: device models exist only for PI, so only the
- * new-chat page (no open session) or an open PI session needs it. Serving changes on the other side send these often.
+ * Whether a `devices.changed` frame should refresh the model list: device models exist only for PI and Claude Code, so
+ * only the new-chat page (no open session) or such an open session needs it. Serving changes send these often.
  */
 export function refreshModelsOnDevicesChanged(open: { runtime?: string } | null | undefined): boolean {
-	return !open || (open.runtime ?? "pi") === "pi";
+	const runtime = open?.runtime ?? "pi";
+	return runtime === "pi" || runtime === "claude-code";
 }

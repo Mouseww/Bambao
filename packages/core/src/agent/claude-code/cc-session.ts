@@ -14,7 +14,7 @@ import { applyPermissionPrompt } from "../../permission-gate.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
 import { subagentBusTool } from "../bus/subagent-tool.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
-import type { PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, SessionRef, UserInput } from "../types.ts";
+import type { PromptDelivery, RuntimeCapabilities, RuntimeServices, RuntimeSession, RuntimeSnapshot, SessionHooks, SessionInit, Forked, Rewound, SessionRef, UserInput } from "../types.ts";
 import { CcMapper } from "./event-map.ts";
 import { bodyText, chainOf, locatePrompt, type Located } from "./rewind.ts";
 import { userMcpServers } from "../user-mcp.ts";
@@ -557,27 +557,37 @@ export class ClaudeCodeSession implements RuntimeSession {
 
 	// ---------- message operations (regenerate, edit, fork) ----------
 
-	/** Finds the user prompt a chat position belongs to, in the transcript. The chat must be idle and the position current. */
-	private async locate(ref: MessageRef): Promise<{ at: Located; pos: number; user: Extract<ChatMessage, { role: "user" }> }> {
+	/**
+	 * Finds the user prompt a chat position belongs to. The chat must be idle and the position current. `at` is where the
+	 * transcript holds that prompt; undefined when it does not (the message came from another agent, or no reply was stored yet).
+	 */
+	private async locate(ref: MessageRef): Promise<{ at: Located | undefined; pos: number; user: Extract<ChatMessage, { role: "user" }> }> {
 		if (this.mapper.running) throw new AppError("waitForReply");
 		const list = this.mapper.messages;
 		let pos = findRef(list, ref);
 		if (pos < 0) throw new AppError("messageChanged");
 		while (pos >= 0 && list[pos]!.role !== "user") pos--;
-		// Nothing is in the transcript before the first reply is stored, so there is nothing to go back to.
-		if (pos < 0 || !this.persisted) throw new AppError("messageNotFound");
+		if (pos < 0) throw new AppError("messageNotFound");
 		const user = list[pos] as Extract<ChatMessage, { role: "user" }>;
+		// Nothing is in the transcript before the first reply is stored.
+		if (!this.persisted) return { at: undefined, pos, user };
 		const users = list.filter((m): m is Extract<ChatMessage, { role: "user" }> => m.role === "user");
 		const { getSessionMessages } = await import("@anthropic-ai/claude-agent-sdk");
 		const chain = chainOf((await getSessionMessages(this.native)) as never);
-		return { at: locatePrompt(chain, users.map((m) => bodyText(m.content)), users.indexOf(user)), pos, user };
+		try {
+			return { at: locatePrompt(chain, users.map((m) => bodyText(m.content)), users.indexOf(user)), pos, user };
+		} catch (err) {
+			if (err instanceof AppError && err.code === "messageNotFound") return { at: undefined, pos, user };
+			throw err;
+		}
 	}
 
 	/**
 	 * Goes back to just before the user message at or above `ref` and hands it back for resending. Nothing is written
 	 * yet: the next process resumes the transcript only up to the entry before it, and the resend adds a branch there.
+	 * With no such entry the resend starts a transcript of its own, and the earlier messages are returned as `carried`.
 	 */
-	async rewind(ref: MessageRef, edited?: string): Promise<UserInput> {
+	async rewind(ref: MessageRef, edited?: string): Promise<Rewound> {
 		const { at, pos, user } = await this.locate(ref);
 		const text = edited ?? bodyText(user.content);
 		const images = typeof user.content === "string" ? [] : user.content.filter((c): c is ImageContent => c.type === "image");
@@ -586,17 +596,18 @@ export class ClaudeCodeSession implements RuntimeSession {
 		await this.stopProcess();
 		this.followUps = [];
 		this.mapper.setMessages(this.mapper.messages.slice(0, pos));
-		if (at.beforeUuid) {
+		const resend = { text, ...(images.length ? { images } : {}) };
+		if (at?.beforeUuid) {
 			this.resume = true;
 			this.resumeAt = at.beforeUuid;
-		} else {
-			// Before the first message there is no entry to resume at: the chat starts a transcript of its own (the old one stays on disk).
-			this.native = randomUUID();
-			this.resume = false;
-			this.persisted = false;
-			this.resumeAt = undefined;
+			return resend;
 		}
-		return { text, ...(images.length ? { images } : {}) };
+		// No entry to resume at: the chat starts a transcript of its own (the old one stays on disk).
+		this.native = randomUUID();
+		this.resume = false;
+		this.persisted = false;
+		this.resumeAt = undefined;
+		return { ...resend, carried: [...this.mapper.messages] };
 	}
 
 	/** Puts the chat back as it was when the resend after a rewind was refused before anything started. */
@@ -614,16 +625,20 @@ export class ClaudeCodeSession implements RuntimeSession {
 	/**
 	 * A new chat holding this one up to `ref`. At a user message it starts just before it with the text ready to edit;
 	 * at a reply it keeps the whole exchange, since a cut in the middle of a tool call would leave the transcript invalid.
+	 * With no transcript entry to cut at, the new chat starts over and the messages it keeps are returned as `carried`.
 	 */
-	async fork(ref: MessageRef): Promise<SessionRef & { editorText?: string }> {
-		const { at, user } = await this.locate(ref);
+	async fork(ref: MessageRef): Promise<Forked> {
+		const { at, pos, user } = await this.locate(ref);
 		const atUser = this.mapper.messages[ref.index]?.role === "user";
 		const editorText = atUser ? bodyText(user.content) : undefined;
-		const upTo = atUser ? at.beforeUuid : at.turnEndUuid;
+		const upTo = atUser ? at?.beforeUuid : at?.turnEndUuid;
 		if (!upTo) {
-			// Forked from before the first message: an empty chat in the same folder.
+			// A chat of its own in the same folder: empty when forked from before the very first message.
+			const list = this.mapper.messages;
+			const next = list.findIndex((m, i) => i > pos && m.role === "user");
+			const carried = list.slice(0, atUser ? pos : next < 0 ? list.length : next);
 			const id = randomUUID();
-			return { runtime: "claude-code", id, nativeId: id, cwd: this.cwd, ...(editorText !== undefined ? { editorText } : {}) };
+			return { runtime: "claude-code", id, nativeId: id, cwd: this.cwd, carried, ...(editorText !== undefined ? { editorText } : {}) };
 		}
 		const { forkSession } = await import("@anthropic-ai/claude-agent-sdk");
 		const { sessionId } = await forkSession(this.native, { upToMessageId: upTo });

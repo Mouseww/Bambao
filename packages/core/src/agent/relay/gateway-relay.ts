@@ -48,6 +48,20 @@ export interface GatewayRelayOptions {
 	log?: { warn(message: string): void };
 }
 
+/** A request for a gateway this machine does not call over HTTP itself; the reply comes back through `onHead` and `onData`. */
+export interface ForwardRequest {
+	/** Path and query as the client sent them. */
+	path: string;
+	headers: Record<string, string>;
+	body: string;
+	signal: AbortSignal;
+	onHead: (status: number, contentType: string) => void;
+	onData: (text: string) => void;
+}
+
+/** A gateway with `forward` belongs elsewhere (another device): the relay hands requests to it instead of sending them. */
+export type RelayGateway = GatewayConfig & { forward?: (request: ForwardRequest) => Promise<void> };
+
 export interface RelayGrant {
 	sessionId: string;
 	/** `http://127.0.0.1:<port>` — set as the runtime's base URL (add `/v1` when the runtime expects it). */
@@ -60,7 +74,7 @@ export interface RelayGrant {
 interface Grant {
 	sessionId: string;
 	token: Buffer;
-	gateway: () => GatewayConfig | undefined;
+	gateway: () => RelayGateway | undefined;
 	gatewayId: string;
 }
 
@@ -100,7 +114,7 @@ export class GatewayRelay {
 	 * Lets a session talk to a gateway through the relay. `gateway` is read per request, so edits to the
 	 * gateway (rotated key, new base URL) apply to running sessions.
 	 */
-	grant(sessionId: string, gatewayId: string, gateway: () => GatewayConfig | undefined): RelayGrant {
+	grant(sessionId: string, gatewayId: string, gateway: () => RelayGateway | undefined): RelayGrant {
 		if (!this.server) throw new Error("GatewayRelay is not started");
 		const token = `pmt_${randomBytes(24).toString("base64url")}`;
 		this.grants.set(token, { sessionId, token: Buffer.from(token), gateway, gatewayId });
@@ -134,6 +148,53 @@ export class GatewayRelay {
 		return undefined;
 	}
 
+	/** The same pipeline as an HTTP upstream (request already rewritten, reply restored here), over another transport. */
+	private async forward(
+		send: NonNullable<RelayGateway["forward"]>,
+		info: RelayRequestInfo,
+		req: IncomingMessage,
+		res: ServerResponse,
+		body: Buffer,
+		meta: { started: number; requestBytes: number; search: string },
+	): Promise<void> {
+		const gone = new AbortController();
+		res.on("close", () => {
+			if (!res.writableFinished) gone.abort();
+		});
+		let status = 502;
+		let responseBytes = 0;
+		let rewriter: ResponseRewriter | undefined;
+		const headers: Record<string, string> = {};
+		for (const [name, value] of Object.entries(req.headers)) if (typeof value === "string" && !CLIENT_AUTH.has(name)) headers[name] = value;
+		try {
+			await send({
+				path: `${info.path}${meta.search}`,
+				headers,
+				body: body.toString("utf8"),
+				signal: gone.signal,
+				onHead: (code, contentType) => {
+					status = code;
+					rewriter = this.options.onResponse?.(info, { status, contentType });
+					res.writeHead(status, contentType ? { "content-type": contentType } : {});
+				},
+				onData: (text) => {
+					responseBytes += Buffer.byteLength(text);
+					const out = rewriter ? rewriter.write(text) : text;
+					if (out) res.write(out);
+				},
+			});
+		} catch (err) {
+			if (!res.headersSent) return this.fail(res, 502, err instanceof Error ? err.message : String(err));
+			this.options.log?.warn(`forwarded stream broke: ${err instanceof Error ? err.message : String(err)}`);
+			// Cut the connection so the runtime sees a broken reply, not a finished one.
+			return void res.destroy();
+		}
+		const tail = rewriter?.end();
+		if (tail) res.write(tail);
+		this.options.onExchange?.({ ...info, upstream: info.gatewayId, status, durationMs: Date.now() - meta.started, requestBytes: meta.requestBytes, responseBytes });
+		res.end();
+	}
+
 	private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const grant = this.identify(req.headers);
 		if (!grant) return this.fail(res, 401, "Unknown or revoked relay token");
@@ -160,6 +221,8 @@ export class GatewayRelay {
 				return this.fail(res, 502, `Request rewrite failed: ${err instanceof Error ? err.message : String(err)}`);
 			}
 		}
+
+		if (gateway.forward) return this.forward(gateway.forward, info, req, res, body, { started, requestBytes, search: url.search });
 
 		const target = upstreamUrl(gateway, url);
 		const secure = target.protocol === "https:";

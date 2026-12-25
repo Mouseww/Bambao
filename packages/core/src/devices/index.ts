@@ -6,4 +6,5 @@ export { E2ESession } from "./e2e.ts";
 export { DeviceModels, type DeviceModelsOptions } from "./device-models.ts";
 export { DeviceModelsCache } from "./device-models-cache.ts";
 export { registerPiServe, type PiServeSource } from "./pi-serve.ts";
-export { type DeviceModel, PI_MODELS_METHOD, PI_STREAM_METHOD } from "./pi-wire.ts";
+export { deviceGateways, messagesGatewayOf, type MessagesLink } from "./messages.ts";
+export { type DeviceModel, deviceIdOf, isDeviceProvider, PI_MODELS_METHOD, PI_STREAM_METHOD } from "./pi-wire.ts";

@@ -66,7 +66,7 @@ export interface RuntimeServices {
 	/** Plugin tools and context providers, seen through the neutral model (PiFacade for legacy plugins). */
 	plugins: import("../plugin-host.ts").PluginHost;
 	/** A configured gateway by id (read per request by the relay, so edits apply to running sessions). */
-	gateway(id: string): import("@bambao/protocol").GatewayConfig | undefined;
+	gateway(id: string): import("./relay/gateway-relay.ts").RelayGateway | undefined;
 	/** Bambao data directory. */
 	dataDir: string;
 	log: { info(m: string): void; warn(m: string): void };
@@ -134,6 +134,12 @@ export interface UserInput {
 	/** Model-facing context that is not shown as part of the user's message (e.g. a handoff from another runtime). */
 	context?: string;
 }
+
+/** What `rewind` hands back for resubmission. `carried`: the resubmit starts over in the runtime, which does not hold these earlier messages. */
+export type Rewound = UserInput & { carried?: ChatMessage[] };
+
+/** The session `fork` made. `carried`: it starts over in the runtime, which does not hold these messages of the new chat. */
+export type Forked = SessionRef & { editorText?: string; carried?: ChatMessage[] };
 
 /** How a prompt is delivered: as a new turn, injected into the running turn, or queued after it. */
 export type PromptDelivery = "send" | "steer" | "followUp";
@@ -218,7 +224,7 @@ export interface RuntimeSession {
 
 	compact?(instructions?: string): Promise<void>;
 	/** Branch back to the user message at or before `ref`; returns its content for resubmission. `text` replaces the message text (edit). */
-	rewind?(ref: MessageRef, text?: string): Promise<UserInput>;
+	rewind?(ref: MessageRef, text?: string): Promise<Rewound>;
 	/** Undo the last `rewind` when resubmitting failed before anything was added, so the message is not lost from the chat. */
 	undoRewind?(): void;
 	/** Drop a message (and the tool results tied to it) from the context. */
@@ -226,7 +232,7 @@ export interface RuntimeSession {
 	/** Take a waiting message out of the steer / follow-up queue; `text` guards against a stale index. */
 	unqueue?(kind: "steer" | "followUp", index: number, text: string): UserInput;
 	/** Start a new session from `ref`; forking at a user message returns its text for the editor. */
-	fork?(ref: MessageRef): Promise<SessionRef & { editorText?: string }>;
+	fork?(ref: MessageRef): Promise<Forked>;
 
 	subscribe(listener: (event: SessionEvent) => void): () => void;
 	dispose(): Promise<void>;

@@ -25,6 +25,7 @@ import {
 	type AskTarget,
 	type ImageContent,
 	type MessageRef,
+	type ModelInfo,
 	type ModelRef,
 	type PermissionMode,
 	PROTOCOL_VERSION,
@@ -92,9 +93,9 @@ import { installOptionalPackage, isOptionalPackage, OPTIONAL_PACKAGES, type Opti
 import { isPiMissing, piAgentDir } from "./pi-paths.ts";
 import { buildHandoff, handoffBlock } from "./agent/handoff.ts";
 import { CenterService } from "./center.ts";
-import { DeviceHub, DeviceModels, DeviceModelsCache, PI_STREAM_METHOD, registerPiServe } from "./devices/index.ts";
+import { DeviceHub, deviceGateways, deviceIdOf, DeviceModels, DeviceModelsCache, isDeviceProvider, messagesGatewayOf, PI_STREAM_METHOD, registerPiServe } from "./devices/index.ts";
 import { PluginMarket } from "./plugin-market.ts";
-import { GatewayRelay } from "./agent/relay/gateway-relay.ts";
+import { GatewayRelay, type RelayGateway } from "./agent/relay/gateway-relay.ts";
 import { SessionIndex } from "./agent/session-index.ts";
 import { firstUserText } from "./first-text.ts";
 import { peerFromGrant } from "./agent/peer.ts";
@@ -402,7 +403,8 @@ export class BambaoHost {
 		});
 		if (pi) {
 			const hub = this.deviceHub;
-			this.stopPiServe = registerPiServe(hub, pi.deviceServeSource(() => runtime.config.get().hiddenModels), { log: (m) => console.info(m) });
+			const serveSource = { ...pi.deviceServeSource(() => runtime.config.get().hiddenModels), messagesGateway: (provider: string, id: string) => messagesGatewayOf(runtime.config.gateways(), provider, id) };
+			this.stopPiServe = registerPiServe(hub, serveSource, { log: (m) => console.info(m) });
 			const deviceModels = new DeviceModels({
 				hub,
 				cache: new DeviceModelsCache(join(runtime.dataDir, "device-models.json")),
@@ -601,7 +603,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 				bus,
 				relay,
 				plugins: this.runtime.plugins,
-				gateway: (id) => this.runtime.config.gateways().find((g) => g.id === id),
+				gateway: (id) => this.gatewayById(id),
 				dataDir: this.runtime.dataDir,
 				log: { info: (m) => console.info(m), warn: (m) => console.warn(m) },
 			} satisfies RuntimeServices;
@@ -736,9 +738,33 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	/** Where a chosen model's traffic goes: a Bambao gateway when the model's provider is one, else the agent's own login. */
+	/** Other devices' Anthropic-format models as gateways of this machine (the relay forwards to them). */
+	private deviceGateways(): RelayGateway[] {
+		const models = this.deviceModels;
+		if (!models) return [];
+		const hub = this.deviceHub;
+		return deviceGateways(models.specs(), {
+			status: (id) => models.status(id),
+			request: (id, method, params, options) => hub.request(id, method, params, options),
+			resetSession: (id) => hub.resetSession(id),
+		});
+	}
+
+	private gatewayById(id: string): RelayGateway | undefined {
+		return this.runtime.config.gateways().find((g) => g.id === id) ?? (isDeviceProvider(id) ? this.deviceGateways().find((g) => g.id === id) : undefined);
+	}
+
+	/** Marks a model of another device, so the picker groups it under that device like PI's. */
+	private withDevice(model: ModelInfo, devices: RelayGateway[]): ModelInfo {
+		const gateway = devices.find((g) => g.id === model.provider);
+		if (!gateway) return model;
+		const id = deviceIdOf(gateway.id) ?? "";
+		return { ...model, credential: "apiKey", device: { id, name: gateway.name, online: this.deviceModels?.online(id) ?? false } };
+	}
+
 	private gatewayFromModel(model: ModelRef | undefined, fallback?: GatewayChoice): GatewayChoice {
 		if (model) {
-			const g = this.runtime.config.gateways().find((x) => x.id === model.provider);
+			const g = this.gatewayById(model.provider);
 			if (g) return { mode: "bambao", gatewayId: g.id, model };
 			return { mode: "native" };
 		}
@@ -1688,6 +1714,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const live = this.require(sessionId);
 		if (!live.session.rewind) throw new AppError("notSupported");
 		const input = await live.session.rewind(ref, edited);
+		const uncarry = input.carried ? this.keepCarried(sessionId, live, input.carried) : undefined;
 		this.signal(live, "rework", { text: input.text, edited: edited !== undefined });
 		this.syncNativeId(sessionId, live);
 		this.resetMessages(sessionId, live);
@@ -1696,10 +1723,31 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		} catch (err) {
 			// The send was refused (no model, no key...): bring the chat back instead of leaving the message only in an old branch.
 			live.session.undoRewind?.();
+			uncarry?.();
 			this.syncNativeId(sessionId, live);
 			this.resetMessages(sessionId, live);
 			throw err;
 		}
+	}
+
+	/**
+	 * A resend or fork that starts over in the runtime: the earlier messages stay with the chat and are handed to the model, as
+	 * after a switch of agent. Returns how to take that back when a resend is refused.
+	 */
+	private keepCarried(sessionId: string, live: LiveSession, carried: ChatMessage[]): () => void {
+		const setSeed = (seed: ChatMessage[] | undefined): void => {
+			const entry = this.index.get(sessionId);
+			if (!entry) return;
+			const { seed: _old, ...rest } = entry;
+			this.index.upsert(seed?.length ? { ...rest, seed } : rest);
+		};
+		const before = { handoff: live.handoff, seed: this.index.get(sessionId)?.seed };
+		live.handoff = buildHandoff(carried, "an earlier session") || undefined;
+		setSeed(carried.slice(-SEED_MESSAGES));
+		return () => {
+			live.handoff = before.handoff;
+			setSeed(before.seed);
+		};
 	}
 
 	/** A rewind to before the first message of a Claude Code chat starts a transcript of its own: keep the index pointing at the live one. */
@@ -1710,13 +1758,15 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	/** The chat a fork of a non-PI session made: opened through its own runtime and listed like any other chat of that agent. */
-	private async openForked(sourceId: string, ref: SessionRef): Promise<LiveSession> {
+	private async openForked(sourceId: string, ref: SessionRef, carried?: ChatMessage[]): Promise<LiveSession> {
 		const source = this.index.get(sourceId);
 		if (!source) throw new AppError("sessionNotFound", { id: sourceId });
 		const rt = await this.runtimeFor(ref.runtime, source.agent);
-		const live = await this.attach((init) => rt.resume({ ...ref, cwd: source.cwd }, source.seed ? { ...init, history: source.seed } : init), source.gateway, source.peer ? { name: source.peer.name } : undefined, ref.runtime);
+		const history = carried ?? source.seed;
+		const live = await this.attach((init) => rt.resume({ ...ref, cwd: source.cwd }, history ? { ...init, history } : init), source.gateway, source.peer ? { name: source.peer.name } : undefined, ref.runtime);
 		const now = new Date().toISOString();
-		this.index.upsert({ id: ref.id, runtime: ref.runtime, nativeId: ref.nativeId, cwd: source.cwd, created: now, modified: now, messageCount: 0, firstMessage: "", gateway: source.gateway ?? { mode: "native" }, ...(source.agent ? { agent: source.agent } : {}), ...(source.seed ? { seed: source.seed } : {}), ...(source.peer ? { peer: source.peer } : {}) });
+		this.index.upsert({ id: ref.id, runtime: ref.runtime, nativeId: ref.nativeId, cwd: source.cwd, created: now, modified: now, messageCount: 0, firstMessage: "", gateway: source.gateway ?? { mode: "native" }, ...(source.agent ? { agent: source.agent } : {}), ...(source.seed && !carried ? { seed: source.seed } : {}), ...(source.peer ? { peer: source.peer } : {}) });
+		if (carried) this.keepCarried(ref.id, live, carried);
 		return live;
 	}
 
@@ -1730,8 +1780,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	private async forkMessage(sessionId: string, ref: MessageRef): Promise<{ snapshot: SessionSnapshot; editorText?: string }> {
 		const live = this.require(sessionId);
 		if (!live.session.fork) throw new AppError("notSupported");
-		const { editorText, ...forkRef } = await live.session.fork(ref);
-		const forked = forkRef.runtime === "pi" ? await this.attach((init) => this.needPi.resume(forkRef, init)) : await this.openForked(sessionId, forkRef);
+		const { editorText, carried, ...forkRef } = await live.session.fork(ref);
+		const forked = forkRef.runtime === "pi" ? await this.attach((init) => this.needPi.resume(forkRef, init)) : await this.openForked(sessionId, forkRef, carried);
 		const baseName = live.session.snapshotState().name;
 		if (baseName) forked.session.setName(`${baseName} (fork)`);
 		this.listener.sessionsChanged();
@@ -2276,7 +2326,10 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"runtime.models": async ({ runtime: kind, agent }) => {
 			if (kind === "pi") return this.visibleModels(this.pi ? await this.pi.listModels({ mode: "native" }) : []);
 			const rt = await this.runtimeFor(kind, agent);
-			return rt.listAllModels ? rt.listAllModels(this.runtime.config.gateways()) : rt.listModels({ mode: "native" });
+			if (!rt.listAllModels) return rt.listModels({ mode: "native" });
+			// Only Claude Code reaches another device's gateway so far.
+			const devices = kind === "claude-code" ? this.deviceGateways() : [];
+			return (await rt.listAllModels([...this.runtime.config.gateways(), ...devices])).map((m) => this.withDevice(m, devices));
 		},
 		"agent.list": () => this.agentList(),
 		"agent.syncSessions": async ({ id }) => {

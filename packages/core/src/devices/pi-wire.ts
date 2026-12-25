@@ -5,6 +5,8 @@ import type { AssistantMessage, AssistantMessageEvent, Message, SimpleStreamOpti
 
 export const PI_MODELS_METHOD = "pi.models";
 export const PI_STREAM_METHOD = "pi.stream";
+/** An Anthropic Messages request B sends to its own gateway (devices/messages.ts). */
+export const MESSAGES_METHOD = "gateway.messages";
 /** The api and provider-id prefix of the providers that stand for another device. */
 export const DEVICE_API = "bambao-device";
 export const DEVICE_PROVIDER_PREFIX = "device:";
@@ -39,6 +41,8 @@ export interface DeviceModel {
 	cost: DeviceModelCost;
 	thinkingLevels: string[];
 	credential: DeviceCredential;
+	/** B can also serve it as Anthropic Messages (`gateway.messages`), which Claude Code needs. */
+	anthropic?: boolean;
 }
 
 export interface PiModelsResult {
@@ -70,6 +74,17 @@ export type WireEvent = { type: "keepalive" } | { type: "start"; partial: Assist
 
 type Update = Exclude<AssistantMessageEvent, { type: "start" | "done" | "error" }>;
 export type WireUpdate = Update extends infer E ? (E extends { partial: AssistantMessage } ? Omit<E, "partial"> & { block?: AssistantMessage["content"][number] } : never) : never;
+
+export interface MessagesParams {
+	provider: string;
+	id: string;
+	/** `/v1/messages` or `/v1/messages/count_tokens`, with its query. */
+	path: string;
+	headers: Record<string, string>;
+	body: string;
+}
+
+export type MessagesEvent = { type: "keepalive" } | { type: "head"; status: number; contentType: string } | { type: "data"; text: string };
 
 /** Keeps only the whitelisted options, dropping undefined ones; anything else never reaches the other device. */
 export function pickStreamOptions(options: unknown): WireStreamOptions {
@@ -114,5 +129,6 @@ export function parseDeviceModel(raw: unknown): DeviceModel | undefined {
 		cost: { input: num(cost.input), output: num(cost.output), cacheRead: num(cost.cacheRead), cacheWrite: num(cost.cacheWrite) },
 		thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels.filter((l): l is string => typeof l === "string") : [],
 		credential: m.credential === "subscription" ? "subscription" : "apiKey",
+		...(m.anthropic === true ? { anthropic: true } : {}),
 	};
 }

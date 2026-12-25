@@ -95,6 +95,11 @@ export class DeviceModels {
 		this.retries.clear();
 	}
 
+	/** The models of every known device, as last heard. */
+	specs(): DeviceProviderSpec[] {
+		return [...this.entries].map(([deviceId, e]) => ({ deviceId, name: e.name, models: e.models, ...(this.compatible(e.piVersion) ? {} : { incompatible: true }) }));
+	}
+
 	/** Whether a device can take a request now. */
 	status(deviceId: string): DeviceStatus {
 		const d = this.opts.hub.peerDevices().find((p) => p.id === deviceId);
@@ -221,7 +226,7 @@ export class DeviceModels {
 	/** Hands the current set to the runtime when it changed; true when it did. Remembered only once it succeeded. */
 	private async apply(notify: boolean): Promise<boolean> {
 		if (this.stopped) return false;
-		const specs: DeviceProviderSpec[] = [...this.entries].map(([deviceId, e]) => ({ deviceId, name: e.name, models: e.models, ...(this.compatible(e.piVersion) ? {} : { incompatible: true }) }));
+		const specs = this.specs();
 		const key = JSON.stringify(specs);
 		if (key === this.lastApplied) return false;
 		await this.opts.apply(specs);

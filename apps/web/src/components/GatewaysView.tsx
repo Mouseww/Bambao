@@ -800,7 +800,8 @@ function GatewayEditor({ initial, isNew, preset, onClose, onSaved }: { initial: 
 					<div className="space-y-2">
 						{g.models.map((m, i) => (
 							<div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border hairline p-2">
-								<Input value={m.id} placeholder={t("modelId")} onChange={(e) => patchModel(i, { id: e.target.value })} className="min-w-[10rem] flex-1 basis-40 font-mono" />
+								{/* The display name described the old id and has no field of its own here, so it goes with the id. */}
+								<Input value={m.id} placeholder={t("modelId")} onChange={(e) => patchModel(i, { id: e.target.value, name: undefined })} className="min-w-[10rem] flex-1 basis-40 font-mono" />
 								<Input
 									type="number"
 									value={m.contextWindow ?? ""}
