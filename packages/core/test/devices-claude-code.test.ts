@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatMessage, GatewayConfig, ModelInfo, SessionEvent } from "@bambao/protocol";
+import { type Context, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GatewayRelay, type RelayGateway } from "../src/agent/relay/gateway-relay.ts";
 import { generateDeviceKey } from "../src/center-device-key.ts";
@@ -11,10 +12,10 @@ import { DeviceHub } from "../src/devices/device-hub.ts";
 import { DeviceModels } from "../src/devices/device-models.ts";
 import type { CachedDeviceModels } from "../src/devices/device-models-cache.ts";
 import { deviceGateways, messagesGatewayOf, type MessagesLink } from "../src/devices/messages.ts";
-import { registerPiServe } from "../src/devices/pi-serve.ts";
+import { type PiServeSource, registerPiServe } from "../src/devices/pi-serve.ts";
 import { BambaoHost } from "../src/host.ts";
 import { FakeCenter, FakeConn, until } from "./devices-fake-center.ts";
-import { model, textStream } from "./devices-pi-fakes.ts";
+import { model, reply } from "./devices-pi-fakes.ts";
 import { FakeLlm } from "./support/fake-llm.ts";
 
 const llm = new FakeLlm();
@@ -27,6 +28,36 @@ let link: MessagesLink;
 let gateways: () => RelayGateway[];
 let openB: (v: boolean) => void;
 let events: { sessionId: string; event: SessionEvent }[] = [];
+
+/** What B's subscription model was sent, and a model that runs a command first and then answers. */
+const contexts: Context[] = [];
+let overflow = false;
+const subscriptionModel: PiServeSource["streamSimple"] = (_m, context) => {
+	contexts.push(context);
+	const out = createAssistantMessageEventStream();
+	const done = context.messages.some((m) => m.role === "toolResult");
+	const message = overflow
+		? reply("", { stopReason: "error", errorMessage: "context_length_exceeded" })
+		: done
+			? reply("ran it on the subscription")
+			: reply("", {
+					api: "openai-codex-responses",
+					provider: "codex",
+					model: "gpt-sub",
+					stopReason: "toolUse",
+					content: [
+						{ type: "thinking", thinking: "hm", thinkingSignature: "sealed" },
+						{ type: "toolCall", id: "call_1|fc_1", name: "Bash", arguments: { command: "echo from-b" } },
+					],
+				});
+	queueMicrotask(() => {
+		if (!overflow) out.push({ type: "start", partial: message });
+		if (overflow) out.push({ type: "error", reason: "error", error: message });
+		else out.push({ type: "done", reason: message.stopReason as "stop" | "toolUse", message });
+		out.end();
+	});
+	return out;
+};
 
 function makeHub(center: FakeCenter, sid: string) {
 	const key = generateDeviceKey();
@@ -71,16 +102,17 @@ beforeAll(async () => {
 	const a = makeHub(center, "sid-a");
 	const b = makeHub(center, "sid-b");
 	openB = b.setOpen;
-	const models = [model("gw", "fake-model", { contextWindow: 200_000, maxTokens: 8000 })];
+	const big = { contextWindow: 200_000, maxTokens: 8000 };
+	const models = [model("gw", "fake-model", big), model("codex", "gpt-sub", { ...big, api: "openai-codex-responses" })];
 	stops.push(
 		registerPiServe(b.hub, {
 			version: () => "1.7.0",
 			available: async () => models,
 			hidden: () => [],
-			isSubscription: () => false,
+			isSubscription: (p) => p === "codex",
 			thinkingLevels: () => ["off"],
 			getModel: (p, id) => models.find((m) => m.provider === p && m.id === id),
-			streamSimple: () => textStream("unused"),
+			streamSimple: subscriptionModel,
 			messagesGateway: (provider, id) => messagesGatewayOf(gatewaysOfB, provider, id),
 		}),
 	);
@@ -175,5 +207,40 @@ describe("Claude Code with another device's model", { timeout: 180_000 }, () => 
 		await until(() => link.status("sid-b") === "not_open");
 		expect(await ask(request("gw/fake-model"))).toMatchObject({ status: 502, text: expect.stringContaining("is not open to your other devices") });
 		openB(true);
+	});
+
+	it("offers a subscription model too, marked as one", async () => {
+		const list = (await host.call("runtime.models", { runtime: "claude-code" })) as ModelInfo[];
+		expect(list.find((m) => m.id === "codex/gpt-sub")).toMatchObject({ provider: "device:sid-b", credential: "subscription" });
+	});
+
+	it("translates a tool loop for a subscription model and hands B its own reply back", async () => {
+		const created = await host.call("session.create", { cwd, runtime: "claude-code", model: { provider: "device:sid-b", id: "codex/gpt-sub" } });
+		await host.call("permission.set", { sessionId: created.id, mode: "bypassPermissions" });
+		events = [];
+		contexts.length = 0;
+		await host.call("chat.prompt", { sessionId: created.id, text: "run the command" });
+		await until(() => events.some((e) => e.sessionId === created.id && e.event.type === "agent_settled"), 60_000);
+		const snap = await host.call("session.open", { sessionId: created.id });
+		expect(snap.messages.filter((m) => m.role === "assistant").map(textOf).join("")).toContain("ran it on the subscription");
+
+		const [system] = contexts[0]!.messages;
+		expect(system).toMatchObject({ role: "system" });
+		expect((system as { toolsAdded: { name: string }[] }).toolsAdded.map((t) => t.name)).toContain("Bash");
+		const last = contexts.at(-1)!.messages;
+		const own = last.find((m) => m.role === "assistant")!;
+		expect(own).toMatchObject({ provider: "codex", model: "gpt-sub", content: [{ type: "thinking", thinkingSignature: "sealed" }, { type: "toolCall", id: "call_1|fc_1" }] });
+		const result = last.find((m) => m.role === "toolResult")!;
+		expect(result).toMatchObject({ toolCallId: "call_1|fc_1", toolName: "Bash", isError: false });
+		expect(JSON.stringify(result)).toContain("from-b");
+		await host.call("session.delete", { sessionId: created.id });
+	});
+
+	it("reports a full context the way Claude Code understands", async () => {
+		overflow = true;
+		const res = await ask(request("codex/gpt-sub"));
+		expect(res.status).toBe(400);
+		expect(res.text).toContain("prompt is too long");
+		overflow = false;
 	});
 });

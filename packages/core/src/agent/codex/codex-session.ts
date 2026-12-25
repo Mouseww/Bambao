@@ -11,6 +11,7 @@ import type { PluginTool, PluginToolContext } from "@bambao/plugin-sdk";
 import { AppError, gatewayAs, type ChatMessage, type CommandInfo, type LaunchPolicyKey, type ModelRef, type PermissionMode, type PromptDisposition, type SessionEvent, type SessionStats, type ThinkingLevel, type ToolInfo } from "@bambao/protocol";
 import type { PermissionGate } from "../../permission-gate.ts";
 import { applyPermissionPrompt } from "../../permission-gate.ts";
+import { buildHandoff, handoffBlock } from "../handoff.ts";
 import type { BusSession } from "../bus/tool-bus.ts";
 import { subagentBusTool } from "../bus/subagent-tool.ts";
 import type { RelayGrant } from "../relay/gateway-relay.ts";
@@ -76,11 +77,16 @@ export function decodeUserConfig(raw: Buffer): string {
 /** Codex reports a config it cannot parse with this wording on the first request. */
 export const isConfigLoadError = (err: unknown): boolean => /failed to load configuration/i.test(err instanceof Error ? err.message : String(err));
 
+/** Codex writes a thread to disk with its first turn: one restarted before that cannot be resumed. */
+const isMissingRollout = (err: unknown): boolean => /no rollout found/i.test(err instanceof Error ? err.message : String(err));
+
 export class CodexSession implements RuntimeSession {
 	readonly capabilities = CODEX_CAPABILITIES;
 	readonly id: string;
 	readonly cwd: string;
 	private threadId = "";
+	/** The chat so far, for a thread that replaced one Codex no longer has. Goes with the next turn. */
+	private handoff = "";
 	private readonly services: RuntimeServices;
 	private readonly gate: PermissionGate;
 	private readonly hooks: SessionHooks | undefined;
@@ -311,17 +317,23 @@ export class CodexSession implements RuntimeSession {
 		const policy = this.policy();
 		const instructions = threadInstructions(this.launchPolicy?.mode, await this.staticContext(), this.peer ? peerInstructions(this.peer) : "");
 		if (this.threadId) {
-			await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, ...instructions });
-			if (!this.mapper.messages.length) {
-				const read = await server.request("thread/read", { threadId: this.threadId, includeTurns: true }).catch(() => undefined);
-				const turns = read?.thread?.turns;
-				if (Array.isArray(turns)) this.mapper.setMessages(replayThread(turns, this.model.provider, this.model.id));
+			try {
+				await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, ...instructions });
+				if (!this.mapper.messages.length) {
+					const read = await server.request("thread/read", { threadId: this.threadId, includeTurns: true }).catch(() => undefined);
+					const turns = read?.thread?.turns;
+					if (Array.isArray(turns)) this.mapper.setMessages(replayThread(turns, this.model.provider, this.model.id));
+				}
+				return;
+			} catch (err) {
+				if (!isMissingRollout(err)) throw err;
+				this.services.log.warn(`[codex ${this.id}] ${err instanceof Error ? err.message : String(err)}; starting a new thread`);
+				this.handoff = buildHandoff(this.mapper.messages, "Codex");
 			}
-		} else {
-			const res = await server.request("thread/start", { cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, sandbox: sandboxMode(policy.sandbox), ...instructions });
-			this.threadId = String(res?.thread?.id ?? "");
-			if (!this.threadId) throw new Error("codex did not return a thread id");
 		}
+		const res = await server.request("thread/start", { cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, sandbox: sandboxMode(policy.sandbox), ...instructions });
+		this.threadId = String(res?.thread?.id ?? "");
+		if (!this.threadId) throw new Error("codex did not return a thread id");
 	}
 
 	private toolUi(): PluginToolContext["ui"] {
@@ -423,7 +435,9 @@ export class CodexSession implements RuntimeSession {
 		const wasRunning = this.mapper.running && Boolean(this.mapper.turnId);
 		const items: any[] = [];
 		const context = wasRunning ? "" : await this.turnContext(input.text).catch(() => "");
-		if (input.context && !wasRunning) items.push({ type: "text", text: input.context, text_elements: [] });
+		// The caller's handoff already holds the chat; ours covers a thread lost without one.
+		const carried = input.context || (this.handoff ? handoffBlock(this.handoff) : "");
+		if (carried && !wasRunning) items.push({ type: "text", text: carried, text_elements: [] });
 		if (context) items.push({ type: "text", text: `<${CONTEXT_TAG}>\n${context}\n</${CONTEXT_TAG}>`, text_elements: [] });
 		// `/skill-name args` selects a skill the way Codex's own UI does.
 		const slash = /^\/(\S+)/.exec(input.text.trimStart())?.[1];
@@ -448,6 +462,7 @@ export class CodexSession implements RuntimeSession {
 			sandboxPolicy: policy.sandbox,
 			...(this.effort ? { effort: this.effort } : {}),
 		});
+		this.handoff = "";
 		return "started";
 	}
 

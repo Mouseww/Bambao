@@ -60,7 +60,11 @@ export interface ForwardRequest {
 }
 
 /** A gateway with `forward` belongs elsewhere (another device): the relay hands requests to it instead of sending them. */
-export type RelayGateway = GatewayConfig & { forward?: (request: ForwardRequest) => Promise<void> };
+export type RelayGateway = GatewayConfig & {
+	forward?: (request: ForwardRequest) => Promise<void>;
+	/** How that device pays for each of its models, by model id. */
+	credentials?: ReadonlyMap<string, "apiKey" | "subscription">;
+};
 
 export interface RelayGrant {
 	sessionId: string;

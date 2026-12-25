@@ -738,7 +738,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 	}
 
 	/** Where a chosen model's traffic goes: a Bambao gateway when the model's provider is one, else the agent's own login. */
-	/** Other devices' Anthropic-format models as gateways of this machine (the relay forwards to them). */
+	/** Other devices' models as gateways of this machine (the relay forwards to them). */
 	private deviceGateways(): RelayGateway[] {
 		const models = this.deviceModels;
 		if (!models) return [];
@@ -759,7 +759,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		const gateway = devices.find((g) => g.id === model.provider);
 		if (!gateway) return model;
 		const id = deviceIdOf(gateway.id) ?? "";
-		return { ...model, credential: "apiKey", device: { id, name: gateway.name, online: this.deviceModels?.online(id) ?? false } };
+		return { ...model, credential: gateway.credentials?.get(model.id) ?? "apiKey", device: { id, name: gateway.name, online: this.deviceModels?.online(id) ?? false } };
 	}
 
 	private gatewayFromModel(model: ModelRef | undefined, fallback?: GatewayChoice): GatewayChoice {
@@ -1677,6 +1677,8 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (delivery === "steer" && live.session.isStreaming) this.signal(live, "steer", { text });
 		const disposition = await live.session.prompt({ text, images, ...(context ? { context } : {}) }, delivery ?? "send");
 		if (context) live.handoff = undefined;
+		// The runtime may have had to start a session of its own to take the message (a Codex thread it no longer had).
+		this.syncNativeId(sessionId, live);
 		return disposition;
 	}
 
@@ -1750,7 +1752,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		};
 	}
 
-	/** A rewind to before the first message of a Claude Code chat starts a transcript of its own: keep the index pointing at the live one. */
+	/** A runtime can move a chat to another native session (a Claude Code rewind to the start, a lost Codex thread): keep the index on the live one. */
 	private syncNativeId(sessionId: string, live: LiveSession): void {
 		const entry = this.index.get(sessionId);
 		const now = live.session.ref().nativeId;

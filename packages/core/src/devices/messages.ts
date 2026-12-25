@@ -1,14 +1,16 @@
-// Anthropic Messages over the device channel, so A's Claude Code can use a model of B's gateway: A's gateway relay
-// hands the request to `gateway.messages`, B sends it to its own gateway with its own key and streams the reply back.
+// Other devices' models for A's Claude Code. A model of one of B's Anthropic gateways: A's gateway relay hands the
+// request to `gateway.messages`, B sends it there with its own key and streams the reply back. Any other model
+// (subscription sign-in, OpenAI format): translated on A and asked through `pi.stream` (anthropic-bridge.ts).
 // Free of the PI packages.
 import type { GatewayConfig } from "@bambao/protocol";
 import { gatewayAs, modelServes } from "@bambao/protocol";
 import { type ForwardRequest, gatewayAuth, type RelayGateway, upstreamUrl } from "../agent/relay/gateway-relay.ts";
+import { bridgeMessages } from "./anthropic-bridge.ts";
 import { DELTA_FLUSH_MS } from "./coalesce.ts";
 import type { RequestOptions } from "./peer-rpc.ts";
 import { PeerRpcError } from "./peer-rpc.ts";
 import type { DeviceProviderSpec } from "./pi-provider.ts";
-import { type DeviceModel, deviceModelId, deviceProviderId, MESSAGES_METHOD, type MessagesEvent, type MessagesParams, STREAM_IDLE_MS } from "./pi-wire.ts";
+import { deviceModelId, deviceProviderId, MESSAGES_METHOD, type MessagesEvent, type MessagesParams, PI_STREAM_METHOD, STREAM_IDLE_MS, type WireEvent } from "./pi-wire.ts";
 
 const PATH = /^\/v1\/messages(\/count_tokens)?(\?[\w=&.%-]*)?$/;
 /** Request headers that cross to B; everything else (keys, host, cookies) stays on A. */
@@ -86,45 +88,57 @@ function failureText(err: unknown, device: string): string {
 	return `${device}: ${err instanceof Error ? err.message : String(err)}`;
 }
 
-async function forward(spec: DeviceProviderSpec, models: DeviceModel[], link: MessagesLink, idleMs: number, request: ForwardRequest): Promise<void> {
+async function forward(spec: DeviceProviderSpec, link: MessagesLink, idleMs: number, request: ForwardRequest): Promise<void> {
 	const asked = String((JSON.parse(request.body) as { model?: unknown }).model ?? "");
 	// Claude Code also names models on its own (side requests, sub-agents): those come without B's provider.
-	const model = models.find((m) => deviceModelId(m) === asked) ?? models.find((m) => m.id === asked);
+	const model = spec.models.find((m) => deviceModelId(m) === asked) ?? spec.models.find((m) => m.id === asked);
 	if (!model) throw new Error(`${spec.name} does not offer the model ${asked}`);
+	if (spec.incompatible) throw new Error(`${spec.name} runs a different major version of PI; update both devices`);
 	const status = link.status(spec.deviceId);
 	if (status !== "ready") throw new Error(failureText(new PeerRpcError(status === "not_open" ? "not_open" : "device_offline"), spec.name));
 
-	const quiet = new AbortController();
-	let idle: ReturnType<typeof setTimeout> | undefined;
-	const touch = (): void => {
-		if (idle) clearTimeout(idle);
-		idle = setTimeout(() => {
-			link.resetSession(spec.deviceId);
-			quiet.abort();
-		}, idleMs);
-	};
-	const onEvent = (data: unknown): void => {
+	/** One call on the device with no fixed deadline, given up when nothing (keepalives included) arrives for a while. */
+	const call = async (method: string, params: unknown, onEvent: (data: unknown) => void): Promise<unknown> => {
+		const quiet = new AbortController();
+		let idle: ReturnType<typeof setTimeout> | undefined;
+		const touch = (): void => {
+			if (idle) clearTimeout(idle);
+			idle = setTimeout(() => {
+				link.resetSession(spec.deviceId);
+				quiet.abort();
+			}, idleMs);
+		};
 		touch();
+		try {
+			return await link.request(spec.deviceId, method, params, {
+				noTimeout: true,
+				signal: AbortSignal.any([request.signal, quiet.signal]),
+				onEvent: (data) => {
+					touch();
+					onEvent(data);
+				},
+			});
+		} catch (err) {
+			throw new Error(quiet.signal.aborted ? `${spec.name} stopped answering` : failureText(err, spec.name));
+		} finally {
+			if (idle) clearTimeout(idle);
+		}
+	};
+
+	// Anything but an Anthropic gateway of B's is translated here and asked as a PI request.
+	if (!model.anthropic) return bridgeMessages(model, spec.deviceId, request, (params, onEvent) => call(PI_STREAM_METHOD, params, (data) => onEvent(data as WireEvent)));
+	const params: MessagesParams = { provider: model.provider, id: model.id, path: request.path, headers: passedHeaders(request.headers), body: request.body };
+	await call(MESSAGES_METHOD, params, (data) => {
 		const e = data as MessagesEvent;
 		if (e.type === "head") request.onHead(e.status, e.contentType);
 		else if (e.type === "data") request.onData(e.text);
-	};
-	const params: MessagesParams = { provider: model.provider, id: model.id, path: request.path, headers: passedHeaders(request.headers), body: request.body };
-	touch();
-	try {
-		await link.request(spec.deviceId, MESSAGES_METHOD, params, { noTimeout: true, signal: AbortSignal.any([request.signal, quiet.signal]), onEvent });
-	} catch (err) {
-		throw new Error(quiet.signal.aborted ? `${spec.name} stopped answering` : failureText(err, spec.name));
-	} finally {
-		if (idle) clearTimeout(idle);
-	}
+	});
 }
 
-/** One gateway per device that offers Anthropic-format models, under the same ids its PI provider uses. */
+/** One gateway per device with models, under the same ids its PI provider uses. */
 export function deviceGateways(specs: readonly DeviceProviderSpec[], link: MessagesLink, idleMs = STREAM_IDLE_MS): RelayGateway[] {
 	return specs.flatMap((spec) => {
-		const models = spec.models.filter((m) => m.anthropic);
-		if (!models.length) return [];
+		if (!spec.models.length) return [];
 		return [
 			{
 				id: deviceProviderId(spec.deviceId),
@@ -133,7 +147,7 @@ export function deviceGateways(specs: readonly DeviceProviderSpec[], link: Messa
 				// Never called: the relay hands the request to `forward`.
 				baseUrl: "http://device.invalid",
 				auth: { type: "none" },
-				models: models.map((m) => ({
+				models: spec.models.map((m) => ({
 					id: deviceModelId(m),
 					name: m.name,
 					reasoning: m.reasoning,
@@ -142,7 +156,8 @@ export function deviceGateways(specs: readonly DeviceProviderSpec[], link: Messa
 					...(m.maxTokens ? { maxTokens: m.maxTokens } : {}),
 					cost: m.cost,
 				})),
-				forward: (request) => forward(spec, models, link, idleMs, request),
+				forward: (request) => forward(spec, link, idleMs, request),
+				credentials: new Map(spec.models.map((m) => [deviceModelId(m), m.credential])),
 			} satisfies RelayGateway,
 		];
 	});
