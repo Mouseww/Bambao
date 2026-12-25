@@ -13,6 +13,8 @@ export const DEVICE_PROVIDER_PREFIX = "device:";
 export const KEEPALIVE_INTERVAL_MS = 10_000;
 /** A gives up on a stream that sent nothing at all (keepalives included) for this long. */
 export const STREAM_IDLE_MS = 30_000;
+/** B gives up on a model request whose upstream produced no event (keepalives are B's own) for this long. */
+export const UPSTREAM_IDLE_MS = 5 * 60_000;
 /** Streams one device may run on another at once. */
 export const MAX_STREAMS_PER_PEER = 8;
 
@@ -44,8 +46,11 @@ export interface PiModelsResult {
 	models: DeviceModel[];
 }
 
-/** The request options that cross to B; everything else (signal, fetch, keys, headers, callbacks) stays on A. */
-export const STREAM_OPTION_KEYS = ["reasoning", "maxTokens", "temperature", "samplingParams", "sessionId", "cacheRetention", "toolChoice", "thinkingBudgets", "transport", "metadata", "timeoutMs", "maxRetries"] as const;
+/**
+ * The request options that cross to B; everything else (signal, fetch, keys, headers, callbacks, metadata) stays on A.
+ * B checks each value again (pi-sanitize.ts) before it reaches the model request.
+ */
+export const STREAM_OPTION_KEYS = ["reasoning", "maxTokens", "temperature", "samplingParams", "sessionId", "cacheRetention", "toolChoice", "thinkingBudgets", "transport", "timeoutMs", "maxRetries"] as const;
 export type StreamOptionKey = (typeof STREAM_OPTION_KEYS)[number];
 export type WireStreamOptions = Partial<Pick<SimpleStreamOptions, StreamOptionKey>>;
 
@@ -90,3 +95,24 @@ export function splitDeviceModelId(id: string): { provider: string; id: string }
 
 /** The major part of a version ("1.7.0" -> "1"); A only uses a device whose PI has the same major version. */
 export const majorOf = (version: string): string => version.trim().split(".")[0] ?? "";
+
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** One model from another device (its live `pi.models` answer or the cache), normalised; undefined when it is not one. */
+export function parseDeviceModel(raw: unknown): DeviceModel | undefined {
+	const m = raw as Record<string, unknown> | null;
+	if (!m || typeof m !== "object" || typeof m.provider !== "string" || typeof m.id !== "string" || !m.provider || !m.id) return undefined;
+	const cost = (m.cost ?? {}) as Record<string, unknown>;
+	return {
+		provider: m.provider,
+		id: m.id,
+		name: typeof m.name === "string" && m.name ? m.name : m.id,
+		reasoning: m.reasoning === true,
+		input: Array.isArray(m.input) ? m.input.filter((i): i is "text" | "image" => i === "text" || i === "image") : ["text"],
+		contextWindow: num(m.contextWindow),
+		maxTokens: num(m.maxTokens),
+		cost: { input: num(cost.input), output: num(cost.output), cacheRead: num(cost.cacheRead), cacheWrite: num(cost.cacheWrite) },
+		thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels.filter((l): l is string => typeof l === "string") : [],
+		credential: m.credential === "subscription" ? "subscription" : "apiKey",
+	};
+}

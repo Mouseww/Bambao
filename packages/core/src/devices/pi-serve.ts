@@ -2,20 +2,11 @@
 // `pi.stream` peer methods. B calls the model with its own credentials and streams the events back; the work shows
 // in B's "running for other devices" register. Type-only towards PI, so it loads where PI is not installed.
 import type { Api, AssistantMessage, AssistantMessageEvent, AssistantMessageEventStream, Context, Message, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
-import type { InboundSession } from "./device-hub.ts";
+import { coalesceDeltas } from "./coalesce.ts";
+import type { HubEvent, InboundSession } from "./device-hub.ts";
 import { type PeerCallContext, type PeerMethod, PeerRpcError } from "./peer-rpc.ts";
-import {
-	type DeviceModel,
-	isDeviceProvider,
-	KEEPALIVE_INTERVAL_MS,
-	MAX_STREAMS_PER_PEER,
-	PI_MODELS_METHOD,
-	PI_STREAM_METHOD,
-	type PiModelsResult,
-	type PiStreamParams,
-	pickStreamOptions,
-	type WireEvent,
-} from "./pi-wire.ts";
+import { cleanMessage, redactText, sanitizeStreamOptions } from "./pi-sanitize.ts";
+import { type DeviceModel, isDeviceProvider, KEEPALIVE_INTERVAL_MS, MAX_STREAMS_PER_PEER, PI_MODELS_METHOD, PI_STREAM_METHOD, type PiModelsResult, UPSTREAM_IDLE_MS, type WireEvent } from "./pi-wire.ts";
 
 /** A peer's entry in the serving register stays this long after its last stream ends (no flicker between turns). */
 export const SERVING_LINGER_MS = 5 * 60_000;
@@ -36,10 +27,14 @@ export interface PiServeSource {
 export interface PiServeHub {
 	register(method: string, def: PeerMethod): () => void;
 	serve(entry: InboundSession): () => void;
+	/** Hub events; a `closed` one (the open switch turned off) stops every running stream. */
+	subscribe?(listener: (e: HubEvent) => void): () => void;
 }
 
 export interface PiServeOptions {
 	keepaliveMs?: number;
+	/** How long the upstream may stay silent before B gives up on the request. */
+	upstreamIdleMs?: number;
 	lingerMs?: number;
 	maxStreams?: number;
 	log?: (msg: string) => void;
@@ -62,15 +57,29 @@ export function toDeviceModel(m: Model<Api>, source: Pick<PiServeSource, "isSubs
 }
 
 /** B's models other devices may use: what is available, minus hidden ones and other devices' (no A->B->A loops). */
-export async function listDeviceModels(source: PiServeSource): Promise<PiModelsResult> {
+async function offeredModels(source: PiServeSource): Promise<Model<Api>[]> {
 	const hidden = new Set(source.hidden());
-	const models = (await source.available()).filter((m) => !isDeviceProvider(m.provider) && !hidden.has(`${m.provider}/${m.id}`));
+	return (await source.available()).filter((m) => !isDeviceProvider(m.provider) && !hidden.has(`${m.provider}/${m.id}`));
+}
+
+export async function listDeviceModels(source: PiServeSource): Promise<PiModelsResult> {
+	const models = await offeredModels(source);
 	return { piVersion: source.version(), models: models.map((m) => toDeviceModel(m, source)) };
 }
 
-/** An event as it crosses the link (see `WireEvent`). */
+/** The model a peer asked for, only when `pi.models` would list it (same predicate, so no model is reachable by name alone). */
+async function offeredModel(source: PiServeSource, provider: string, id: string): Promise<Model<Api> | undefined> {
+	if (isDeviceProvider(provider)) return undefined;
+	const model = source.getModel(provider, id);
+	if (!model || isDeviceProvider(model.provider)) return undefined;
+	return (await offeredModels(source)).some((m) => m.provider === provider && m.id === id) ? model : undefined;
+}
+
+/** An event as it crosses the link (see `WireEvent`); replies go through `cleanMessage`. */
 export function toWireEvent(e: AssistantMessageEvent): WireEvent {
-	if (e.type === "start" || e.type === "done" || e.type === "error") return e;
+	if (e.type === "start") return { type: "start", partial: cleanMessage(e.partial) };
+	if (e.type === "done") return { type: "done", reason: e.reason, message: cleanMessage(e.message) };
+	if (e.type === "error") return { type: "error", reason: e.reason, error: cleanMessage(e.error) };
 	const { partial, ...rest } = e;
 	if (e.type === "text_start" || e.type === "thinking_start" || e.type === "toolcall_start") {
 		const block = partial.content[e.contentIndex];
@@ -79,11 +88,21 @@ export function toWireEvent(e: AssistantMessageEvent): WireEvent {
 	return rest as WireEvent;
 }
 
-function parseStreamParams(params: unknown): PiStreamParams {
+interface StreamRequest {
+	provider: string;
+	id: string;
+	messages: Message[];
+	/** As the peer sent them; `sanitizeStreamOptions` makes B's copy once the model is known. */
+	options: unknown;
+}
+
+function parseStreamParams(params: unknown): StreamRequest {
 	const p = (params ?? {}) as Record<string, unknown>;
 	if (typeof p.provider !== "string" || typeof p.id !== "string" || !Array.isArray(p.messages)) throw new PeerRpcError("bad_request", "Expected provider, id and messages");
-	return { provider: p.provider, id: p.id, messages: p.messages as Message[], options: pickStreamOptions(p.options) };
+	return { provider: p.provider, id: p.id, messages: p.messages as Message[], options: p.options };
 }
+
+const errorText = (err: unknown): string => redactText(err instanceof Error ? err.message : String(err));
 
 function failure(model: Model<Api>, err: unknown, aborted: boolean): AssistantMessage {
 	return {
@@ -94,9 +113,20 @@ function failure(model: Model<Api>, err: unknown, aborted: boolean): AssistantMe
 		model: model.id,
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 		stopReason: aborted ? "aborted" : "error",
-		errorMessage: err instanceof Error ? err.message : String(err),
+		errorMessage: errorText(err),
 		timestamp: Date.now(),
 	};
+}
+
+/** Why B stopped a stream itself: the caller cancelled, the upstream went quiet, or the open switch turned off. */
+type StopKind = "aborted" | "idle" | "closed";
+
+class StreamStop extends Error {
+	readonly kind: StopKind;
+	constructor(kind: StopKind) {
+		super(kind === "idle" ? "The model sent nothing for too long" : kind === "closed" ? "This device is no longer open to your other devices" : "Request was aborted");
+		this.kind = kind;
+	}
 }
 
 interface PeerServing {
@@ -164,34 +194,83 @@ class ServingTracker {
 export function registerPiServe(hub: PiServeHub, source: PiServeSource, opts: PiServeOptions = {}): () => void {
 	const tracker = new ServingTracker(hub, opts.lingerMs ?? SERVING_LINGER_MS);
 	const maxStreams = opts.maxStreams ?? MAX_STREAMS_PER_PEER;
+	/** One stop function per running stream, so closing the open switch can end them all. */
+	const running = new Set<(kind: StopKind) => void>();
+
 	const stream = async (params: unknown, ctx: PeerCallContext): Promise<AssistantMessage> => {
 		const p = parseStreamParams(params);
-		const model = isDeviceProvider(p.provider) ? undefined : source.getModel(p.provider, p.id);
-		if (!model || isDeviceProvider(model.provider)) throw new PeerRpcError("model_not_found", `${p.provider}/${p.id}`);
+		const model = await offeredModel(source, p.provider, p.id);
+		if (!model) throw new PeerRpcError("model_not_found", `${p.provider}/${p.id}`);
 		if (tracker.running(ctx.peerId) >= maxStreams) throw new PeerRpcError("busy", "Too many streams at once");
-		const end = tracker.begin(ctx.peerId, p.options.sessionId ?? "", model.name);
+		const options = sanitizeStreamOptions(p.options, model);
+		const end = tracker.begin(ctx.peerId, options.sessionId ?? "", model.name);
+
+		// B's own signal for the model request: the caller's cancel, upstream silence or the open switch abort it, and
+		// `stopped` rejects so the loop below leaves at once even if the provider ignores the signal.
+		const local = new AbortController();
+		let stopKind: StopKind | undefined;
+		let rejectStop: (err: unknown) => void = () => {};
+		const stopped = new Promise<never>((_, reject) => (rejectStop = reject));
+		stopped.catch(() => undefined);
+		const stop = (kind: StopKind): void => {
+			if (stopKind) return;
+			stopKind = kind;
+			local.abort();
+			rejectStop(new StreamStop(kind));
+		};
+		const onAbort = (): void => stop("aborted");
+		let idle: ReturnType<typeof setTimeout> | undefined;
+		const touch = (): void => {
+			if (idle) clearTimeout(idle);
+			idle = setTimeout(() => stop("idle"), opts.upstreamIdleMs ?? UPSTREAM_IDLE_MS);
+			idle.unref?.();
+		};
+		running.add(stop);
+		ctx.signal.addEventListener("abort", onAbort, { once: true });
+		if (ctx.signal.aborted) stop("aborted");
+		touch();
 		const keepalive = setInterval(() => ctx.emit({ type: "keepalive" } satisfies WireEvent), opts.keepaliveMs ?? KEEPALIVE_INTERVAL_MS);
 		keepalive.unref?.();
+		const out = coalesceDeltas((e) => ctx.emit(e));
+		let iterator: AsyncIterator<AssistantMessageEvent> | undefined;
 		try {
-			const events = source.streamSimple(model, { messages: p.messages }, { ...p.options, signal: ctx.signal });
-			for await (const e of events) ctx.emit(toWireEvent(e));
-			return await events.result();
+			const events = source.streamSimple(model, { messages: p.messages }, { ...options, signal: local.signal });
+			iterator = events[Symbol.asyncIterator]();
+			for (;;) {
+				const next = await Promise.race([iterator.next(), stopped]);
+				if (next.done) break;
+				touch();
+				out.push(toWireEvent(next.value));
+			}
+			return cleanMessage(await Promise.race([events.result(), stopped]));
 		} catch (err) {
+			if (stopKind === "closed") throw new PeerRpcError("not_open", "This device is no longer open to your other devices");
 			// The caller always gets a normal ending: an error event and an error message, never a failed request.
-			opts.log?.(`[devices] pi.stream for ${ctx.peerId} failed: ${String(err)}`);
-			const message = failure(model, err, ctx.signal.aborted);
-			ctx.emit({ type: "error", reason: message.stopReason as "aborted" | "error", error: message } satisfies WireEvent);
+			const cause = stopKind ? new StreamStop(stopKind) : err;
+			opts.log?.(`[devices] pi.stream for ${ctx.peerId} failed: ${errorText(cause)}`);
+			const message = failure(model, cause, stopKind === "aborted" || (!stopKind && ctx.signal.aborted));
+			out.push({ type: "error", reason: message.stopReason as "aborted" | "error", error: message });
 			return message;
 		} finally {
+			out.flush();
+			running.delete(stop);
+			ctx.signal.removeEventListener("abort", onAbort);
+			if (idle) clearTimeout(idle);
 			clearInterval(keepalive);
 			end();
+			// A stream left behind is told to stop; never waited for, it may not answer.
+			if (stopKind) void Promise.resolve(iterator?.return?.()).catch(() => undefined);
 		}
 	};
 	const offModels = hub.register(PI_MODELS_METHOD, { handler: () => listDeviceModels(source) });
 	const offStream = hub.register(PI_STREAM_METHOD, { handler: stream });
+	const offHub = hub.subscribe?.((e) => {
+		if (e.type === "closed") for (const stop of [...running]) stop("closed");
+	});
 	return () => {
 		offModels();
 		offStream();
+		offHub?.();
 		tracker.dispose();
 	};
 }

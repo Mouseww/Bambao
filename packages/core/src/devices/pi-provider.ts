@@ -33,14 +33,22 @@ export interface DeviceProviderSpec {
 	deviceId: string;
 	name: string;
 	models: DeviceModel[];
+	/** The device's PI has another major version: its models stay listed (sessions keep them), requests fail. */
+	incompatible?: boolean;
 }
 
 export interface DeviceProviderOptions {
 	idleMs?: number;
+	offlineWaitMs?: number;
 }
 
+/** A device (or this one's own link) that reads as offline is often just reconnecting: a request waits this long for it. */
+export const OFFLINE_WAIT_MS = 15_000;
+const OFFLINE_POLL_MS = 250;
+
 const LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
-const ZERO_USAGE: AssistantMessage["usage"] = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+/** A fresh zero usage each time, so no two messages share (and can change) one object. */
+const zeroUsage = (): AssistantMessage["usage"] => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
 
 /** B's thinking levels as a PI level map, so A clamps a session's level the way B's model would. */
 function levelMap(levels: readonly string[]): Record<string, string | null> {
@@ -87,13 +95,14 @@ export function peerErrorText(err: unknown, device: string): string {
 const isUpdate = (e: WireEvent): e is WireUpdate => e.type !== "keepalive" && e.type !== "start" && e.type !== "done" && e.type !== "error";
 
 /** Streams one request through the device; returns at once, events follow. */
-export function streamFromDevice(spec: Pick<DeviceProviderSpec, "deviceId" | "name">, link: DeviceLink, model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions | undefined, idleMs = STREAM_IDLE_MS): AssistantMessageEventStream {
+export function streamFromDevice(spec: Pick<DeviceProviderSpec, "deviceId" | "name" | "incompatible">, link: DeviceLink, model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions | undefined, idleMs = STREAM_IDLE_MS, offlineWaitMs = OFFLINE_WAIT_MS): AssistantMessageEventStream {
 	const out = createAssistantMessageEventStream();
 	const rewrite = (m: AssistantMessage): AssistantMessage => ({ ...m, provider: model.provider, model: model.id, api: DEVICE_API });
-	const empty = (): AssistantMessage => ({ role: "assistant", content: [], api: DEVICE_API, provider: model.provider, model: model.id, usage: ZERO_USAGE, stopReason: "pending", timestamp: Date.now() });
+	const empty = (): AssistantMessage => ({ role: "assistant", content: [], api: DEVICE_API, provider: model.provider, model: model.id, usage: zeroUsage(), stopReason: "pending", timestamp: Date.now() });
 	let builder: PartialBuilder | undefined;
 	let finished = false;
 	let idle: ReturnType<typeof setTimeout> | undefined;
+	let waiting: ReturnType<typeof setTimeout> | undefined;
 	const controller = new AbortController();
 	const signal = options?.signal;
 
@@ -101,7 +110,10 @@ export function streamFromDevice(spec: Pick<DeviceProviderSpec, "deviceId" | "na
 		if (finished) return;
 		finished = true;
 		if (idle) clearTimeout(idle);
+		if (waiting) clearTimeout(waiting);
 		signal?.removeEventListener("abort", onAbort);
+		// The request is over either way; if B's answer never comes, it must not stay pending on the link.
+		controller.abort();
 		out.push(e);
 		out.end();
 	};
@@ -129,6 +141,8 @@ export function streamFromDevice(spec: Pick<DeviceProviderSpec, "deviceId" | "na
 		const e = data as WireEvent;
 		if (e.type === "keepalive") return;
 		if (e.type === "start") {
+			// One start per reply; a repeated one would throw away what was built so far.
+			if (builder) return;
 			builder = new PartialBuilder(rewrite(e.partial));
 			return out.push({ type: "start", partial: builder.message });
 		}
@@ -145,14 +159,9 @@ export function streamFromDevice(spec: Pick<DeviceProviderSpec, "deviceId" | "na
 	};
 
 	const target = splitDeviceModelId(model.id);
-	const status = link.status(spec.deviceId);
-	if (signal?.aborted) fail("Request was aborted", "aborted");
-	else if (!target) fail(failureText("deviceModelGone", spec.name));
-	else if (status !== "ready") fail(failureText(status === "not_open" ? "deviceModelNotOpen" : "deviceModelOffline", spec.name));
-	else {
-		signal?.addEventListener("abort", onAbort, { once: true });
+	const send = ({ provider, id }: NonNullable<typeof target>): void => {
 		touch();
-		const params: PiStreamParams = { provider: target.provider, id: target.id, messages: context.messages, options: pickStreamOptions(options) };
+		const params: PiStreamParams = { provider, id, messages: context.messages, options: pickStreamOptions(options) };
 		link.stream(spec.deviceId, params, { signal: controller.signal, onEvent }).then(
 			(result) => {
 				if (finished) return;
@@ -163,13 +172,30 @@ export function streamFromDevice(spec: Pick<DeviceProviderSpec, "deviceId" | "na
 			},
 			(err: unknown) => fail(peerErrorText(err, spec.name)),
 		);
+	};
+	const sendWhenReady = (to: NonNullable<typeof target>, deadline: number): void => {
+		const status = link.status(spec.deviceId);
+		if (status === "ready") return send(to);
+		if (status === "offline" && Date.now() < deadline) {
+			waiting = setTimeout(() => sendWhenReady(to, deadline), OFFLINE_POLL_MS);
+			return;
+		}
+		fail(failureText(status === "not_open" ? "deviceModelNotOpen" : "deviceModelOffline", spec.name));
+	};
+
+	if (signal?.aborted) fail("Request was aborted", "aborted");
+	else if (spec.incompatible) fail(failureText("deviceModelVersion", spec.name));
+	else if (!target) fail(failureText("deviceModelGone", spec.name));
+	else {
+		signal?.addEventListener("abort", onAbort, { once: true });
+		sendWhenReady(target, Date.now() + offlineWaitMs);
 	}
 	return out;
 }
 
 /** The PI provider standing for one device: `device:<id>`, ambient auth so it counts as configured at once. */
 export function createDeviceProvider(spec: DeviceProviderSpec, link: DeviceLink, opts: DeviceProviderOptions = {}): Provider {
-	const stream = (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions): AssistantMessageEventStream => streamFromDevice(spec, link, model, context, options, opts.idleMs);
+	const stream = (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions): AssistantMessageEventStream => streamFromDevice(spec, link, model, context, options, opts.idleMs, opts.offlineWaitMs);
 	return createProvider({
 		id: deviceProviderId(spec.deviceId),
 		name: spec.name || spec.deviceId,

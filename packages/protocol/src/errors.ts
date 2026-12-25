@@ -224,6 +224,7 @@ export const ERROR_PARAMS = {
 	deviceModelNotOpen: ["device"],
 	deviceModelGone: ["device"],
 	deviceModelBusy: ["device"],
+	deviceModelVersion: ["device"],
 	tunnelNeedsPassword: [],
 	passwordFormat: [],
 	passwordTooShort: ["min"],

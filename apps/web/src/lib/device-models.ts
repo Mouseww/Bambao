@@ -46,3 +46,11 @@ export function deviceTag(current: ModelRef | null | undefined, models: readonly
 	const info = models.find((m) => m.provider === current.provider && m.id === current.id);
 	return info?.device?.name ?? null;
 }
+
+/**
+ * Whether a `devices.changed` frame should refresh the model list: device models exist only for PI, so only the
+ * new-chat page (no open session) or an open PI session needs it. Serving changes on the other side send these often.
+ */
+export function refreshModelsOnDevicesChanged(open: { runtime?: string } | null | undefined): boolean {
+	return !open || (open.runtime ?? "pi") === "pi";
+}

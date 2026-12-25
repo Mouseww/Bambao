@@ -45,7 +45,10 @@ export interface InboundSession {
 }
 
 /** What in-process listeners hear (the device models of step 2): any change, a revoked device, a new E2E session. */
-export type HubEvent = { type: "changed" } | { type: "revoked"; id: string } | { type: "established"; id: string };
+export type HubEvent = { type: "changed" } | { type: "revoked"; id: string } | { type: "established"; id: string } | { type: "closed" };
+
+/** Serving-register changes reach the clients at most this often (B registers per stream). */
+export const SERVING_CHANGE_MS = 1000;
 
 /** Another device of the account as last seen on the link. */
 export interface PeerDevice {
@@ -123,6 +126,8 @@ export class DeviceHub {
 	private readonly listeners = new Set<(e: HubEvent) => void>();
 	/** Peer id -> how many E2E sessions have been set up with it. */
 	private readonly epochs = new Map<string, number>();
+	private servingTimer: ReturnType<typeof setTimeout> | undefined;
+	private servingPending = false;
 
 	constructor(opts: DeviceHubOptions) {
 		this.opts = opts;
@@ -172,6 +177,9 @@ export class DeviceHub {
 
 	stop(): void {
 		for (const id of [...this.peers.keys()]) this.dropPeer(id);
+		if (this.servingTimer) clearTimeout(this.servingTimer);
+		this.servingTimer = undefined;
+		this.servingPending = false;
 		this.link.stop();
 	}
 
@@ -185,7 +193,10 @@ export class DeviceHub {
 
 	/** The open switch changed: tell the Center and the clients. */
 	openChanged(): void {
-		this.link.sendState(this.opts.isOpen());
+		const open = this.opts.isOpen();
+		this.link.sendState(open);
+		// Work running for other devices stops with the switch (pi-serve listens for this).
+		if (!open) this.notify({ type: "closed" });
 		this.changed();
 	}
 
@@ -212,6 +223,24 @@ export class DeviceHub {
 	/** Drops the E2E session with that device (it stopped answering); the next request handshakes again. */
 	resetSession(id: string): void {
 		this.dropPeer(id);
+	}
+
+	/** At most one change per SERVING_CHANGE_MS for the serving register: the first at once, the rest folded into one after. */
+	private servingChanged(): void {
+		if (this.servingTimer) {
+			this.servingPending = true;
+			return;
+		}
+		this.changed();
+		const tick = (): void => {
+			if (!this.servingPending) return void (this.servingTimer = undefined);
+			this.servingPending = false;
+			this.changed();
+			this.servingTimer = setTimeout(tick, SERVING_CHANGE_MS);
+			this.servingTimer.unref?.();
+		};
+		this.servingTimer = setTimeout(tick, SERVING_CHANGE_MS);
+		this.servingTimer.unref?.();
 	}
 
 	private changed(): void {
@@ -241,9 +270,9 @@ export class DeviceHub {
 	serve(entry: InboundSession): () => void {
 		const id = ++this.inboundSeq;
 		this.inbound.set(id, { ...entry, since: entry.since ?? Date.now() });
-		this.changed();
+		this.servingChanged();
 		return () => {
-			if (this.inbound.delete(id)) this.changed();
+			if (this.inbound.delete(id)) this.servingChanged();
 		};
 	}
 

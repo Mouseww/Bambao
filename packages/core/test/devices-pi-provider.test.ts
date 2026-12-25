@@ -77,7 +77,7 @@ describe("device provider stream", () => {
 			["not_open", "deviceModelNotOpen"],
 		] as const) {
 			const { link, calls } = fakeLink(status);
-			const got = await collect(streamFromDevice(spec, link, piModel(), ctx(), undefined));
+			const got = await collect(streamFromDevice(spec, link, piModel(), ctx(), undefined, undefined, 0));
 			expect(calls).toHaveLength(0);
 			expect(got).toHaveLength(1);
 			const e = got[0] as Extract<AssistantMessageEvent, { type: "error" }>;
@@ -86,6 +86,28 @@ describe("device provider stream", () => {
 			expect(decodeError(e.error.errorMessage ?? "")?.params.device).toBe("Studio PC");
 			expect(e.error.provider).toBe("device:sid-b");
 		}
+	});
+
+	it("waits for a device that is reconnecting, then sends the request", async () => {
+		const { link, calls } = fakeLink();
+		let status: DeviceStatus = "offline";
+		const events = collect(streamFromDevice(spec, { ...link, status: () => status }, piModel(), ctx(), undefined, undefined, 2000));
+		await tick();
+		expect(calls).toHaveLength(0);
+		status = "ready";
+		await new Promise((r) => setTimeout(r, 300));
+		expect(calls).toHaveLength(1);
+		calls[0]?.onEvent({ type: "done", reason: "stop", message: reply("x") });
+		expect((await events).at(-1)?.type).toBe("done");
+	});
+
+	it("stops waiting for the device when aborted", async () => {
+		const { link, calls } = fakeLink("offline");
+		const abort = new AbortController();
+		const events = collect(streamFromDevice(spec, link, piModel(), ctx(), { signal: abort.signal }));
+		abort.abort();
+		expect((await events).at(-1)).toMatchObject({ type: "error", reason: "aborted" });
+		expect(calls).toHaveLength(0);
 	});
 
 	it("maps peer errors to the app's messages", async () => {
@@ -164,7 +186,7 @@ describe("device provider stream", () => {
 		const usages: unknown[] = [];
 		for (let i = 0; i < 2; i++) {
 			const { link } = fakeLink("offline");
-			const [e] = (await collect(streamFromDevice(spec, link, piModel(), ctx(), undefined))) as Extract<AssistantMessageEvent, { type: "error" }>[];
+			const [e] = (await collect(streamFromDevice(spec, link, piModel(), ctx(), undefined, undefined, 0))) as Extract<AssistantMessageEvent, { type: "error" }>[];
 			usages.push(e?.error.usage);
 		}
 		expect(usages[0]).not.toBe(usages[1]);

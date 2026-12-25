@@ -51,6 +51,7 @@ import { localizeError } from "./errors.ts";
 import { defineMessages, tr } from "./i18n.ts";
 import { appliesNextTurn } from "./parity.ts";
 import { noteToolResult } from "./runtimes.ts";
+import { refreshModelsOnDevicesChanged } from "./device-models.ts";
 import { handleDevicesFrame, loadDevices } from "./devices.ts";
 import { noteUse } from "./star.ts";
 import { handleAskEvent } from "./ask.ts";
@@ -629,10 +630,10 @@ export function handleFrame(frame: ServerFrame): void {
 		case "devices.changed":
 			handleDevicesFrame(frame, get().client);
 			{
-				// Device models come and go with the devices; refresh the list the open chat (or the new-chat page) shows.
+				// Device models come and go with the devices; refresh the list the open PI chat (or the new-chat page) shows.
 				const open = get().session;
 				if (!open) void refreshDraftModels();
-				else void refreshSessionModels(open.runtime ?? "pi", open.agent, open.id);
+				else if (refreshModelsOnDevicesChanged(open)) void refreshSessionModels(open.runtime ?? "pi", open.agent, open.id);
 			}
 			return;
 		case "plugins.changed":

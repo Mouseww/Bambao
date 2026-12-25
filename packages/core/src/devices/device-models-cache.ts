@@ -1,7 +1,7 @@
 // The last model list of each device, kept in the data directory (device-models.json), so A registers the device
 // providers at start before any device answers and a restarted A still finds the model a session was using.
 import { createJsonStore, type JsonStore } from "@bambao/plugin-sdk";
-import type { DeviceModel } from "./pi-wire.ts";
+import { type DeviceModel, parseDeviceModel } from "./pi-wire.ts";
 
 export interface CachedDeviceModels {
 	name: string;
@@ -25,7 +25,7 @@ export class DeviceModelsCache {
 		this.store = createJsonStore<DeviceModelsFile>(file, () => ({}));
 	}
 
-	/** Every well-formed entry; anything else in the file is ignored. */
+	/** Every well-formed entry, its models checked like a live answer; anything else in the file is ignored. */
 	async read(): Promise<DeviceModelsFile> {
 		let raw: unknown;
 		try {
@@ -35,7 +35,11 @@ export class DeviceModelsCache {
 		}
 		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
 		const out: DeviceModelsFile = {};
-		for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) if (isEntry(entry)) out[id] = entry;
+		for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+			if (!isEntry(entry)) continue;
+			const models = entry.models.map(parseDeviceModel).filter((m): m is DeviceModel => !!m);
+			out[id] = { name: entry.name, piVersion: entry.piVersion, models, at: entry.at };
+		}
 		return out;
 	}
 

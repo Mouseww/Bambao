@@ -189,24 +189,30 @@ export class PiRuntime implements AgentRuntime {
 	}
 
 	/**
-	 * Registers one provider per device (`device:<id>`) and drops the ones no longer listed. Re-registering an id
+	 * Registers one provider per device (`device:<id>`), configured once this resolves, and drops the ones no longer listed. Re-registering an id
 	 * replaces it; providers of devices that went offline stay (the caller keeps listing them), so sessions on them
 	 * keep their model and fail per request instead of being moved to another model.
 	 */
-	setDeviceProviders(specs: readonly DeviceProviderSpec[], link: DeviceLink & { online: (deviceId: string) => boolean }): void {
+	async setDeviceProviders(specs: readonly DeviceProviderSpec[], link: DeviceLink & { online: (deviceId: string) => boolean }): Promise<void> {
 		this.deviceOnline = (id) => link.online(id);
 		const next = new Map<string, DeviceProviderSpec>();
 		for (const spec of specs) {
-			const provider = createDeviceProvider(spec, link);
+			// One malformed entry (say from an old cache) must not keep the other devices, or start(), from working.
 			try {
+				const provider = createDeviceProvider(spec, link);
 				this.modelRuntime.registerNativeProvider(provider);
 				next.set(provider.id, spec);
 			} catch (err) {
-				console.warn(`[prometheus] device provider ${provider.id} unavailable: ${err instanceof Error ? err.message : err}`);
+				console.warn(`[prometheus] device provider for ${String(spec?.deviceId)} unavailable: ${err instanceof Error ? err.message : err}`);
 			}
 		}
 		for (const id of this.devices.keys()) if (!next.has(id)) this.modelRuntime.unregisterProvider(id);
 		this.devices = next;
+		// Registration alone leaves a provider unconfigured until PI's next availability pass, and a session opened
+		// before that would not get its device model back. Registering starts a pass of its own, and whichever starts
+		// last discards the other, so one awaited refresh is not always enough.
+		const unsettled = (): boolean => [...next.keys()].some((id) => !this.modelRuntime.hasConfiguredAuth(id));
+		for (let attempt = 0; attempt < 3 && unsettled(); attempt++) await this.modelRuntime.refresh({ allowNetwork: false }).catch(() => undefined);
 	}
 
 	/** What this machine offers its other devices: its available models and a way to stream them. */
