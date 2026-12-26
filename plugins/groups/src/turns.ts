@@ -222,7 +222,7 @@ export function turnPrompt(input: TurnPromptInput): string {
 	if (!shownIndex.length && !fulls.length) parts.push("没有新消息。");
 	const called = wrapUp?.length ? `${wrapUp.join("、")} 已经回答完了，请你收尾：任务还没完成就 @ 下一位安排下一步，完成了就给用户汇总结论。` : calledBy ? `${calledBy} 点名让你回答。` : "";
 	const eager = relevance === undefined ? "" : relevance >= 7 ? `你和当前话题高度相关（${relevance}/10），请积极、具体地发言。` : relevance > QUIET_RELEVANCE + 1 ? `你和当前话题相关度一般（${relevance}/10），有独到的补充再说，没有就回复 ${PASS}。` : calledBy || wrapUp?.length ? `你和当前话题相关度较低（${relevance}/10），但这次被点名了，简短回应即可。` : `你和当前话题相关度很低（${relevance}/10），除非有关键补充，否则回复 ${PASS}。`;
-	return `${parts.join("\n\n")}\n\n---\n${called}${eager}现在轮到你（${bot.name}）发言。直接说你要说的话，开头不要写自己的名字。没有可补充的就只回复 ${PASS}。`;
+	return `${parts.join("\n\n")}\n\n---\n${called}${eager}现在轮到你（${bot.name}）发言。不要列举或检查可用的工具和技能，不要先读 skill，直接处理上面的消息并动手做事。直接说你要说的话，开头不要写自己的名字。没有可补充的就只回复 ${PASS}。`;
 }
 
 export interface GroupSectionInput {
@@ -240,8 +240,8 @@ export interface GroupSectionInput {
 function turnRule(group: GroupSectionInput["group"], bot: Bot): string {
 	if (group.mode === "mention") return `- 这个群只有被 @ 点名的成员才会发言：你被点名时认真回答；需要别的成员配合时可以 @ 他。`;
 	if (group.mode === "all") return `- 这是圆桌讨论，会分多轮进行，同一轮里你可能还看不到其他成员本轮的发言，下一轮才能看到：看到其他成员的发言后，可以回应、追问、反驳或补充，不要只重复自己说过的。想不出新的内容就回复 ${PASS}；大家都 PASS 时讨论结束。`;
-	if (group.members[0] === bot.id) return `- 你是主持人。成员回答后发言权会回到你：任务还没完成就继续 @ 下一位成员安排下一步，完成了就给用户汇总结论；没有要补充的就回复 ${PASS} 结束这一轮。`;
-	return `- 你回答后发言权会回到主持人，由他决定是继续讨论还是汇总。需要其他成员配合时可以直接 @ 他。`;
+	if (group.members[0] === bot.id) return `- 你是主持人，负责把事情推到做完，不要等用户来催进度。成员回答后发言权会回到你：任务还没完成就继续 @ 下一位成员安排下一步（写明做什么、交付什么），完成了才给用户汇总结论。分派任务必须在正文里 @ 对方，只说“我会安排”不会让任何人动。收到成员的完成或失败反馈后，先核对结果再决定下一步，不要只回一句“收到”。没有要补充的才回复 ${PASS}。`;
+	return `- 你回答后发言权会回到主持人，由他决定是继续讨论还是汇总。被安排了活就直接做完，回复里写清结果、产出文件和遇到的问题，不要只回“收到”；需要其他成员配合时可以直接 @ 他。`;
 }
 
 /** System prompt section for a bot's session in a group: who it is, who else is here, the rules of the room. */
@@ -259,6 +259,7 @@ ${modeBody.trim()}
 ## 规矩
 - 直接回答，不需要 @ 任何人，也不要回复 ${PASS}。
 - 回复要简洁，除非用户要的是长篇成稿。
+- 每次发言都不要检查、列举可用的工具或 skill，也不要为此先读 skill 文件：直接处理收到的消息和安排的工作。
 - 你的工作文件夹是 ${roomDir}，要交付的文件写在这里，并在回复里说出文件名。
 - 你在无人值守地运行，不能向用户提问；拿不准时按最合理的理解去做，并说明假设。`;
 	}
@@ -297,6 +298,7 @@ ${turnRule(group, bot)}
 - 你会收到「需要你回应的消息」原文，和其他消息的一行摘要（#编号）。要看某条全文或更早的讨论，调用 group_history 工具，不要凭摘要猜。
 - 回复超过 ${SUMMARY_MIN} 字时，在末尾另起一行写 "[摘要] 一句话"（不超过 ${SUMMARY_MAX} 字，写结论和要别人做的事），其他成员会看到它而不是全文。短回复不用写。
 - 回复要简洁，除非用户要的是长篇成稿。
+- 强约束：每次发言都不要检查、列举可用的工具或 skill，也不要为此先读 skill 文件；需要用工具时直接用，把这一轮的精力放在被安排的工作上。
 - 有些消息在「话题串」里（回复挂在某条消息下）：你在哪个串里被叫到，就只在那个串里回复，上下文以那个串为准。
 - 群共享文件夹是 ${roomDir}，所有成员都能看到；要交付的文件写在这里，并在回复里说出文件名。
 - 你在无人值守地运行，不能向用户提问；拿不准时按最合理的理解去做，并说明假设。`;

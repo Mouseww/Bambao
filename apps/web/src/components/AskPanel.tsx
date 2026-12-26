@@ -5,7 +5,7 @@ import { ASK_PROPOSAL_MAX_CHARS, type AskAction, type AskProposal, type AskTurn,
 import clsx from "clsx";
 import { ArrowUp, Check, Copy, Lock, RefreshCw, Send, Square, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { clearAsk, decideProposal, loadAsk, newMessagesSince, pickAskModel, pickAskThinking, relayToMain, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
+import { askDrafts, clearAsk, decideProposal, loadAsk, newMessagesSince, pickAskModel, pickAskThinking, relayToMain, sendAsk, stopAsk, undoClearAsk, useAsk } from "../lib/ask.ts";
 import { copyToClipboard } from "../lib/clipboard.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -388,9 +388,14 @@ function ModelChip({ t }: { t: T }) {
 }
 
 function AskInput({ t, busy, disabled, empty }: { t: T; busy: boolean; disabled: boolean; empty: boolean }) {
-	const [text, setText] = useState("");
-	const ref = useRef<HTMLTextAreaElement>(null);
 	const pending = useAsk((s) => s.sessionId);
+	const open = useStore((s) => s.session?.id ?? null);
+	const [text, setTextState] = useState(() => (open ? askDrafts.get(open) : "") ?? "");
+	const setText = (v: string) => {
+		setTextState(v);
+		if (open) v ? askDrafts.set(open, v) : askDrafts.delete(open);
+	};
+	const ref = useRef<HTMLTextAreaElement>(null);
 
 	useEffect(() => {
 		ref.current?.focus();

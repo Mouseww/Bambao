@@ -17,6 +17,7 @@ ENV BAMBAO_HOST=0.0.0.0 \
 VOLUME ["/data", "/workspace"]
 EXPOSE 7420
 # BAMBAO_TOKEN (>=16 chars) is required at runtime; the server refuses to listen publicly without it.
+# Remote update from the app: set BAMBAO_UPDATE_COMMAND (a command that pulls/rebuilds; the server then exits so the restart policy starts the new one), or BAMBAO_SELF_UPDATE=1 for a git checkout.
 # The built-in Bambao gateway needs no secret in the image: sign in once from the account page and the server registers
 # a device key (kept in /data/center.json) that signs the gateway handshake. Keep /data on a volume so the login survives
 # container rebuilds.

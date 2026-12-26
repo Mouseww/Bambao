@@ -13,6 +13,7 @@ import { type Contrast, type Lang, SKINS, type SendMode, type Skin, setPrefs, ty
 import { openSettings, pluginActive, type SettingsTab, setView, setWorkspaceWorktree, toast, updateHostSettings, useStore } from "../lib/store.ts";
 import { resetHints } from "../lib/hints.ts";
 import { Coachmark } from "./Coachmark.tsx";
+import { ServerUpdateSection } from "./ServerUpdate.tsx";
 import { checkForUpdate, showUpdate, updaterSupported, useUpdater } from "../lib/updater.ts";
 import { GatewaysView } from "./GatewaysView.tsx";
 import { MediaGateways } from "./MediaGateways.tsx";
@@ -784,6 +785,8 @@ function GeneralSettings() {
 							</Row>
 						</Section>
 					)}
+
+					<ServerUpdateSection />
 
 					<Section title={t("guide")}>
 						<Row label={t("guideRow")} hint={t("guideHint")}>

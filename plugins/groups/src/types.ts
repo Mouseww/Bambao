@@ -170,8 +170,8 @@ export interface GroupTemplate {
 	access?: GroupAccess;
 }
 
-export const DEFAULT_MAX_HOPS = 12;
-export const MAX_HOPS_LIMIT = 20;
+export const DEFAULT_MAX_HOPS = 30;
+export const MAX_HOPS_LIMIT = 50;
 export const DEFAULT_CONCURRENCY = 3;
 /** Relevance 0-10: at or below this a member sits out round-table waves unless called on. */
 export const QUIET_RELEVANCE = 2;

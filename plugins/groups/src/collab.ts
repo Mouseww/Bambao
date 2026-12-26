@@ -63,6 +63,9 @@ export function createCollab(deps: CollabDeps) {
 			const reviewer = r.task.reviewer;
 			if (moved && r.task.status === "review" && reviewer?.kind === "bot" && !(actor.kind === "bot" && actor.botId === reviewer.botId) && actor.kind === "bot") {
 				await deps.rooms.assign(groupId, actor.botId, `@${nameOf(bots, reviewer.botId)} 任务「${r.task.title}」提交审核。${r.task.note ?? ""}${r.task.outputs.length ? ` 产出：${r.task.outputs.join("、")}` : ""}`, { wake: [reviewer.botId] });
+			} else if (moved && actor.kind === "bot" && ["review", "done", "blocked"].includes(r.task.status) && r.task.creator.kind === "bot" && r.task.creator.botId !== actor.botId && group.members.includes(r.task.creator.botId)) {
+				// The one who handed the task out hears back at once, so the work does not stall until someone asks for progress.
+				await deps.rooms.assign(groupId, actor.botId, `@${nameOf(bots, r.task.creator.botId)} 任务「${r.task.title}」${STATUS_LABEL[r.task.status]}。${r.task.note ?? ""}${r.task.outputs.length ? ` 产出：${r.task.outputs.join("、")}` : ""}`, { wake: [r.task.creator.botId] });
 			} else {
 				await store.append(groupId, { from: { kind: "system" }, text: moved && r.task.status === "review" && reviewer?.kind === "user" ? `${line}，等你审核` : line });
 			}

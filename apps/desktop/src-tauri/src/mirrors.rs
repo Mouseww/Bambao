@@ -32,6 +32,16 @@ pub struct Sources {
     body: String,
 }
 
+#[cfg_attr(mobile, allow(dead_code))]
+impl Sources {
+    pub fn prefixes(&self) -> &[String] {
+        &self.prefixes
+    }
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+}
+
 /// Finds where a release manifest or release listing of this app can be fetched from.
 #[tauri::command]
 pub async fn github_sources(url: String) -> Result<Sources, String> {

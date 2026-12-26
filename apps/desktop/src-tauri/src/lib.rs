@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -13,6 +13,8 @@ mod mirrors;
 mod runtimes;
 #[cfg(desktop)]
 mod legacy_id;
+#[cfg(desktop)]
+mod shell_update;
 #[cfg(windows)]
 mod process_guard;
 #[cfg(windows)]
@@ -92,6 +94,9 @@ struct Backend {
     generation: Arc<AtomicU64>,
     /// Servers in a row that died soon after they came up.
     short_lives: Arc<AtomicU32>,
+    /// What the last update check asked by the server found (see `shell_update`).
+    #[cfg(desktop)]
+    update: Arc<Mutex<Option<shell_update::Pending>>>,
 }
 
 const STDERR_LINES: usize = 40;
@@ -110,6 +115,17 @@ impl Backend {
             lifecycle: Arc::new(Mutex::new(())),
             generation: Arc::new(AtomicU64::new(0)),
             short_lives: Arc::new(AtomicU32::new(0)),
+            #[cfg(desktop)]
+            update: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Writes one line to the server's stdin (the app and the server talk over it and its stdout).
+    #[cfg(desktop)]
+    fn tell(&self, line: &str) {
+        if let Some(stdin) = self.child.lock().unwrap().as_mut().and_then(|c| c.stdin.as_mut()) {
+            let _ = stdin.write_all(line.as_bytes());
+            let _ = stdin.flush();
         }
     }
 
@@ -461,11 +477,15 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
             .env("BAMBAO_PORT", "0")
             .env("BAMBAO_TOKEN", &token)
             .env("BAMBAO_PARENT_WATCH", "1")
+            .env("BAMBAO_APP_VERSION", app.package_info().version.to_string())
             .envs(launch.env.iter().map(|(k, v)| (k, v)))
             .envs(launch.extra_env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // The server may ask this app to update itself (a browser or another device is driving it).
+        #[cfg(desktop)]
+        cmd.env("BAMBAO_SHELL_UPDATE", "1");
         if program != launch.node {
             cmd.env("BAMBAO_NODE_EXE", &launch.node);
         }
@@ -538,6 +558,11 @@ fn spawn_backend(app: &tauri::AppHandle, backend: &Backend) -> Result<(), String
         // Keep draining after READY so a full pipe never blocks the server.
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
+            #[cfg(desktop)]
+            if let Some(request) = line.strip_prefix("BAMBAO_UPDATE ") {
+                shell_update::handle(app_handle.clone(), backend.clone(), request);
+                continue;
+            }
             if !ready {
                 // Stage markers from the server, shown on the launch screen.
                 if let Some(stage) = line.strip_prefix("BAMBAO_PROGRESS ") {

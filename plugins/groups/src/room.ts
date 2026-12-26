@@ -298,6 +298,8 @@ ${base0}` : base0;
 			let wrapNames: string[] | undefined;
 			/** Host mode: members who already chimed in this round. */
 			const chimed = new Set<string>();
+			/** Host mode: the host has spoken in this round (then it also gets the floor back when the user @-ed it). */
+			let hostSpoke = false;
 			const running = new Set<Promise<void>>();
 
 			const launch = (bot: Bot, current: Group): void => {
@@ -336,8 +338,10 @@ ${base0}` : base0;
 							queue.push(id);
 						}
 					}
-					if (bot.id === host) owed = [];
-					else if (current.mode === "host" && !userPicked && host && !next.length && !owed.includes(bot.name)) owed.push(bot.name);
+					if (bot.id === host) {
+						owed = [];
+						hostSpoke = true;
+					} else if (current.mode === "host" && (!userPicked || hostSpoke) && host && !next.length && !owed.includes(bot.name)) owed.push(bot.name);
 				})().finally(() => {
 					running.delete(p);
 				});

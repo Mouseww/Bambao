@@ -1,5 +1,5 @@
-import { readdir, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { definePlugin } from "@bambao/plugin-sdk";
 import type { FolderEntry, FolderListing } from "@bambao/protocol";
 import { type GrepHit, grepFiles } from "./grep.ts";
@@ -55,6 +55,57 @@ export default definePlugin({
 			}
 			return undefined;
 		};
+
+		/** A new name for an entry: one path segment, nothing that climbs out of its folder. */
+		const cleanName = (v: unknown): string => {
+			const name = str(v).trim();
+			if (!name || name === "." || name === ".." || /[\\/:*?"<>|\0]/.test(name)) throw new Error("名称无效");
+			return name;
+		};
+
+		/** The real path of `path` (or of its folder when it does not exist yet), required to lie strictly inside the session's folder. */
+		const writable = async (p: Record<string, unknown>, path: string, mustExist: boolean): Promise<{ root: string; target: string }> => {
+			const root = await allowedRoot(p);
+			if (!root) throw new Error("只能操作已添加工作区内的文件");
+			if (!path || path.includes("\0")) throw new Error("路径无效");
+			const abs = resolve(root, path);
+			// A link is judged by where its own folder lies, so removing or renaming a link never touches what it points at.
+			const parent = await realpath(dirname(abs)).catch(() => undefined);
+			if (!parent || !inside(parent, root)) throw new Error("路径不在当前文件夹内");
+			const target = join(parent, basename(abs));
+			if (norm(target) === norm(root)) throw new Error("不能操作根文件夹本身");
+			if (mustExist) await stat(target).catch(() => { throw new Error("文件或文件夹不存在"); });
+			return { root, target };
+		};
+
+		/** Create an empty file or a folder named `name` inside the folder `parent`. */
+		ctx.rpc("create", async (p): Promise<{ path: string }> => {
+			const name = cleanName(p.name);
+			const dir = str(p.parent);
+			const root = await allowedRoot(p);
+			if (!root) throw new Error("只能操作已添加工作区内的文件");
+			const { target } = await writable(p, join(dir ? resolve(root, dir) : root, name), false);
+			if (await stat(target).then(() => true, () => false)) throw new Error("同名文件或文件夹已存在");
+			if (p.dir === true) await mkdir(target);
+			else await writeFile(target, "", { flag: "wx" });
+			return { path: target };
+		});
+
+		/** Rename a file or folder inside its own folder. */
+		ctx.rpc("rename", async (p): Promise<{ path: string }> => {
+			const { target } = await writable(p, str(p.path), true);
+			const to = join(dirname(target), cleanName(p.name));
+			if (norm(to) !== norm(target) && (await stat(to).then(() => true, () => false))) throw new Error("同名文件或文件夹已存在");
+			await rename(target, to);
+			return { path: to };
+		});
+
+		/** Delete a file, or a folder with everything in it. */
+		ctx.rpc("remove", async (p): Promise<{ ok: true }> => {
+			const { target } = await writable(p, str(p.path), true);
+			await rm(target, { recursive: true, force: false });
+			return { ok: true };
+		});
 
 		/** Text search inside the files of the session's folder (the file tree's `?` mode). */
 		ctx.rpc("grep", async (p): Promise<{ hits: GrepHit[] }> => {

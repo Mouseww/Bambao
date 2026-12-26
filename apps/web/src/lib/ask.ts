@@ -16,6 +16,9 @@ export const useAsk = create<AskUi>(() => ({ sessionId: null, state: null, undo:
 
 const setAsk = useAsk.setState;
 
+/** Unsent text per conversation: the panel is unmounted when the workbench folds, and the draft must outlive that. */
+export const askDrafts = new Map<string, string>();
+
 /** Loads the thread of `sessionId` (the panel opened, or another conversation came to the front). */
 export async function loadAsk(sessionId: string): Promise<void> {
 	if (useAsk.getState().sessionId !== sessionId) setAsk({ sessionId, state: null, undo: null });

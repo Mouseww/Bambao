@@ -65,7 +65,7 @@ export function SettingsPage({ group, bots, dir, onRemoved }: SettingsPageProps)
 				</Section>
 				<AccessSection group={g} onSave={(patch) => void save(patch)} />
 				<Section title={p("sAdvanced")}>
-					<NumberRow label={t("maxHops")} hint={t("maxHopsHint")} value={g.maxHops} min={1} max={20} onCommit={(maxHops) => void save({ maxHops })} />
+					<NumberRow label={t("maxHops")} hint={t("maxHopsHint")} value={g.maxHops} min={1} max={50} onCommit={(maxHops) => void save({ maxHops })} />
 					<NumberRow label={t("concurrency")} hint={t("concurrencyHint")} value={g.concurrency ?? 3} min={1} max={6} onCommit={(concurrency) => void save({ concurrency })} />
 					<Row label={t("folder")} hint={<span className="font-mono">{dir}</span>}>
 						<Button variant="ghost" onClick={() => void call((cl) => cl.rpc("system.openIn", { app: "files", path: dir }))}>

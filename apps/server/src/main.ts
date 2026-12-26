@@ -36,6 +36,7 @@ import { FixedTunnel } from "./fixed-tunnel.ts";
 import { QuickTunnel } from "./tunnel.ts";
 import { asWholeList, createSocketServers, sendOrDrop } from "./socket-servers.ts";
 import { watchStalls } from "./stall-watch.ts";
+import { ShellUpdate } from "./shell-update.ts";
 import { pickPeerBase } from "./peer-address.ts";
 import { PeerAccessHub, isPeerMcpPath, PEER_MCP_PATH } from "./peer-access.ts";
 import { isWebMcpPath, WebAccess } from "./web-access.ts";
@@ -690,7 +691,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 			case "rpc": {
 				try {
 					let data: unknown;
-					if (isShareIdentity(client.identity) && (frame.method === "network.get" || frame.method === "network.set" || frame.method === "runtime.env" || frame.method.startsWith("webAccess."))) throw new AppError("shareForbidden", { method: frame.method });
+					if (isShareIdentity(client.identity) && (frame.method === "network.get" || frame.method === "network.set" || frame.method === "runtime.env" || frame.method.startsWith("webAccess.") || frame.method.startsWith("server.update."))) throw new AppError("shareForbidden", { method: frame.method });
 					// The owner manages sharing from wherever they signed in; a guest cannot pass on what was shared with them.
 					if (frame.method.startsWith("share.") && frame.method !== "share.whoami" && client.identity) throw new AppError("shareForbidden", { method: frame.method });
 					if (frame.method === "network.get") data = networkStatus(access.local && !client.identity);
@@ -702,7 +703,10 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 						// The address carries the credential for this machine's tools, so only the machine itself may read or change it.
 						if (!access.local || client.identity) throw new AppError("networkLocalOnly");
 						data = frame.method === "webAccess.get" ? await webAccessView() : await webAccessView(webAccessPatch(frame.params as Partial<WebAccessPatch>));
-					} else if (frame.method === "runtime.env") {
+					} else if (frame.method === "server.update.get") data = shellUpdate.get();
+					else if (frame.method === "server.update.check") data = shellUpdate.check(Boolean((frame.params as { preview?: boolean } | undefined)?.preview));
+					else if (frame.method === "server.update.install") data = shellUpdate.install();
+					else if (frame.method === "runtime.env") {
 						// Changes what every command the agent runs inherits, so only the machine itself may do it.
 						if (!access.local || client.identity) throw new AppError("networkLocalOnly");
 						applyRuntimeEnv(frame.params as RuntimeEnv);
@@ -725,6 +729,8 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage, kind: Kind, shareOnly
 });
 
 watchStalls();
+const shellUpdate = new ShellUpdate();
+shellUpdate.attach();
 
 // The desktop shell saw the previous server die on its own (out of memory, killed by another program) and says how: that server could
 // not write it down itself.

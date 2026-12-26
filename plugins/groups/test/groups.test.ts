@@ -183,8 +183,8 @@ describe("store", () => {
 		expect(() => cleanBot({ name: " @ " }, undefined, 0)).toThrow(InputError);
 		expect(cleanBot({ name: "小 明@", avatar: "" }, undefined, 0)).toMatchObject({ name: "小明" });
 		expect(() => validId("../x")).toThrow(InputError);
-		expect(hops(99)).toBe(20);
-		expect(hops("x")).toBe(12);
+		expect(hops(99)).toBe(50);
+		expect(hops("x")).toBe(30);
 	});
 	it("adds the development roles once to members seeded before they existed, never restoring deleted ones", async () => {
 		const dir = tmp();

@@ -1890,7 +1890,23 @@ export interface VoiceState extends VoiceSettings {
 // ---------- Network access ----------
 
 /** Server RPCs that never reach the PI host. */
-export type ServerRpcMethod = "network.get" | "network.set" | "runtime.env" | "webAccess.get" | "webAccess.set";
+export type ServerRpcMethod = "network.get" | "network.set" | "runtime.env" | "webAccess.get" | "webAccess.set" | "server.update.get" | "server.update.check" | "server.update.install";
+
+/** The update of the server a client is connected to, as that server's desktop app reports it. */
+export interface ServerUpdateView {
+	/** False when nothing can replace this server's files (container, plain node): it must be upgraded where it runs. */
+	managed: boolean;
+	/** The server's version, when its app told it. */
+	version: string | null;
+	phase: "idle" | "checking" | "uptodate" | "available" | "installing" | "error";
+	/** The version on offer. */
+	latest?: string;
+	notes?: string;
+	error?: string;
+	/** Download progress while installing. */
+	received: number;
+	total: number | null;
+}
 
 /** One tool call a web chat page made through web access. */
 export interface WebAccessCall {
@@ -2032,6 +2048,11 @@ export interface RpcMethods {
 	"runtime.env": { params: RuntimeEnv; result: null };
 	"webAccess.get": { params: Record<string, never>; result: WebAccessView };
 	"webAccess.set": { params: WebAccessPatch; result: WebAccessView };
+
+	/** Update the server (and its desktop app) from any signed-in client. Not for people a chat was shared with. */
+	"server.update.get": { params: Record<string, never>; result: ServerUpdateView };
+	"server.update.check": { params: { preview?: boolean }; result: ServerUpdateView };
+	"server.update.install": { params: Record<string, never>; result: ServerUpdateView };
 
 	/** Point-to-point sharing; the server lets only the machine's own user call these. `token` is shown once. */
 	"share.create": { params: ShareCreateInput; result: { grant: ShareGrantView; token: string } };

@@ -2843,7 +2843,7 @@ dependencies = [
 
 [[package]]
 name = "prometheus-desktop"
-version = "0.43.6"
+version = "0.52.21"
 dependencies = [
  "base64 0.22.1",
  "bzip2",
@@ -2853,6 +2853,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "rustls-pki-types",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

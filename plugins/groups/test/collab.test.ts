@@ -169,7 +169,7 @@ describe("collab", () => {
 		expect(s.runs.at(-1)?.name).toContain("评审");
 		const ok = await s.collab.updateTask(g.id, t.id, { status: "done", result: "通过" }, bot(c.id));
 		expect(ok).toMatchObject({ ok: true, task: { status: "done", result: "通过" } });
-		expect((await s.store.messages(g.id)).at(-1)?.text).toContain("标为完成");
+		expect((await s.store.messages(g.id)).at(-1)?.text).toContain("任务「改稿」完成");
 	});
 
 	it("a task awaiting the user's review says so in the group", async () => {

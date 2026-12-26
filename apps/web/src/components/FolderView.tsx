@@ -1,6 +1,6 @@
 import clsx from "clsx";
-import { ChevronRight, File, Folder, FolderOpen, LoaderCircle, RefreshCw, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, ChevronRight, File, FilePlus, Folder, FolderOpen, FolderPlus, LoaderCircle, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FolderListing } from "@bambao/protocol";
 import { buildMarks, type FolderMarks, joinPath, relativeTo } from "../lib/folderMarks.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -22,6 +22,14 @@ const M = defineMessages({
 		legendM: "已修改",
 		legendA: "新增",
 		legendDir: "含改动",
+		newFile: "新建文件",
+		newFolder: "新建文件夹",
+		rename: "重命名",
+		remove: "删除",
+		confirmRemove: "再点一次确认删除",
+		namePlaceholder: "名称",
+		confirm: "确定",
+		cancel: "取消",
 	},
 	en: {
 		refresh: "Refresh",
@@ -35,6 +43,14 @@ const M = defineMessages({
 		legendM: "Modified",
 		legendA: "Added",
 		legendDir: "Has changes",
+		newFile: "New file",
+		newFolder: "New folder",
+		rename: "Rename",
+		remove: "Delete",
+		confirmRemove: "Click again to delete",
+		namePlaceholder: "Name",
+		confirm: "OK",
+		cancel: "Cancel",
 	},
 });
 
@@ -42,6 +58,43 @@ type Listings = Record<string, FolderListing | "error">;
 interface Picked {
 	path: string;
 	line?: number;
+}
+
+/** What the name box in the tree is for: a new entry inside `parent`, or the new name of `path`. */
+type Editing = { kind: "file" | "dir"; parent: string } | { kind: "rename"; path: string; name: string; dir: boolean };
+
+/** One-line name box shown in place of a row; Enter saves, Escape cancels. */
+function NameInput({ depth, initial, dir, onSubmit, onCancel }: { depth: number; initial: string; dir: boolean; onSubmit: (name: string) => void; onCancel: () => void }) {
+	const t = useT(M);
+	const [value, setValue] = useState(initial);
+	const ref = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		ref.current?.focus();
+		ref.current?.select();
+	}, []);
+	return (
+		<div className="flex items-center gap-1.5 px-2 py-[3px]" style={{ paddingLeft: 8 + depth * 14 + 16 }}>
+			{dir ? <Folder className="size-3.5 shrink-0 text-ember-400" /> : <File className="size-3.5 shrink-0 text-ink-500" />}
+			<input
+				ref={ref}
+				value={value}
+				placeholder={t("namePlaceholder")}
+				spellCheck={false}
+				onChange={(e) => setValue(e.target.value)}
+				onKeyDown={(e) => {
+					if (e.key === "Enter" && value.trim()) onSubmit(value.trim());
+					else if (e.key === "Escape") onCancel();
+				}}
+				className="min-w-0 flex-1 rounded bg-ink-850 px-1.5 py-0.5 text-sm text-ink-100 outline-none ring-1 ring-ember-400/60"
+			/>
+			<button type="button" onClick={() => value.trim() && onSubmit(value.trim())} className="grid size-5 place-items-center rounded text-moss-400 hover:bg-ink-800" title={t("confirm")}>
+				<Check className="size-3.5" />
+			</button>
+			<button type="button" onClick={onCancel} className="grid size-5 place-items-center rounded text-ink-400 hover:bg-ink-800" title={t("cancel")}>
+				<X className="size-3.5" />
+			</button>
+		</div>
+	);
 }
 
 const NO_MARKS: FolderMarks = { files: new Map(), dirs: new Set() };
@@ -66,6 +119,9 @@ export function FolderView({ cwd, onOpenFile, preview }: { cwd: string; onOpenFi
 	const [picked, setPicked] = useState<Picked | null>(null);
 	const [query, setQuery] = useState("");
 	const [onlyChanged, setOnlyChanged] = useState(false);
+	const [editing, setEditing] = useState<Editing | null>(null);
+	const [confirming, setConfirming] = useState<string | null>(null);
+	const [problem, setProblem] = useState("");
 	const streaming = useStore((s) => s.session?.isStreaming ?? false);
 	// The files this chat changed (the same list as the changes tab, so a worktree chat works too).
 	const changed = useChangedFiles((s) => s.files);
@@ -101,6 +157,63 @@ export function FolderView({ cwd, onOpenFile, preview }: { cwd: string; onOpenFi
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [streaming]);
 
+	/** Run a file operation, then refresh the folders it touched; a failure is shown above the tree. */
+	const act = async (method: "create" | "rename" | "remove", params: Record<string, unknown>, touched: string[]) => {
+		setProblem("");
+		try {
+			await pluginCall("folder", method, { ...params, cwd });
+			setEditing(null);
+			setConfirming(null);
+			for (const p of new Set(touched)) void load(p);
+			return true;
+		} catch (err) {
+			setProblem(err instanceof Error ? err.message : String(err));
+			return false;
+		}
+	};
+	const parentOf = (abs: string) => {
+		const i = Math.max(abs.lastIndexOf("/"), abs.lastIndexOf("\\"));
+		const dir = i > 0 ? abs.slice(0, i) : "";
+		return dir === rootPath ? "" : dir;
+	};
+	const startCreate = (kind: "file" | "dir", parent: string) => {
+		setConfirming(null);
+		setEditing({ kind, parent });
+		if (parent && !open.has(parent)) {
+			setOpen(new Set(open).add(parent));
+			if (!listings[parent]) void load(parent);
+		}
+	};
+	const creator = (depth: number, parent: string) =>
+		editing && editing.kind !== "rename" && editing.parent === parent ? (
+			<NameInput depth={depth} initial="" dir={editing.kind === "dir"} onCancel={() => setEditing(null)} onSubmit={(name) => void act("create", { parent, name, dir: editing.kind === "dir" }, [parent])} />
+		) : null;
+	const renamer = (e: { path: string; name: string; dir: boolean }, depth: number) =>
+		editing?.kind === "rename" && editing.path === e.path ? (
+			<NameInput depth={depth} initial={e.name} dir={e.dir} onCancel={() => setEditing(null)} onSubmit={(name) => void act("rename", { path: e.path, name }, [parentOf(e.path)])} />
+		) : null;
+	const actions = (e: { path: string; name: string; dir: boolean }) => (
+		<span className="mr-1 hidden shrink-0 items-center gap-0.5 group-hover:flex max-md:flex">
+			{e.dir && (
+				<>
+					<IconBtn title={t("newFile")} onClick={() => startCreate("file", e.path)}><FilePlus className="size-3.5" /></IconBtn>
+					<IconBtn title={t("newFolder")} onClick={() => startCreate("dir", e.path)}><FolderPlus className="size-3.5" /></IconBtn>
+				</>
+			)}
+			<IconBtn title={t("rename")} onClick={() => { setConfirming(null); setEditing({ kind: "rename", path: e.path, name: e.name, dir: e.dir }); }}><Pencil className="size-3.5" /></IconBtn>
+			<IconBtn
+				title={confirming === e.path ? t("confirmRemove") : t("remove")}
+				danger={confirming === e.path}
+				onClick={() => {
+					if (confirming !== e.path) setConfirming(e.path);
+					else void act("remove", { path: e.path }, [parentOf(e.path)]).then(() => picked?.path === e.path && setPicked(null));
+				}}
+			>
+				<Trash2 className="size-3.5" />
+			</IconBtn>
+		</span>
+	);
+
 	const toggle = (path: string) => {
 		const next = new Set(open);
 		if (next.has(path)) next.delete(path);
@@ -135,18 +248,23 @@ export function FolderView({ cwd, onOpenFile, preview }: { cwd: string; onOpenFi
 		const l = listings[path];
 		if (!l) return loading.has(path) ? <Row depth={depth}><LoaderCircle className="size-3.5 animate-spin text-ink-500" /></Row> : null;
 		if (l === "error") return <p className="px-3 py-1 text-xs text-ink-500" style={{ paddingLeft: 12 + depth * 14 }}>{t("failed")}</p>;
-		if (!l.entries.length) return <p className="px-3 py-1 text-xs text-ink-500" style={{ paddingLeft: 12 + depth * 14 }}>{t("empty")}</p>;
+		if (!l.entries.length) return <>{creator(depth, path)}{!(editing && editing.kind !== "rename" && editing.parent === path) && <p className="px-3 py-1 text-xs text-ink-500" style={{ paddingLeft: 12 + depth * 14 }}>{t("empty")}</p>}</>;
 		return (
 			<>
+				{creator(depth, path)}
 				{l.entries.map((e) =>
-					e.dir ? (
+					renamer(e, depth) ??
+					(e.dir ? (
 						<div key={e.path}>
-							<button type="button" onClick={() => toggle(e.path)} className="flex w-full items-center gap-1.5 rounded px-2 py-[3px] text-left text-sm text-ink-200 hover:bg-ink-800" style={{ paddingLeft: 8 + depth * 14 }}>
-								<ChevronRight className={clsx("size-3 shrink-0 text-ink-500 transition-transform", open.has(e.path) && "rotate-90")} />
-								{open.has(e.path) ? <FolderOpen className="size-3.5 shrink-0 text-ember-400" /> : <Folder className="size-3.5 shrink-0 text-ember-400" />}
-								<span className="min-w-0 flex-1 truncate">{e.name}</span>
-								<Mark dir={dirHasChanges(e.path)} />
-							</button>
+							<div className="group flex w-full items-center rounded text-ink-200 hover:bg-ink-800">
+								<button type="button" onClick={() => toggle(e.path)} className="flex min-w-0 flex-1 items-center gap-1.5 py-[3px] pr-1 text-left text-sm" style={{ paddingLeft: 8 + depth * 14 }}>
+									<ChevronRight className={clsx("size-3 shrink-0 text-ink-500 transition-transform", open.has(e.path) && "rotate-90")} />
+									{open.has(e.path) ? <FolderOpen className="size-3.5 shrink-0 text-ember-400" /> : <Folder className="size-3.5 shrink-0 text-ember-400" />}
+									<span className="min-w-0 flex-1 truncate">{e.name}</span>
+									<Mark dir={dirHasChanges(e.path)} />
+								</button>
+								{actions(e)}
+							</div>
 							<Collapse open={open.has(e.path)}>{render(e.path, depth + 1)}</Collapse>
 						</div>
 					) : (
@@ -156,8 +274,9 @@ export function FolderView({ cwd, onOpenFile, preview }: { cwd: string; onOpenFi
 								<span className="min-w-0 flex-1 truncate">{e.name}</span>
 								<Mark status={statusOf(e.path)} />
 							</button>
+							{actions(e)}
 						</div>
-					),
+					)),
 				)}
 				{l.truncated && <p className="px-3 py-1 text-xs text-ink-500">{t("truncated")}</p>}
 			</>
@@ -203,6 +322,8 @@ export function FolderView({ cwd, onOpenFile, preview }: { cwd: string; onOpenFi
 								</button>
 							)}
 						</label>
+						<IconBtn title={t("newFile")} onClick={() => startCreate("file", "")}><FilePlus className="size-3.5" /></IconBtn>
+						<IconBtn title={t("newFolder")} onClick={() => startCreate("dir", "")}><FolderPlus className="size-3.5" /></IconBtn>
 						<button type="button" onClick={reload} className="grid size-6 shrink-0 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-ink-100" title={t("refresh")}>
 							<RefreshCw className={clsx("size-3.5", loading.size > 0 && "animate-spin")} />
 						</button>
@@ -220,6 +341,11 @@ export function FolderView({ cwd, onOpenFile, preview }: { cwd: string; onOpenFi
 						</button>
 					)}
 				</div>
+				{problem && (
+					<p className="shrink-0 border-b hairline px-3 py-1 text-xs text-rose-400" role="alert">
+						{problem}
+					</p>
+				)}
 				<div className="min-h-0 flex-1 overflow-auto py-1">
 					{searching ? (
 						<FolderResults query={q} root={rootPath} cwd={cwd} changedRows={onlyChanged ? changedRows : null} selected={picked?.path} statusOf={statusOf} onPick={select} />
@@ -244,5 +370,13 @@ function Row({ depth, children }: { depth: number; children: React.ReactNode }) 
 		<div className="px-3 py-1" style={{ paddingLeft: 12 + depth * 14 }}>
 			{children}
 		</div>
+	);
+}
+
+function IconBtn({ title, onClick, danger, children }: { title: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
+	return (
+		<button type="button" onClick={onClick} title={title} aria-label={title} className={clsx("grid size-5 shrink-0 place-items-center rounded hover:bg-ink-700", danger ? "bg-rose-500/20 text-rose-400" : "text-ink-400 hover:text-ink-100")}>
+			{children}
+		</button>
 	);
 }
