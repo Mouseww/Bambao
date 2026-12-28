@@ -2398,6 +2398,8 @@ export interface GatewayPreset {
 	baseUrl: string;
 	auth: GatewayAuth;
 	models: GatewayModel[];
+	/** Fixed headers the gateway starts with; the user can edit them like any other gateway's. */
+	headers?: Record<string, string>;
 	/** Page where the user creates an API key. */
 	keyUrl: string;
 	/** Sponsored provider: listed first and badged in the picker; keyUrl is its registration page. */
@@ -2520,6 +2522,22 @@ export const GATEWAY_PRESETS: readonly GatewayPreset[] = [
 		],
 	},
 	{
+		id: "trustedrouter",
+		name: "TrustedRouter",
+		description: { zh: "一个 Key 访问数百个模型，请求经过可验证的加密网关", en: "One key for hundreds of models, through attested encrypted gateways" },
+		format: "openai-completions",
+		baseUrl: "https://api.trustedrouter.com/v1",
+		auth: { type: "native" },
+		headers: { "X-Title": "Bambao" },
+		keyUrl: "https://trustedrouter.com/console/api-keys?utm_source=bambao",
+		models: [
+			{ id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash", contextWindow: 1_048_576, maxTokens: 393_216, reasoning: true },
+			{ id: "anthropic/claude-sonnet-5.5", name: "Claude Sonnet 5.5", contextWindow: 1_000_000, maxTokens: 128_000, reasoning: true, vision: true },
+			{ id: "openai/gpt-6-sol", name: "GPT-6 Sol", contextWindow: 1_050_000, maxTokens: 128_000, reasoning: true, vision: true },
+			{ id: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash", contextWindow: 1_048_576, maxTokens: 65_536, reasoning: true, vision: true },
+		],
+	},
+	{
 		id: "opencode",
 		name: "OpenCode Zen",
 		description: { zh: "OpenCode Zen 精选编程模型网关", en: "OpenCode Zen curated coding models" },
@@ -2534,6 +2552,11 @@ export const GATEWAY_PRESETS: readonly GatewayPreset[] = [
 		],
 	},
 ];
+
+/** The gateway a preset starts as, before the user enters a key. */
+export function gatewayFromPreset(p: GatewayPreset): GatewayConfig {
+	return { id: p.id, name: p.name, format: p.format, baseUrl: p.baseUrl, auth: structuredClone(p.auth), apiKey: "", headers: { ...p.headers }, models: structuredClone(p.models), enabled: true };
+}
 
 // ---------- attached files ----------
 

@@ -354,7 +354,11 @@ export async function synthesize(g: GatewayConfig, model: string, voice: string,
 
 // ---------- Model catalogue ----------
 
+/** Gateways whose model list is public: it is read without the key. */
+const PUBLIC_CATALOGUES = new Set(["https://api.trustedrouter.com/v1"]);
+
 function catalogueHeaders(g: GatewayConfig): Record<string, string> {
+	if (PUBLIC_CATALOGUES.has(g.baseUrl.replace(/\/+$/, ""))) return { ...(g.headers ?? {}) };
 	if (g.format === "anthropic-messages") {
 		const h: Record<string, string> = { ...(g.headers ?? {}), "anthropic-version": "2023-06-01" };
 		const key = g.apiKey ?? "";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GatewayConfig } from "@bambao/protocol";
-import { embed, escapePiValue, maskSecret, mergeGatewayUpdate, normalizeProviderBaseUrl, redactGateway, requiresAdaptiveThinking, toProviderConfig, transcribe, validateGateway } from "../src/index.ts";
+import { embed, escapePiValue, listModels, maskSecret, mergeGatewayUpdate, normalizeProviderBaseUrl, redactGateway, requiresAdaptiveThinking, toProviderConfig, transcribe, validateGateway } from "../src/index.ts";
 
 const SECRET = ["sk", "test", "1234567890"].join("-");
 const NEW_SECRET = ["new", "secret", "value"].join("-");
@@ -227,13 +227,48 @@ describe("transcribe", () => {
 });
 
 describe("GATEWAY_PRESETS", () => {
-	it("ships the nine built-in providers, each valid once a key is supplied", async () => {
+	it("ships the ten built-in providers, each valid once a key is supplied", async () => {
 		const { GATEWAY_PRESETS } = await import("@bambao/protocol");
-		expect(GATEWAY_PRESETS.map((p) => p.id)).toEqual(["infistar", "deepseek", "zhipu", "openai", "claude", "gemini", "moonshot", "openrouter", "opencode"]);
+		expect(GATEWAY_PRESETS.map((p) => p.id)).toEqual(["infistar", "deepseek", "zhipu", "openai", "claude", "gemini", "moonshot", "openrouter", "trustedrouter", "opencode"]);
 		for (const p of GATEWAY_PRESETS) {
 			const g: GatewayConfig = { id: p.id, name: p.name, format: p.format, baseUrl: p.baseUrl, auth: p.auth, apiKey: SECRET, models: p.models };
 			expect(validateGateway(g), p.id).toEqual([]);
 		}
+	});
+
+	it("names Bambao to TrustedRouter and reads its public model list without the key", async () => {
+		const { GATEWAY_PRESETS, gatewayFromPreset } = await import("@bambao/protocol");
+		const calls: { url: string; headers: Record<string, string> }[] = [];
+		const fetchImpl = (async (url: string, init: RequestInit) => {
+			calls.push({ url, headers: { ...(init.headers as Record<string, string>) } });
+			return new Response(
+				JSON.stringify({
+					data: [
+						{
+							id: "deepseek/deepseek-v4-flash",
+							name: "DeepSeek V4 Flash",
+							context_length: 1_048_576,
+							top_provider: { max_completion_tokens: 393_216 },
+							architecture: { input_modalities: ["text"] },
+							supported_parameters: ["reasoning", "tools"],
+							pricing: { prompt: "0.0000001", completion: "0.0000002" },
+						},
+					],
+				}),
+			);
+		}) as unknown as typeof fetch;
+		const config = (id: string) => withSecret(gatewayFromPreset(GATEWAY_PRESETS.find((p) => p.id === id)!), SECRET);
+
+		const models = await listModels(config("trustedrouter"), { fetchImpl });
+		await listModels(config("openrouter"), { fetchImpl });
+		expect(calls).toEqual([
+			{ url: "https://api.trustedrouter.com/v1/models", headers: { "X-Title": "Bambao" } },
+			{ url: "https://openrouter.ai/api/v1/models", headers: { Authorization: `Bearer ${SECRET}` } },
+		]);
+		expect(models).toEqual([{ id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash", contextWindow: 1_048_576, maxTokens: 393_216, vision: false, reasoning: true, cost: { input: 0.1, output: 0.2, cacheRead: 0, cacheWrite: 0 } }]);
+
+		expect(toProviderConfig(config("trustedrouter"))).toMatchObject({ baseUrl: "https://api.trustedrouter.com/v1", apiKey: SECRET, headers: { "X-Title": "Bambao" } });
+		expect(toProviderConfig(config("openrouter")).headers).toBeUndefined();
 	});
 });
 

@@ -160,7 +160,7 @@
 
 <img src="docs/images/v2/zh/integrations.png" alt="模型网关预设与连接器" width="820" />
 
-- **任何模型**：内置 DeepSeek、智谱、OpenAI、Claude、Gemini、Moonshot、OpenRouter 等预设；也支持 OpenAI Chat / Responses、Anthropic、Gemini 四种协议自定义接入。每次回答下方显示 token、缓存命中和速度。
+- **任何模型**：内置 DeepSeek、智谱、OpenAI、Claude、Gemini、Moonshot、OpenRouter、TrustedRouter 等预设；也支持 OpenAI Chat / Responses、Anthropic、Gemini 四种协议自定义接入。每次回答下方显示 token、缓存命中和速度。
 - **订阅直接登录**：Claude Pro/Max、ChatGPT / Codex、GitHub Copilot、SuperGrok、Kimi Code、Gemini CLI、Antigravity 等，用厂商自己的 OAuth 登录页登录即可，不用再贴 API Key，登录后它们的模型直接出现在模型选择器里。设置里随时可以退出登录。
 - **连接器**：GitHub、Jira / Confluence、Bitbucket、飞书、Microsoft 365、网盘（WebDAV）、数据库，部分一键授权；数据库默认只读。
 - **MCP、SSH、知识库、记忆**：外部 MCP 服务器直接用；Bambao 的插件工具也会以 MCP 形式提供给外部 Agent。
