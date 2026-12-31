@@ -141,7 +141,7 @@ export default definePlugin({
 			if (!browser.running || !Array.isArray(p.events)) return;
 			const tab = optTab(p.tab);
 			if (!tab || !browser.hasTab(tab)) return;
-			await browser.input(browser.tab(tab), p.events as InputEvent[]);
+			return browser.input(browser.tab(tab), p.events as InputEvent[], p.tap === true);
 		});
 		rpc("dialog", (p) => browser.respondDialog(tabOf(p), p.accept === true, typeof p.text === "string" ? p.text.slice(0, 10_000) : undefined));
 		rpc("select", (p) => browser.chooseOption(tabOf(p), num(p.index, -1)));

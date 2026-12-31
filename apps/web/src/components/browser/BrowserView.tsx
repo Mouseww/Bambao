@@ -2,8 +2,9 @@
 // CDP); this view shows its frames on a canvas and sends input back. Because the page is just a canvas in the DOM,
 // every menu, dialog and toast of the app layers over it normally — no native webview, no z-order fights.
 import clsx from "clsx";
-import { ArrowLeft, ArrowRight, Bot, Download, ExternalLink, Globe, Hand, LoaderCircle, Lock, Maximize2, Minimize2, Plus, RotateCw, Settings2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Download, ExternalLink, Globe, Hand, Keyboard, LoaderCircle, Lock, Maximize2, Minimize2, Plus, RotateCw, Settings2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTouchPrimary } from "../../lib/backend.ts";
 import { defineMessages, useT } from "../../lib/i18n.ts";
 import { openExternal } from "../../lib/links.ts";
 import { usePrefs } from "../../lib/prefs.ts";
@@ -24,6 +25,7 @@ const M = defineMessages({
 		reload: "重新加载",
 		stop: "停止加载",
 		address: "搜索或输入网址",
+		keyboard: "唤起网页键盘",
 		settings: "浏览器设置",
 		downloads: "下载",
 		wide: "加宽面板",
@@ -44,6 +46,7 @@ const M = defineMessages({
 		reload: "Reload",
 		stop: "Stop loading",
 		address: "Search or type a URL",
+		keyboard: "Show page keyboard",
 		settings: "Browser settings",
 		downloads: "Downloads",
 		wide: "Widen panel",
@@ -130,7 +133,7 @@ export function BrowserView({ visible }: { visible: boolean }) {
 		(width: number, height: number, dpr: number) => {
 			if (state?.mode === "window") return;
 			// A phone-sized, touch-driven viewer gets pages laid out as a phone would.
-			const mobile = width <= 700 && window.matchMedia("(pointer: coarse)").matches;
+			const mobile = width <= 700 && isTouchPrimary();
 			void browserCall("viewport", { width, height, dpr, mobile }).catch(() => {});
 		},
 		[state?.mode],
@@ -231,6 +234,11 @@ export function BrowserView({ visible }: { visible: boolean }) {
 						className="min-w-0 flex-1 bg-transparent font-mono text-xs text-ink-200 placeholder:font-sans placeholder:text-ink-500 focus:outline-none"
 					/>
 				</form>
+				{(isTouchPrimary() || navigator.maxTouchPoints > 0) && running && active && !isBlank(active.url) && (
+					<button type="button" className={iconBtn} disabled={locked || !!active.dialog || !!active.fileChooser || active.crashed} onClick={() => view.current?.showKeyboard()} aria-label={t("keyboard")} title={t("keyboard")}>
+						<Keyboard className="size-4" />
+					</button>
+				)}
 				{!!state?.downloads.length && (
 					<button type="button" className={clsx(iconBtn, downloading && "text-ember-400")} onClick={() => setPopover(popover === "downloads" ? null : "downloads")} title={t("downloads")}>
 						<Download className={clsx("size-3.5", downloading && "animate-pulse")} />
@@ -259,6 +267,7 @@ export function BrowserView({ visible }: { visible: boolean }) {
 				<Viewport
 					ref={view}
 					tab={active?.id ?? null}
+					navigation={active?.navigations}
 					queue={queue}
 					locked={locked}
 					onResize={onResize}

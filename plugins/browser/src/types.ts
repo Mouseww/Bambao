@@ -22,6 +22,8 @@ export interface TabInfo {
 	/** A file input asked for files and is waiting. */
 	fileChooser?: { multiple: boolean };
 	crashed?: boolean;
+	/** Counts cross-document navigations (not `pushState`/`replaceState`), so a view can tell a new page from a changed address. */
+	navigations?: number;
 }
 
 export interface DownloadInfo {

@@ -552,7 +552,9 @@ html[data-entering] #root { animation: app-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1
 ::view-transition-new(root) { z-index: 1; }
 
 /* Built-in browser (components/browser): page loading bar, the glow while the agent drives, click ripples. */
-.browser-viewport { --browser-backdrop: var(--color-ink-950); }
+/* Extend only the canvas under the keyboard. Its ResizeObserver drives Chromium's page size, so
+   even typing in the address bar must not shrink it. Local overlays still fit above the keyboard. */
+.browser-viewport { --browser-backdrop: var(--color-ink-950); bottom: calc(0px - var(--keyboard-inset, 0px)); }
 .browser-loading {
 	background: linear-gradient(90deg, transparent, var(--color-ember-400), transparent);
 	background-size: 40% 100%;

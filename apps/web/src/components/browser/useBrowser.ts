@@ -97,6 +97,13 @@ export function useBrowser(visible: boolean, onFrame: FrameSink, onEvent: EventS
 	return { state, settings, setSettings, startError, setStartError };
 }
 
+/** What the page said about a tap: did it land on a writable field, and where is that field (CSS px in the page). */
+export interface TapResult {
+	editable: boolean;
+	rect?: [number, number, number, number];
+}
+const NO_TAP: TapResult = { editable: false };
+
 /** Collects input events and sends them once per animation frame, in order; mouse moves are coalesced. */
 export class InputQueue {
 	private queue: InputEvent[] = [];
@@ -108,17 +115,32 @@ export class InputQueue {
 		if (e.k === "mouse" && e.type === "mouseMoved" && last?.k === "mouse" && last.type === "mouseMoved") this.queue[this.queue.length - 1] = e;
 		else if (e.k === "wheel" && last?.k === "wheel" && last.x === e.x && last.y === e.y) this.queue[this.queue.length - 1] = { ...last, dx: last.dx + e.dx, dy: last.dy + e.dy };
 		else this.queue.push(e);
-		if (!this.scheduled) {
-			this.scheduled = true;
-			requestAnimationFrame(() => this.flush());
-		}
+		if (this.scheduled) return;
+		this.scheduled = true;
+		requestAnimationFrame(() => {
+			this.scheduled = false;
+			void this.flush();
+		});
 	}
 
-	flush(): void {
-		this.scheduled = false;
+	/** Send the release now. The reply is about this tap, not the remote page's last focused field. */
+	finishTap(): Promise<TapResult> {
+		return this.flush(true);
+	}
+
+	private async flush(tap = false): Promise<TapResult> {
 		const events = this.queue;
 		this.queue = [];
-		if (!events.length || !this.tab) return;
-		void browserCall("input", { tab: this.tab, events }).catch(() => {});
+		const tab = this.tab;
+		if (!events.length || !tab) return NO_TAP;
+		try {
+			const reply = await browserCall<{ editable?: boolean; rect?: unknown } | undefined>("input", { tab, events, tap });
+			if (tab !== this.tab || reply?.editable !== true) return NO_TAP;
+			const r = reply.rect;
+			const rect = Array.isArray(r) && r.length === 4 && r.every((n) => typeof n === "number" && Number.isFinite(n)) ? (r as [number, number, number, number]) : undefined;
+			return { editable: true, rect };
+		} catch {
+			return NO_TAP;
+		}
 	}
 }

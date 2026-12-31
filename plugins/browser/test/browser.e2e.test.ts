@@ -228,6 +228,47 @@ describe.skipIf(!haveBrowser)("built-in browser (real Chromium)", () => {
 		expect(await evalIn("/Mobile/.test(navigator.userAgent)")).toBe(false);
 	});
 
+	it("tells a tap on a writable field from every other tap, and where the field is", async () => {
+		await core.setViewport({ width: 400, height: 700, dpr: 1, mobile: true });
+		await run((s) => agent.navigate("s1", { url: `${site.url}/fields` }, s));
+		const tab = core.activeTab!;
+		watchers = 1;
+		core.updateScreencast();
+		const evalIn = async (expr: string) => (await tab.send<{ result: { value: unknown } }>("Runtime.evaluate", { expression: expr, returnByValue: true })).result.value;
+		// The bridge only runs for a watched tab; give it a moment to attach.
+		await new Promise((r) => setTimeout(r, 500));
+		const tapAt = async (id: string) => {
+			const box = JSON.parse((await evalIn(`JSON.stringify((() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })())`)) as string) as { x: number; y: number };
+			return core.input(
+				tab,
+				[
+					{ k: "touch", type: "touchStart", points: [{ x: box.x, y: box.y, id: 0 }] },
+					{ k: "touch", type: "touchEnd", points: [] },
+				],
+				true,
+			);
+		};
+		// A field that only kept the focus (autofocus) does not ask for the keyboard when something else is tapped.
+		expect(await evalIn("document.activeElement.id")).toBe("kept");
+		expect(await tapAt("plain")).toEqual({ editable: false });
+		// The field itself does, with its place in the page.
+		const kept = (await tapAt("kept")) as { editable: boolean; rect: number[] };
+		expect(kept.editable).toBe(true);
+		expect(kept.rect.slice(0, 2)).toEqual([0, 0]);
+		// A low field reports where it is, so the app can lift it above the keyboard.
+		const low = (await tapAt("low")) as { editable: boolean; rect: number[] };
+		expect(low.editable).toBe(true);
+		expect(low.rect[1]).toBeGreaterThan(500);
+		// A container whose script focuses its field, and a code editor with its hidden textarea elsewhere.
+		expect(await tapAt("box")).toMatchObject({ editable: true });
+		await evalIn("document.getElementById('area').focus()");
+		expect(await tapAt("lines")).toMatchObject({ editable: true });
+		// Read-only fields never do.
+		expect(await tapAt("ro")).toEqual({ editable: false });
+		watchers = 0;
+		core.updateScreencast();
+	});
+
 	it("restarts with the same tabs when the mode changes", async () => {
 		const before = core.allTabs().map((t) => t.url);
 		await core.setMode("headless", true);

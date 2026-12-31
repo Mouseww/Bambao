@@ -56,6 +56,16 @@ export function useVisualViewport(): { top: number; height: number } {
 }
 
 /**
+ * Whether the on-screen keyboard is showing. A focused field is not proof: Android's back key hides the keyboard and
+ * leaves the focus where it was. The keyboard counts as shown when the visual viewport is shorter than the layout
+ * viewport, or when `installKeyboardInset` published an inset (the Android app shrinks its WebView instead).
+ */
+export function keyboardShown(): boolean {
+	const vv = window.visualViewport;
+	return !!document.documentElement.style.getPropertyValue("--keyboard-inset") || (!!vv && window.innerHeight - vv.height > 100);
+}
+
+/**
  * Keeps the whole app above the on-screen keyboard. When the keyboard shrinks only the visual viewport, `#root` is
  * sized to it (and moved with it on iOS, which scrolls the page), so the focused input is never covered.
  */
@@ -63,24 +73,40 @@ export function installKeyboardInset(): void {
 	const vv = window.visualViewport;
 	if (!vv) return;
 	const root = document.documentElement;
+	let layoutWidth = window.innerWidth;
+	let layoutHeight = window.innerHeight;
 	let frame = 0;
 	const apply = () => {
 		frame = 0;
-		const keyboard = window.innerHeight - vv.height > 100;
-		if (window.matchMedia(MOBILE).matches && keyboard) {
-			root.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
+		const mobile = window.matchMedia(MOBILE).matches;
+		const keyboard = mobile && window.innerHeight - vv.height > 100;
+		const appHeight = keyboard ? Math.round(vv.height) : window.innerHeight;
+		if (keyboard) {
+			root.style.setProperty("--app-h", `${appHeight}px`);
 			root.style.setProperty("--app-top", `${Math.round(vv.offsetTop)}px`);
 			if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
 		} else {
 			root.style.removeProperty("--app-h");
 			root.style.removeProperty("--app-top");
 		}
+		// Some WebViews shrink the layout viewport too. Keep its pre-keyboard height while typing,
+		// but accept real resizes (including rotation). Only the remote canvas opts out of the inset.
+		// Only a touch device has such a keyboard: a narrow desktop window or split screen shrinking while a
+		// field has the focus is a real resize, not a keyboard.
+		const typing = mobile && window.matchMedia("(pointer: coarse)").matches && document.activeElement?.matches("input, textarea");
+		if (!typing || layoutWidth !== window.innerWidth || window.innerHeight > layoutHeight) {
+			layoutWidth = window.innerWidth;
+			layoutHeight = window.innerHeight;
+		}
+		if (layoutHeight > appHeight) root.style.setProperty("--keyboard-inset", `${layoutHeight - appHeight}px`);
+		else root.style.removeProperty("--keyboard-inset");
 	};
 	const schedule = () => {
 		if (!frame) frame = requestAnimationFrame(apply);
 	};
 	vv.addEventListener("resize", schedule);
 	vv.addEventListener("scroll", schedule);
+	window.addEventListener("resize", schedule);
 	window.addEventListener("scroll", schedule, { passive: true });
 	window.addEventListener("orientationchange", schedule);
 	apply();

@@ -30,6 +30,15 @@ export const PAGES: Record<string, string> = {
 			document.getElementById("info").textContent = [innerWidth, navigator.maxTouchPoints, /Mobile/.test(navigator.userAgent), matchMedia("(pointer: coarse)").matches].join(",");
 		</script>
 	</body></html>`,
+	"/fields": `<!doctype html><html><head><title>Fields</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0">
+		<input id="kept" autofocus style="display:block;width:300px;height:40px">
+		<div id="plain" style="height:60px;background:#eee">plain text</div>
+		<div id="box" style="height:60px;background:#ddd" onclick="document.getElementById('inner').focus()">container that focuses its field</div>
+		<input id="inner" style="position:absolute;left:-200px;top:0;width:10px;height:10px">
+		<div class="monaco-editor" id="editor" style="height:80px;background:#ccc" onmousedown="event.preventDefault()"><div id="lines" style="height:80px">editor lines<textarea id="area" style="position:absolute;left:-200px;top:20px;width:10px;height:10px"></textarea></div></div>
+		<textarea id="low" style="position:absolute;left:10px;top:520px;width:300px;height:60px"></textarea>
+		<input id="ro" readonly style="display:block;width:300px;height:40px">
+	</body></html>`,
 	"/popup": `<!doctype html><html><head><title>Popup</title></head><body><h1>Popup page</h1></body></html>`,
 	"/frame": `<!doctype html><html><head><title>Frames</title></head><body><h1>Outer</h1><iframe src="/form" width="600" height="400"></iframe></body></html>`,
 };

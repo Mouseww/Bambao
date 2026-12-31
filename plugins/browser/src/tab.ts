@@ -42,6 +42,8 @@ export class Tab {
 	/** Bumped on every main-frame navigation; refs from an older document are stale. */
 	navigations = 0;
 	loads = 0;
+	/** Replaced on each trusted click, never on scroll or programmatic focus. */
+	lastClick: { time: number; editable: boolean; rect?: [number, number, number, number] } | undefined;
 	lastFrame: { data: Buffer; width: number; height: number } | undefined;
 	private screencasting = false;
 	private bridge = false;
@@ -68,6 +70,7 @@ export class Tab {
 			canGoBack: this.canGoBack,
 			canGoForward: this.canGoForward,
 			agent: this.agent,
+			navigations: this.navigations,
 			...(this.dialog ? { dialog: this.dialog } : {}),
 			...(this.fileChooser ? { fileChooser: { multiple: this.fileChooser.multiple } } : {}),
 			...(this.crashed ? { crashed: true } : {}),
@@ -230,6 +233,14 @@ export class Tab {
 		}
 		const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 		switch (m.t) {
+			case "click":
+				this.lastClick = {
+					time: num(m.time),
+					editable: m.editable === true,
+					...(m.editable === true && Array.isArray(m.rect) && m.rect.length === 4 ? { rect: m.rect.map(num) as [number, number, number, number] } : {}),
+				};
+				this.checkWaiters();
+				return;
 			case "cursor":
 				if (typeof m.v === "string") this.host.view({ k: "cursor", tab: this.id, cursor: m.v.slice(0, 64) });
 				return;
@@ -360,7 +371,9 @@ export class Tab {
 
 	private async captureStill(): Promise<void> {
 		const c = this.host.screencastParams();
-		const shot = await this.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: c.quality }, 10_000).catch(() => undefined);
+		// Capturing the surface can leave emulated touch coordinates divided by the device scale
+		// factor. Use the view for this initial still so a tap lands on the field shown on screen.
+		const shot = await this.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: c.quality, fromSurface: !this.host.headless }, 10_000).catch(() => undefined);
 		if (!shot || this.lastFrame) return;
 		const v = this.host.viewport();
 		const layout = await this.send<{ cssVisualViewport?: { clientWidth: number; clientHeight: number } }>("Page.getLayoutMetrics").catch(() => undefined);

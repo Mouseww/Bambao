@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { AlertTriangle, Download, FileUp, Globe, LoaderCircle, Power, RotateCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isTouchPrimary } from "../../lib/backend.ts";
 import { installRuntime, useRuntimes } from "../../lib/runtimes.ts";
 import { defineMessages, useT } from "../../lib/i18n.ts";
 import { Button, Input } from "../ui.tsx";
@@ -310,7 +311,7 @@ export function PageDialog({ tab, agentBusy }: { tab: TabInfo; agentBusy: boolea
 	const input = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		setText(d?.defaultPrompt ?? "");
-		input.current?.focus();
+		if (!isTouchPrimary()) input.current?.focus();
 	}, [d]);
 	if (!d) return null;
 	const answer = (accept: boolean) => void browserCall("dialog", { tab: tab.id, accept, ...(d.type === "prompt" && accept ? { text } : {}) }).catch(() => {});
@@ -426,7 +427,7 @@ export function StartPage({ onGo }: { onGo: (input: string) => void }) {
 				>
 					<Search className="size-4 shrink-0 text-ink-500" />
 					<input
-						autoFocus
+						autoFocus={!isTouchPrimary()}
 						value={q}
 						onChange={(e) => setQ(e.target.value)}
 						placeholder={t("searchPlaceholder")}

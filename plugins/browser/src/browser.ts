@@ -613,9 +613,14 @@ export class BrowserCore implements TabHost {
 	// ---------- user input ----------
 
 	/** Input from the user's view. Ignored while the agent drives, unless the user took over. */
-	async input(tab: Tab, events: InputEvent[]): Promise<void> {
+	async input(tab: Tab, events: InputEvent[], tap = false): Promise<{ editable: boolean; rect?: [number, number, number, number] } | void> {
 		if (this.agent.busy && !this.takeover) return;
 		this.lastUse = Date.now();
+		const navigation = tab.navigations;
+		// Chromium preserves the release timestamp on the generated click. Match it to this RPC so
+		// a late click on an input cannot open the keyboard for a subsequent tap elsewhere.
+		const tapTime = this.lastUse;
+		const timestamp = tap ? tapTime / 1000 : undefined;
 		const darwin = process.platform === "darwin";
 		const calls: Promise<unknown>[] = [];
 		for (const e of events.slice(0, 200)) {
@@ -624,6 +629,7 @@ export class BrowserCore implements TabHost {
 					calls.push(
 						tab.send("Input.dispatchMouseEvent", {
 							type: e.type,
+							timestamp,
 							x: num(e.x),
 							y: num(e.y),
 							button: e.button ?? "none",
@@ -637,7 +643,7 @@ export class BrowserCore implements TabHost {
 					calls.push(tab.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: num(e.x), y: num(e.y), deltaX: num(e.dx), deltaY: num(e.dy), modifiers: e.modifiers ?? 0 }));
 					break;
 				case "touch":
-					calls.push(tab.send("Input.dispatchTouchEvent", { type: e.type, touchPoints: e.points.slice(0, 10).map((p) => ({ x: num(p.x), y: num(p.y), id: p.id })), modifiers: e.modifiers ?? 0 }));
+					calls.push(tab.send("Input.dispatchTouchEvent", { type: e.type, timestamp, touchPoints: e.points.slice(0, 10).map((p) => ({ x: num(p.x), y: num(p.y), id: p.id })), modifiers: e.modifiers ?? 0 }));
 					break;
 				case "key": {
 					let modifiers = e.modifiers ?? 0;
@@ -669,6 +675,15 @@ export class BrowserCore implements TabHost {
 			}
 		}
 		await tab.untilDialog(Promise.all(calls));
+		if (tap) {
+			// Chromium can synthesize the click after touchEnd returns. Only answer the viewer that
+			// sent this tap, never broadcast a focus request to everyone watching the tab.
+			await tab.waitFor(() => tab.lastClick?.time === tapTime || tab.navigations !== navigation || !!tab.dialog, 400);
+			const click = tab.lastClick;
+			const editable = click?.time === tapTime && click.editable && tab.navigations === navigation && !tab.dialog;
+			// Where the field is, so the viewer can lift the page above its keyboard.
+			return editable && click?.rect ? { editable, rect: click.rect } : { editable };
+		}
 	}
 
 	async respondDialog(tab: Tab, accept: boolean, text?: string): Promise<void> {
