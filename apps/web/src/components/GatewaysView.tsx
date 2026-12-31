@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { confirmDialog } from "../lib/dialogs.ts";
 import { CloudDownload, Coins, DatabaseZap, Download, ExternalLink, LoaderCircle, Network, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, X, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
-import { GATEWAY_PRESETS, gatewayFormats, modelFormat } from "@bambao/protocol";
+import { GATEWAY_PRESETS, gatewayFormats, gatewayFromPreset, modelFormat } from "@bambao/protocol";
 import type { GatewayAuth, GatewayConfig, GatewayFormat, GatewayModel, GatewayPreset, ModelPricing, PiGatewayInfo } from "@bambao/protocol";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -243,10 +243,6 @@ function blank(): GatewayConfig {
 	};
 }
 
-function fromPreset(p: GatewayPreset): GatewayConfig {
-	return { id: p.id, name: p.name, format: p.format, baseUrl: p.baseUrl, auth: structuredClone(p.auth), apiKey: "", headers: {}, models: structuredClone(p.models), enabled: true };
-}
-
 export function GatewaysView() {
 	const t = useT(M);
 	// The store's list, not a copy fetched once on mount: that copy stayed empty when the page opened before the client was
@@ -370,7 +366,7 @@ export function GatewaysView() {
 						onClose={() => setPicking(false)}
 						onPick={(preset) => {
 							setPicking(false);
-							setEditing(preset ? { gateway: fromPreset(preset), isNew: true, preset } : { gateway: blank(), isNew: true });
+							setEditing(preset ? { gateway: gatewayFromPreset(preset), isNew: true, preset } : { gateway: blank(), isNew: true });
 						}}
 					/>
 				)}
